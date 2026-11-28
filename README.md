@@ -47,6 +47,23 @@ Límites a tener en cuenta: sin conexión no hay multijugador, rankings, guardad
 
 `crix-gfx.js` activa un render PBR: salida sRGB con tone mapping ACES, materiales Standard/Physical (rugosidad, metal, barniz y relieve), iluminación por entorno generada desde el cielo (reflejos reales en metal, vidrio, hielo y mármol) y un cielo procedural con sol y nubes. La calidad se elige sola (celular = `low`, PC = `high`) y se puede forzar con `localStorage.setItem('crix_gfx', 'low' | 'high' | 'ultra')` y recargando.
 
+## Movimiento de los Scripts del servidor (cómo llega a los jugadores)
+
+Todo lo que mueven los Script de servidor (`updatePart`, `tween`, `game.animate`, uniones) sigue siendo **autoritativo del servidor**: todos ven lo mismo. Para que se vea fluido:
+
+- **Un lote por tick.** El runner junta todo lo que hicieron los scripts en un tick y lo manda en un solo mensaje con la hora del tick; el servidor lo aplica completo, resuelve las uniones de lo que se movió y emite **un** paquete `scene_batch` `{t, ups, poses}`. Las piezas de un Model (raíz + uniones) llegan juntas y con la misma hora. Solo se envía lo que cambió (una pieza que un script reescribe igual cada tick ya no genera tráfico) y varias escrituras a la misma pieza en un tick se fusionan en una.
+- **Tiempo real.** Los tweens y animaciones avanzan con el `dt` real entre ticks (acotado a 0,15 s), no con un `dt` fijo.
+- **Sin descartes.** Ya no hay un tope silencioso de 300 comandos/s. Si un lote trae más de `CRIX_SCRIPT_UPDATES_PER_BATCH` piezas distintas (800 por defecto), el resto pasa al lote siguiente conservando lo más reciente de cada pieza.
+- **Interpolación en el cliente** (`crix-predict.js`). Cada cliente dibuja la línea de tiempo del servidor con ~100 ms de retardo (se agranda solo si hay jitter) y **interpola** entre muestras reales, sin extrapolar: no rebota ni se pasa de la posición final. Como el reloj de render es «hora del servidor − retardo», todos los jugadores ven lo mismo en el mismo instante, sea cual sea su ping.
+
+Variables y opciones:
+
+| Qué | Valor |
+| --- | --- |
+| `CRIX_SCRIPT_TICK_MS` | Intervalo del tick de scripts (16–200 ms). Por defecto 50 (100 en contenedores pequeños). Más bajo = más suave y más CPU. |
+| `CRIX_SCRIPT_UPDATES_PER_BATCH` | Piezas distintas por lote antes de pasar el resto al siguiente (800). |
+| `localStorage.setItem('crix_net','extrap')` | Vuelve al suavizado anterior (extrapolación) para comparar. `removeItem('crix_net')` para volver a interpolar. |
+
 ## Cuentas y almacenamiento
 
 Las cuentas son globales para quienes usan la misma plataforma y dominio público de Crix; no dependen del dispositivo. Las contraseñas se guardan con hash scrypt y la sesión dura 30 días. Las cuentas locales anteriores se pueden migrar iniciando sesión desde el navegador donde están guardadas.

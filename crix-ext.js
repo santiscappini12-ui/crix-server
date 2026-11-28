@@ -431,7 +431,7 @@
     if (G.fx) G.fx.update(dt);
     // suavizado de las poses que manda el servidor (joint_poses llega a 20 Hz)
     if (G.targets.size) {
-      const k = Math.min(1, dt * 40), usePred = typeof _netPred !== 'undefined' && _netPred;   // el objetivo ya viene predicho (crix-predict.js)
+      const k = 1 - Math.exp(-dt * 50), usePred = typeof _netPred !== 'undefined' && _netPred;   // el objetivo ya viene predicho (crix-predict.js)
       for (const [id, t0] of G.targets) {
         const o = runtimeObjects.get(id); if (!o || !o.mesh) { G.targets.delete(id); continue; }
         const t = (usePred && _netPred.sample('j:' + id, now, G._ps || (G._ps = {}))) || t0;

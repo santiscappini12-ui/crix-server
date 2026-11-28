@@ -467,7 +467,7 @@ function startRoomServerScripts(room,map) {
   const runner=ensureScriptRunner();
   if(!runner){room.scriptStatus='error';io.to(gameChannel(room.mapId,room.instanceId)).emit('script_runtime_status',{status:'error',message:scriptRunnerError||'No se pudo iniciar el entorno de scripts.'});return;}
   room.scriptStarted=true;room.scriptStatus='starting';
-  room.watched=new Set();room.appliedSeq=0;
+  room.watched=new Set();room.appliedSeq=0;room.scriptCarry=new Map();
   runner.send({type:'start',roomId:roomKey(room.mapId,room.instanceId),mapId:room.mapId,instanceId:room.instanceId,scripts,parts:Object.values(room.worldParts||{}),joints:(room.joints||[]).map(joint=>({id:joint.id,class:joint.class,name:joint.name})),models:room.models||[],animations:room.animations||[],npcs:Object.values(room.npcs||{}).map(n=>({id:n.id,name:n.name,x:n.x,y:n.y,z:n.z})),npcStates:Object.fromEntries(Object.entries(room.avatars||{}).filter(([k])=>k.startsWith('n:')).map(([k,v])=>[k.slice(2),v])),players:playersForRunner(room)});
 }
 
@@ -542,13 +542,19 @@ function handleScriptRunnerMessage(message) {
     if(target)io.to(target.socketId).emit('script_remote',{name,data:message.data});
     return;
   }
+  if(message.type==='sceneBatch'){applyScriptBatch(room,message);return;}
   if(message.type==='sceneCommand'){room.appliedSeq=Math.max(room.appliedSeq||0,Number(message.seq)||0);applyServerScriptCommand(room,message.command,message.payload||{});}
 }
 
-function applyServerScriptCommand(room,command,payload) {
-  const now=Date.now();room.commandTimes=room.commandTimes.filter(time=>now-time<1000);
-  if(room.commandTimes.length>=300)return;
-  room.commandTimes.push(now);
+// `sink` (solo en el camino por lotes): en vez de emitir un paquete por pieza, los cambios se acumulan en sink.ups y salen juntos (applyScriptBatch).
+const sameVal=(a,b)=>a===b||(a&&b&&typeof a==='object'&&typeof b==='object'&&JSON.stringify(a)===JSON.stringify(b));
+function applyServerScriptCommand(room,command,payload,sink) {
+  if(!sink){
+    // Camino antiguo (un comando suelto). El tope de 300/s se mantiene SOLO aquí: el camino por lotes no descarta piezas sueltas.
+    const now=Date.now();room.commandTimes=room.commandTimes.filter(time=>now-time<1000);
+    if(room.commandTimes.length>=300)return;
+    room.commandTimes.push(now);
+  }
   const id=String(payload.id||'').slice(0,120);
   if(command==='physVelocity'||command==='physImpulse'){
     const part=room.worldParts?.[id],v=payload.v||{};
@@ -582,7 +588,19 @@ function applyServerScriptCommand(room,command,payload) {
     const merged={...current,...patch,id};
     if(patch.position)for(const axis of ['x','y','z'])if(patch.position[axis]!==undefined||patch.position[axis.toUpperCase()]!==undefined)merged[axis]=patch.position[axis]??patch.position[axis.toUpperCase()];
     if(patch.size)for(const axis of ['x','y','z'])if(patch.size[axis]!==undefined||patch.size[axis.toUpperCase()]!==undefined)merged['s'+axis]=patch.size[axis]??patch.size[axis.toUpperCase()];
-    const part=normalizeRoomPart(id,merged);room.worldParts[id]=part;
+    const part=normalizeRoomPart(id,merged);
+    if(sink){
+      // Solo se reenvía lo que de verdad cambió; si no cambió nada no hay paquete ni efectos.
+      let slot=null;
+      for(const key of Object.keys(part))if(key!=='id'&&!sameVal(current[key],part[key]))(slot||(slot={}))[key]=part[key];
+      if(!slot)return;
+      room.worldParts[id]=part;
+      if(room.basePartIds.has(id))room.changedPartIds.add(id);
+      if(part.anchored||part.y!==current.y)worldPhysics.resetBody(room,id);
+      const acc=sink.ups.get(id)||sink.ups.set(id,{id}).get(id);Object.assign(acc,slot);
+      return;
+    }
+    room.worldParts[id]=part;
     if(room.basePartIds.has(id))room.changedPartIds.add(id);
     if(part.anchored||part.y!==current.y)worldPhysics.resetBody(room,id);
     scriptRunner?.send({type:'worldPart',roomId:roomKey(room.mapId,room.instanceId),part,appliedSeq:room.appliedSeq||0});
@@ -592,10 +610,64 @@ function applyServerScriptCommand(room,command,payload) {
   if(command==='destroyPart'){
     if(!room.worldParts?.[id])return;
     delete room.worldParts[id];delete room.physicsVelocities[id];
+    if(sink){sink.ups.delete(id);if(room.scriptCarry)room.scriptCarry.delete(id);}
     if(room.basePartIds.has(id))room.removedPartIds.add(id);
     scriptRunner?.send({type:'worldRemove',roomId:roomKey(room.mapId,room.instanceId),id});
     io.to(gameChannel(room.mapId,room.instanceId)).emit('runtime_scene',{command:'destroyPart',payload:{id}});
   }
+}
+
+// ══════════════════════════════════════════════
+// LOTE DE UN TICK DEL SCRIPT → UN SOLO PAQUETE
+// El runner manda todo lo que hicieron los scripts en un tick junto, con la hora del tick (`t`). Aquí se aplica completo, se resuelven
+// las uniones de lo que se movió y sale UN paquete `scene_batch` {t, ups, poses}: las piezas de un Model (raíz + uniones) llegan a la vez
+// y con la misma hora, así el cliente las interpola sincronizadas.
+// Antes: un paquete por pieza con la hora en que el servidor lo procesaba, y un tope de 300 comandos/s que DESCARTABA en silencio las
+// piezas que sobraban (con 15 piezas animadas a 20 Hz ya se llegaba al tope: el resto del Model se quedaba quieto y saltaba después).
+// Ahora no se descarta nada: si un lote trae más de CRIX_SCRIPT_UPDATES_PER_BATCH piezas distintas, el resto pasa al lote siguiente
+// (conservando solo lo más reciente de cada pieza), así nunca se rompe un Model a la mitad ni se pierde la pose final.
+// ══════════════════════════════════════════════
+const SCRIPT_UPDATES_PER_BATCH=Math.max(50,Number(process.env.CRIX_SCRIPT_UPDATES_PER_BATCH)||800);
+function applyScriptBatch(room,message) {
+  const cmds=Array.isArray(message.cmds)?message.cmds:[],carry=room.scriptCarry||(room.scriptCarry=new Map());
+  if(!cmds.length&&!carry.size)return;
+  const channel=gameChannel(room.mapId,room.instanceId),roomId=roomKey(room.mapId,room.instanceId);
+  const t=Number(message.t)>0?Number(message.t):Date.now(),sink={ups:new Map(),poses:[]};
+  let updates=0,maxSeq=0,jointCmd=false;
+  const apply=(command,payload)=>{try{applyServerScriptCommand(room,command,payload,sink);}catch(err){log('SCRIPT_BATCH',command+': '+(err&&err.message||err));}};
+  const applyUpdate=(id,patch,seq)=>{updates++;if(seq>maxSeq)maxSeq=seq;apply('updatePart',{id,patch});};
+  // 1) lo que quedó pendiente del lote anterior va primero (es más viejo que lo de este lote)
+  for(const [id,c] of [...carry]){if(updates>=SCRIPT_UPDATES_PER_BATCH)break;carry.delete(id);applyUpdate(id,c.patch,c.seq);}
+  for(const cmd of cmds){
+    if(!cmd||typeof cmd!=='object')continue;
+    const command=String(cmd.command||''),payload=cmd.payload&&typeof cmd.payload==='object'?cmd.payload:{},seq=Number(cmd.seq)||0;
+    if(command==='updatePart'){
+      const id=String(payload.id||'').slice(0,120),patch=payload.patch&&typeof payload.patch==='object'?payload.patch:{};
+      const old=carry.get(id);
+      if(old||updates>=SCRIPT_UPDATES_PER_BATCH){carry.set(id,{patch:{...(old?old.patch:null),...patch},seq});continue;}   // si ya hay algo pendiente de esa pieza, lo nuevo va detrás (orden)
+      applyUpdate(id,patch,seq);
+      continue;
+    }
+    if(command==='jointCreate'||command==='jointUpdate'||command==='jointDestroy')jointCmd=true;
+    if(seq>maxSeq)maxSeq=seq;
+    apply(command,payload);
+  }
+  // 2) uniones: se resuelven ahora (con la raíz ya movida) para que sus piezas salgan en este mismo paquete
+  if(room.joints&&room.joints.length){
+    try{
+      const now=Date.now();
+      if(jointCmd)stepRoomJoints(room,now,channel,roomId,true);
+      stepRoomJoints(room,now,channel,roomId,false,sink);
+    }catch(err){log('SCRIPT_BATCH','uniones: '+(err&&err.message||err));}
+  }
+  // El runner descarta lo que el servidor le devuelva sobre piezas que él cambió DESPUÉS de lo aplicado: lo pendiente no cuenta como aplicado.
+  let safeSeq=maxSeq;for(const c of carry.values())if(c.seq-1<safeSeq)safeSeq=c.seq-1;
+  room.appliedSeq=Math.max(room.appliedSeq||0,safeSeq);
+  const r4=v=>Math.round(v*10000)/10000,ups=[];
+  for(const u of sink.ups.values()){for(const k of ['x','y','z','rx','ry','rz'])if(typeof u[k]==='number')u[k]=r4(u[k]);ups.push(u);}
+  if(ups.length||sink.poses.length)io.to(channel).emit('scene_batch',{t,ups:ups.slice(0,1500),poses:sink.poses.slice(0,1500)});
+  // Si quedó algo pendiente y el script no manda más lotes (p. ej. terminó el tween), se aplica enseguida: la pose final nunca se queda sin enviar.
+  if(carry.size&&!room.scriptCarryTimer){room.scriptCarryTimer=setTimeout(()=>{room.scriptCarryTimer=null;try{applyScriptBatch(room,{t:Date.now(),cmds:[]});}catch(err){log('SCRIPT_BATCH',err&&err.message||err);}},25);room.scriptCarryTimer.unref?.();}
 }
 
 // Uniones: antes de la física se marcan las piezas que controla el solver (la gravedad normal las ignora);
@@ -604,7 +676,7 @@ function reportJointError(room,joint,message) {
   const key=joint.id+'|'+message;if(room.jointErrors.has(key))return;room.jointErrors.add(key);
   io.to(gameChannel(room.mapId,room.instanceId)).emit('script_output',{script:'Uniones',text:message,cls:'err'});
 }
-function stepRoomJoints(room,now,channel,roomId,mark) {
+function stepRoomJoints(room,now,channel,roomId,mark,sink) {
   if(!room.joints||!room.joints.length)return;
   if(mark){
     room.jointDriven=CrixJoints.drivenIds(room.joints,room.worldParts);
@@ -623,7 +695,11 @@ function stepRoomJoints(room,now,channel,roomId,mark) {
     list.push([id,r3(part.x),r3(part.y),r3(part.z),r3(part.rx||0),r3(part.ry||0),r3(part.rz||0)]);
     update.push({id,x:part.x,y:part.y,z:part.z});
   }
-  if(list.length){io.to(channel).emit('joint_poses',{t:now,parts:list.slice(0,600)});scriptRunner?.send({type:'worldPositions',roomId,parts:update,appliedSeq:room.appliedSeq||0});}
+  if(list.length){
+    if(sink)sink.poses.push(...list);   // va en el mismo paquete que la raíz (scene_batch): raíz y piezas unidas llegan con la misma hora
+    else io.to(channel).emit('joint_poses',{t:now,parts:list.slice(0,600)});
+    scriptRunner?.send({type:'worldPositions',roomId,parts:update,appliedSeq:room.appliedSeq||0});
+  }
 }
 
 // ══════════════════════════════════════════════

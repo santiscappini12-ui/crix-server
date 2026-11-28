@@ -30,7 +30,8 @@ const PLAYER_OPS = new Set(['teleport','launch','speed','jump','damage','heal','
 const MAX_TICK_BUDGET_MS = 35;
 const MAX_SCRIPT_CALL_MS = 25;
 const LOWRES = require('./low-resource');   // contenedor pequeño: menos memoria por sala y tick más lento
-const TICK_MS = LOWRES.low ? 100 : 50;
+const TICK_MS = Math.max(16, Math.min(200, Number(process.env.CRIX_SCRIPT_TICK_MS) || (LOWRES.low ? 100 : 50)));
+const MAX_DT = 0.15;   // s: un tick atrasado (CPU saturada) avanza el tiempo real, pero acotado para no romper scripts que integran con dt
 const PLAYER_HALF_W = 0.5;
 const PLAYER_HEIGHT = 3.05;
 
@@ -110,6 +111,39 @@ function output(room, script, text, cls = '') {
   send({ type:'output', roomId:room.id, script:String(script || 'Script').slice(0,80), text:String(text || '').slice(0,500), cls:cls === 'warn' ? 'warn' : cls === 'err' ? 'err' : '' });
 }
 
+// ── Salida por lotes ──
+// Antes cada updatePart viajaba solo (un mensaje IPC + un paquete de socket + su propia hora `t` por pieza). Un Model animado llegaba
+// a los clientes como N paquetes sueltos con horas distintas y las piezas no se movían a la vez. Ahora todo lo que producen los scripts
+// en un mismo tick sale en UN lote con UNA hora (la del inicio del tick), y varias escrituras a la misma pieza se fusionan en una.
+function flushOutbox(room) {
+  const box = room.outbox; if (!box) return;
+  room.outbox = null;
+  if (box.cmds.length) send({ type:'sceneBatch', roomId:room.id, t:box.t, cmds:box.cmds });
+}
+function queueCommand(room, command, seq, payload) {
+  let box = room.outbox;
+  if (!box) {
+    box = room.outbox = { t:room.tickT || Date.now(), cmds:[], last:new Map(), scheduled:false };
+    // Fuera del tick (onStart, eventos de jugador, remotos, respuestas asíncronas) el lote sale al terminar la llamada actual.
+    if (!room.tickT) { box.scheduled = true; setImmediate(() => { if (room.outbox === box) flushOutbox(room); }); }
+  }
+  if (command === 'updatePart') {
+    const prev = box.last.get(payload.id);
+    if (prev) { Object.assign(prev.payload.patch, payload.patch); prev.seq = seq; return; }
+    const cmd = { command, seq, payload:{ id:payload.id, patch:{ ...payload.patch } } };
+    box.cmds.push(cmd); box.last.set(payload.id, cmd);
+    return;
+  }
+  box.last.clear();   // el orden entre comandos distintos se respeta: solo se fusionan updatePart seguidos de la misma pieza
+  box.cmds.push({ command, seq, payload });
+}
+const sameValue = (a, b) => a === b || (a && b && typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
+function diffPart(current, next) {
+  let diff = null;
+  for (const key of Object.keys(next)) if (key !== 'id' && !sameValue(current[key], next[key])) (diff || (diff = {}))[key] = next[key];
+  return diff;
+}
+
 function emitSceneCommand(room, command, payload) {
   const now = Date.now();
   room.commandTimes = room.commandTimes.filter(time => now - time < 1000);
@@ -124,7 +158,7 @@ function emitSceneCommand(room, command, payload) {
     const data = normalizePart(id, safePayload.data || {});
     room.parts.set(id, data);
     room.partSeq.set(id, seq);
-    send({ type:'sceneCommand', roomId:room.id, command, seq, payload:{ id, data } });
+    queueCommand(room, command, seq, { id, data });
     return id;
   }
   if (command === 'jointCreate' || command === 'jointUpdate' || command === 'jointDestroy') {
@@ -134,13 +168,13 @@ function emitSceneCommand(room, command, payload) {
       const suffix = room.instanceId.replace(/[^a-z0-9]/ig,'').slice(-12) || 'room';
       const jid = 'sjoint-' + suffix + '-' + (++room.nextJointId);
       room.joints.set(jid, { id:jid, class:String(data.class || 'Weld') });
-      send({ type:'sceneCommand', roomId:room.id, command, seq:++room.cmdSeq, payload:{ id:jid, data } });
+      queueCommand(room, command, ++room.cmdSeq, { id:jid, data });
       return jid;
     }
     const jid = String(safePayload.id || '').slice(0,120);
     if (!room.joints.has(jid)) throw new Error('No existe la unión ' + jid);
     if (command === 'jointDestroy') room.joints.delete(jid);
-    send({ type:'sceneCommand', roomId:room.id, command, seq:++room.cmdSeq, payload:{ id:jid, patch:cloneJson(safePayload.patch, {}) } });
+    queueCommand(room, command, ++room.cmdSeq, { id:jid, patch:cloneJson(safePayload.patch, {}) });
     return true;
   }
   const id = String(safePayload.id || '').slice(0,120);
@@ -148,7 +182,7 @@ function emitSceneCommand(room, command, payload) {
   if (command === 'physVelocity' || command === 'physImpulse') {
     const v = safePayload.v || {};
     const vector = { x:finite(v.x,0,-500,500), y:finite(v.y,0,-500,500), z:finite(v.z,0,-500,500) };
-    send({ type:'sceneCommand', roomId:room.id, command, seq, payload:{ id, v:vector } });
+    queueCommand(room, command, seq, { id, v:vector });
     return true;
   }
   if (command === 'updatePart') {
@@ -161,15 +195,17 @@ function emitSceneCommand(room, command, payload) {
     if (patch.size) {
       for (const axis of ['x','y','z']) if (patch.size[axis] !== undefined || patch.size[axis.toUpperCase()] !== undefined) merged['s'+axis] = patch.size[axis] ?? patch.size[axis.toUpperCase()];
     }
-    room.parts.set(id, normalizePart(id, merged));
+    const next = normalizePart(id, merged), diff = diffPart(current, next);
+    if (!diff) return true;   // sin cambios reales: no se manda nada (animaciones que reescriben la misma pose cada tick)
+    room.parts.set(id, next);
     room.partSeq.set(id, seq);
-    send({ type:'sceneCommand', roomId:room.id, command, seq, payload:{ id, patch:cloneJson(patch,{}) } });
+    queueCommand(room, command, seq, { id, patch:diff });
     return true;
   }
   if (command === 'destroyPart') {
     room.parts.delete(id);
     room.partSeq.delete(id);
-    send({ type:'sceneCommand', roomId:room.id, command, seq, payload:{ id } });
+    queueCommand(room, command, seq, { id });
     return true;
   }
   throw new Error('Operación de mundo desconocida');
@@ -927,6 +963,7 @@ function createRoom(message) {
   rooms.set(room.id,room);
   room.started=true;
   for (const index of room.enabledScripts) invoke(room,'onStart',index,0);
+  flushOutbox(room);
   room.timer=setInterval(()=>tick(room),TICK_MS);
   send({type:'started',roomId:room.id,scriptCount:room.enabledScripts.length});
   return room;
@@ -984,20 +1021,24 @@ function estimateVelocities(room,dt) {
 }
 
 function tick(room) {
-  if (room.busy || !room.players.length || room.isolate.isDisposed) return;
+  if (room.busy || !room.players.length || room.isolate.isDisposed) { room.lastTickAt = 0; return; }
   room.busy=true;
   room.rays=0;
+  // dt REAL entre ticks (acotado): si el proceso se atrasó, las animaciones y tweens avanzan lo que de verdad pasó en vez de ir a cámara lenta,
+  // y `tickT` (hora de este tick) es coherente con las posiciones que se calculan.
+  const wall=performance.now(),dt=room.lastTickAt?Math.min(MAX_DT,Math.max(0.005,(wall-room.lastTickAt)/1000)):TICK_MS/1000;
+  room.lastTickAt=wall;room.tickT=Date.now();
   try {
-    estimateVelocities(room,TICK_MS/1000);
-    room.context.evalSync(`globalThis.__crixPlayers=${JSON.stringify(room.players)};globalThis.__crixAdvance(${TICK_MS/1000});`,{timeout:MAX_SCRIPT_CALL_MS});
+    estimateVelocities(room,dt);
+    room.context.evalSync(`globalThis.__crixPlayers=${JSON.stringify(room.players)};globalThis.__crixAdvance(${dt});`,{timeout:MAX_SCRIPT_CALL_MS});
     const deadline=Date.now()+MAX_TICK_BUDGET_MS;
     for (const index of room.enabledScripts) {
       const remaining=deadline-Date.now();
       if (remaining<2) break;
-      invokeWithTimeout(room,'onUpdate',index,TICK_MS/1000,Math.min(MAX_SCRIPT_CALL_MS,remaining));
+      invokeWithTimeout(room,'onUpdate',index,dt,Math.min(MAX_SCRIPT_CALL_MS,remaining));
     }
   } catch (error) { output(room,'Servidor','Error del entorno: '+error.message,'err'); }
-  finally { room.busy=false; }
+  finally { room.busy=false;room.tickT=0;flushOutbox(room); }
 }
 
 function invokeWithTimeout(room,eventName,index,dt,timeout) {
@@ -1031,6 +1072,7 @@ function stopRoom(roomId) {
   const room=rooms.get(String(roomId)); if (!room) return;
   if (room.timer) clearInterval(room.timer);
   for (const index of room.enabledScripts || []) invoke(room,'onStop',index,0);
+  flushOutbox(room);
   rooms.delete(String(roomId));
   try { room.isolate.dispose(); } catch (_) {}
   send({type:'stopped',roomId:String(roomId)});

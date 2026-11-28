@@ -4655,7 +4655,14 @@ function normalizeGamePart(id,source={}) { const pos=source.position||{},size=so
 }
 function _runtimeObjectSummary(object) { const d=object.data; return {id:String(object.id),name:d.name,type:d.type,x:d.x,y:d.y,z:d.z,sx:d.sx,sy:d.sy,sz:d.sz,color:d.color,anchored:d.anchored,canCollide:d.canCollide,material:d.material,rx:d.rx||0,ry:d.ry||0,rz:d.rz||0,parent:d.parent||'',attributes:d.attributes||{}}; }
 function _scriptWorkspaceSnapshot() { return [...runtimeWorkspaceBase,...Array.from(runtimeObjects.values(),_runtimeObjectSummary)]; }
-function _syncScriptWorkspaces() { const parts=_scriptWorkspaceSnapshot(); for(const run of runtimeScripts.values())if(run.active)try{run.worker.postMessage({type:'workspace',parts});}catch(_){} }
+let _wsSyncQueued=false;
+function _syncScriptWorkspaces() {
+  // Antes se armaba y mandaba el snapshot COMPLETO del mundo por cada pieza que llegaba (15 piezas × 20 Hz = 300 veces por segundo).
+  // Ahora solo si hay scripts locales activos, y varias llamadas del mismo instante se juntan en una.
+  if(_wsSyncQueued)return;let any=false;for(const run of runtimeScripts.values())if(run.active){any=true;break;}if(!any)return;
+  _wsSyncQueued=true;
+  queueMicrotask(()=>{_wsSyncQueued=false;const parts=_scriptWorkspaceSnapshot();for(const run of runtimeScripts.values())if(run.active)try{run.worker.postMessage({type:'workspace',parts});}catch(_){}});
+}
 function _clearScriptWatchdog(run) { if(run.watchdog){clearTimeout(run.watchdog);run.watchdog=null;} }
 function _armScriptWatchdog(run,eventName) { _clearScriptWatchdog(run);run.watchdog=setTimeout(()=>{if(run.active)_failRuntimeScript(run,'El evento '+eventName+' superó '+(SCRIPT_TIMEOUT_MS/1000)+' s');},SCRIPT_TIMEOUT_MS); }
 function _terminateRuntimeScript(run) { if(!run||!run.active)return;run.active=false;try{window.CrixNative&&CrixNative.release(run.id);}catch(_){}_clearScriptWatchdog(run);if(run.stopTimer)clearTimeout(run.stopTimer);try{run.worker.terminate();}catch(_){}URL.revokeObjectURL(run.blobUrl);runtimeScripts.delete(run.id); }
@@ -4705,7 +4712,7 @@ function appendOutput(line, cls = '') {
   } catch (_) { /* la consola nunca debe romper el juego */ }
   const out = document.getElementById('code-output'); if (!out) return; const span = document.createElement('span'); span.className = cls === 'err' ? 'code-out-err' : cls === 'warn' ? 'code-out-warn' : cls === 'sys' ? 'code-out-sys' : ''; span.textContent = line + '\n'; out.appendChild(span); out.scrollTop = out.scrollHeight; }
 // Predicción de lo que mueven los scripts (crix-predict.js): usa la hora `t` del servidor de cada paquete, no la de llegada.
-const _netPred=window.CrixPredict?CrixPredict.create({lead:0}):null,_netS={};
+const _netPred=window.CrixPredict?CrixPredict.create({lead:0,mode:(()=>{try{return localStorage.getItem('crix_net')==='extrap'?'extrap':'interp';}catch(_){return 'interp';}})()}):null,_netS={};
 let _netStepT=0;
 function applyNetworkPartUpsert(part,snap,ts) {
   if(!gScene||!part||part.type==='Spawn'||part.isNPC)return;
@@ -4719,6 +4726,8 @@ function applyNetworkPartUpsert(part,snap,ts) {
   if(snap&&_netPred)_netPred.reset(id);
   // Solo los paquetes que traen posición/rotación son muestras de movimiento; los viejos o desordenados se descartan.
   const moveKeys=['x','y','z','rx','ry','rz'].some(key=>part[key]!==undefined),usePred=!!(_netPred&&ts&&!snap&&moveKeys);
+  // El servidor ahora manda solo lo que cambió (scene_batch): un cambio sin pose (atributos, anclaje…) no debe reiniciar la interpolación en curso.
+  if(!moveKeys&&!snap){existing.data=normalizeGamePart(id,{...existing.data,...part});if(existing.data.anchored)existing.velocity.set(0,0,0);return;}
   if(usePred&&!_netPred.push(id,ts,{...existing.data,...part},nowT))return;
   existing.data=normalizeGamePart(id,{...existing.data,...part});
   if(moveKeys){const sd=existing.data;existing.srv={x:sd.x,y:sd.y,z:sd.z,rx:sd.rx||0,ry:sd.ry||0,rz:sd.rz||0,t:ts||0};}   // último estado que dijo el servidor (base del informe de predicción)
@@ -4734,7 +4743,7 @@ function applyNetworkPartUpsert(part,snap,ts) {
     if(Math.hypot(w.x,w.y,w.z)<40)existing.netAng=w;
   }
   existing.netAt=nowT;
-  const d=existing.data,m=existing.mesh,far=Math.hypot(d.x-m.position.x,d.y-m.position.y,d.z-m.position.z)>12;
+  const d=existing.data,m=existing.mesh,far=(usePred&&_netPred.mode==='interp')?_netPred.teleported(id):Math.hypot(d.x-m.position.x,d.y-m.position.y,d.z-m.position.z)>12;   // interp: la pieza va ~100 ms detrás de la última muestra, así que la distancia no sirve; teletransporte = lo que detectó el predictor
   if(snap||far||!existing.mesh.visible){
     // Primera vez / teletransporte / snapshot: colocar directamente.
     existing.netTarget=null;
@@ -5096,7 +5105,7 @@ function avatarChatCommand(text) {
   if (CrixAvatar.resolveAnim(arg)) _avatarSelf([{ op:'anim', name:arg }]); else addGMsg('Emotes: ' + CrixAvatar.ANIMATIONS.join(', '), 'sys');
   return true;
 }
-function _gameLoop() { requestAnimationFrame(_gameLoop); if (!gPlayer || !gRenderer) return; const _nowT = performance.now(); const _frameDt = Math.min(0.1, Math.max(0, (_nowT - (_gameLoop._last || _nowT)) / 1000)); _gameLoop._last = _nowT; gAnimT += _frameDt; gFpsCount++; const now = performance.now(); if (now - gFpsT > 1000) { gFps = gFpsCount; gFpsCount = 0; gFpsT = now; document.getElementById('g-stats').textContent = `FPS: ${gFps}`; } const mx = gRag ? 0 : (gKeys['KeyD']?1:0)-(gKeys['KeyA']?1:0)+joyPos.x; const mz = gRag ? 0 : (gKeys['KeyS']?1:0)-(gKeys['KeyW']?1:0)+joyPos.y; const moving = Math.abs(mx)>0.05 || Math.abs(mz)>0.05; gAcc += Math.min(100, _frameDt * 1000); let _steps = 0; while (gAcc >= PHYS_STEP_MS && _steps < 6) { gAcc -= PHYS_STEP_MS; _steps++; _stepPlayer(mx, mz, moving); } if (_steps === 6) gAcc = 0; let d = gTargetRY - gPlayer.rotation.y; while (d < -Math.PI) d += Math.PI*2; while (d > Math.PI) d -= Math.PI*2; gPlayer.rotation.y += d * Math.min(1, 12 * _frameDt); if (!gRag) _stepGameplay(); if (gPlayer.position.y < -60) { respawnPlayer('void'); } if (gRag) _ragUpdate(_frameDt); _bloodUpdate(_frameDt); { const _av = gPlayer.userData.avatar; if (_av) CrixAvatar.update(_av, _frameDt, { speed: Math.hypot(gVelX, gVelZ) * 60, onGround: gOnGround, vy: gVelY }); } gNPCs.forEach(npc => { const av = npc.mesh.userData.avatar; if (!av) return; if (npc.seed === undefined) npc.seed = String(npc.data.id || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0);
+function _gameLoop() { requestAnimationFrame(_gameLoop); if (!gPlayer || !gRenderer) return; try { _stepNetInterp(); if (window.CrixExt) CrixExt.gameStep(); } catch (_) { /* el error se informa desde _stepScriptParts */ } const _nowT = performance.now(); const _frameDt = Math.min(0.1, Math.max(0, (_nowT - (_gameLoop._last || _nowT)) / 1000)); _gameLoop._last = _nowT; gAnimT += _frameDt; gFpsCount++; const now = performance.now(); if (now - gFpsT > 1000) { gFps = gFpsCount; gFpsCount = 0; gFpsT = now; document.getElementById('g-stats').textContent = `FPS: ${gFps}`; } const mx = gRag ? 0 : (gKeys['KeyD']?1:0)-(gKeys['KeyA']?1:0)+joyPos.x; const mz = gRag ? 0 : (gKeys['KeyS']?1:0)-(gKeys['KeyW']?1:0)+joyPos.y; const moving = Math.abs(mx)>0.05 || Math.abs(mz)>0.05; gAcc += Math.min(100, _frameDt * 1000); let _steps = 0; while (gAcc >= PHYS_STEP_MS && _steps < 6) { gAcc -= PHYS_STEP_MS; _steps++; _stepPlayer(mx, mz, moving); } if (_steps === 6) gAcc = 0; let d = gTargetRY - gPlayer.rotation.y; while (d < -Math.PI) d += Math.PI*2; while (d > Math.PI) d -= Math.PI*2; gPlayer.rotation.y += d * Math.min(1, 12 * _frameDt); if (!gRag) _stepGameplay(); if (gPlayer.position.y < -60) { respawnPlayer('void'); } if (gRag) _ragUpdate(_frameDt); _bloodUpdate(_frameDt); { const _av = gPlayer.userData.avatar; if (_av) CrixAvatar.update(_av, _frameDt, { speed: Math.hypot(gVelX, gVelZ) * 60, onGround: gOnGround, vy: gVelY }); } gNPCs.forEach(npc => { const av = npc.mesh.userData.avatar; if (!av) return; if (npc.seed === undefined) npc.seed = String(npc.data.id || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0);
     // Reloj compartido: todos los jugadores ven al NPC en el mismo lugar. Un Script puede detenerlo con game.setNpcWander(nombre, false) o moverlo con game.moveNpc(nombre, {x,z}).
     // La posición es una función de la hora del servidor (CrixAvatar.npcPosition): pasea, se queda quieto (hold) o camina hacia donde lo mandó game.moveNpc.
     const _np = CrixAvatar.npcPosition(npc.data, av, Date.now() + (window._crixClockOff || 0)), nx = _np.x, nz = _np.z;
@@ -5357,6 +5366,8 @@ function netConnect() {
     }
   });
   socket.on('runtime_scene',applyNetworkSceneEvent);
+  // Un tick completo de los scripts del servidor: piezas cambiadas (ups) + piezas movidas por uniones (poses), todas con la MISMA hora `t`.
+  socket.on('scene_batch',({t,ups=[],poses=[]}={})=>{for(const u of ups)applyNetworkPartUpsert(u,false,t);if(poses.length){try{if(window.CrixExt)CrixExt.netPoses({t,parts:poses});}catch(err){}}_syncScriptWorkspaces();});
   // Lote de posiciones de piezas con física (un paquete por tick del servidor).
   socket.on('joint_poses',d=>{try{if(window.CrixExt)CrixExt.netPoses(d);}catch(err){}});
   socket.on('world_delta',({t,parts=[]}={})=>{for(const part of parts)applyNetworkPartUpsert(part,false,t);});
