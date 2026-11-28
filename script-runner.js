@@ -761,9 +761,9 @@ function bootstrapSource(modules) {
       return module.exports;
     }
     function __crixAdvance(dt) {
-      __advanceTweens(dt);
-      __advanceAsync(dt);
-      __advanceAnims(dt);
+      try { __advanceTweens(dt); } catch (err) { error('tween: ' + (err && err.message || err)); }
+      try { __advanceAsync(dt); } catch (err) { error('async: ' + (err && err.message || err)); }
+      try { __advanceAnims(dt); } catch (err) { error('anim: ' + (err && err.message || err)); }
       for (let index=__waiters.length-1; index>=0; index--) {
         const waiter=__waiters[index]; if (!waiter) continue; waiter.left-=dt;
         if (waiter.left<=0) {
@@ -794,6 +794,7 @@ function bootstrapSource(modules) {
     }
     function __crixInvoke(eventName, dt, index) {
       const script=__crixScripts[index]; if (!script || script.disabled) return;
+      if (script.pause>0 && eventName==='onUpdate') { script.pause--; return; }
       try {
         const fn=script[eventName];
         if (typeof fn==='function') {
@@ -803,7 +804,7 @@ function bootstrapSource(modules) {
         script.errors = 0;
       } catch (err) {
         script.errors = (script.errors || 0) + 1;
-        if (script.errors >= 10) { script.disabled = true; error(script.name + ': desactivado tras 10 errores seguidos'); }
+        if (script.errors >= 10) { script.errors = 0; script.pause = 40; error(script.name + ': pausado ~2 s tras 10 errores seguidos; se reintentará solo'); }
         error(script.name+': '+(err && err.message || err));
       }
     }
@@ -827,7 +828,7 @@ function createRoom(message) {
   const room = {
     id:String(message.roomId), mapId:String(message.mapId), instanceId:String(message.instanceId),
     isolate, context, players:normalizePlayers(message.players), parts:new Map(), scripts,
-    disabledScripts:new Set(), commandTimes:[], logs:[], nextPartId:0, busy:false, timer:null,
+    disabledScripts:new Map(), commandTimes:[], logs:[], nextPartId:0, busy:false, timer:null,
     cmdSeq:0, joints:new Map(), nextJointId:0, partSeq:new Map(), watchKeys:new Set(), velocity:new Map(), lastPos:new Map(), rays:0, remoteTimes:[],
     npcs:new Map(), npcState:{}, dsTimes:[], fetchTimes:[], fetchActive:0,
   };
@@ -972,15 +973,22 @@ function createRoom(message) {
 // Un timeout o un error aislado (CPU del contenedor saturada, arranque en frío) ya no desactiva el script para siempre:
 // solo se apaga tras varios fallos SEGUIDOS. Cualquier llamada correcta reinicia la cuenta.
 const MAX_CONSECUTIVE_CALL_FAILS = 5;
-const START_STOP_BUDGET_MS = 150;
-const SCRIPT_LOAD_TIMEOUT_MS = 500;
+const START_STOP_BUDGET_MS = 1500;   // onStart/onStop pueden crear muchas piezas: no se cortan a los 150 ms
+const ADVANCE_BUDGET_MS = 250;        // avance de tweens/esperas (task.wait) + sus continuaciones: un corte aquí mataba los bucles async
+const PAUSE_AFTER_FAILS_MS = 2000;
+const SCRIPT_LOAD_TIMEOUT_MS = 3000;
 function noteCallFailure(room,index,error) {
   room.callFails = room.callFails || new Map();
   const count=(room.callFails.get(index)||0)+1;
   room.callFails.set(index,count);
   const name=room.scripts[index]?.name;
-  if (count>=MAX_CONSECUTIVE_CALL_FAILS) { room.disabledScripts.add(index); output(room,name,error.message+' — script desactivado tras '+count+' fallos seguidos','err'); }
+  if (count>=MAX_CONSECUTIVE_CALL_FAILS) { room.callFails.delete(index); room.disabledScripts.set(index,Date.now()+PAUSE_AFTER_FAILS_MS); output(room,name,error.message+' — pausado '+(PAUSE_AFTER_FAILS_MS/1000)+' s tras '+count+' fallos seguidos; se reintentará solo','err'); }
   else if (count===1) output(room,name,error.message+' (se reintentará)','err');
+}
+function scriptPaused(room,index) {
+  const until=room.disabledScripts.get(index); if (!until) return false;
+  if (Date.now()>=until) { room.disabledScripts.delete(index); return false; }
+  return true;
 }
 function noteCallOk(room,index) { if (room.callFails) room.callFails.delete(index); }
 
@@ -1000,7 +1008,7 @@ function resolveAsync(room,id,ok,value) {
 }
 
 function invoke(room,eventName,index,dt) {
-  if (room.disabledScripts.has(index) || room.isolate.isDisposed) return;
+  if (scriptPaused(room,index) || room.isolate.isDisposed) return;
   room.currentScriptName=room.scripts[index]?.name || 'ServerScript';
   try {
     const budget=eventName==='onStart'||eventName==='onStop' ? START_STOP_BUDGET_MS : Math.max(1,MAX_SCRIPT_CALL_MS);
@@ -1030,25 +1038,28 @@ function tick(room) {
   room.lastTickAt=wall;room.tickT=Date.now();
   try {
     estimateVelocities(room,dt);
-    room.context.evalSync(`globalThis.__crixPlayers=${JSON.stringify(room.players)};globalThis.__crixAdvance(${dt});`,{timeout:MAX_SCRIPT_CALL_MS});
+    room.context.evalSync(`globalThis.__crixPlayers=${JSON.stringify(room.players)};globalThis.__crixAdvance(${dt});`,{timeout:ADVANCE_BUDGET_MS});
     const deadline=Date.now()+MAX_TICK_BUDGET_MS;
-    for (const index of room.enabledScripts) {
+    // Se rota el orden de inicio: si los primeros scripts gastan el presupuesto, los últimos ya no se quedan sin turno nunca.
+    const list=room.enabledScripts,n=list.length,start=n?(room.rr=((room.rr||0)+1)%n):0;
+    for (let k=0;k<n;k++) {
+      const index=list[(start+k)%n];
       const remaining=deadline-Date.now();
       if (remaining<2) break;
-      invokeWithTimeout(room,'onUpdate',index,dt,Math.min(MAX_SCRIPT_CALL_MS,remaining));
+      invokeWithTimeout(room,'onUpdate',index,dt,Math.min(MAX_SCRIPT_CALL_MS,remaining),remaining<MAX_SCRIPT_CALL_MS);
     }
   } catch (error) { output(room,'Servidor','Error del entorno: '+error.message,'err'); }
   finally { room.busy=false;room.tickT=0;flushOutbox(room); }
 }
 
-function invokeWithTimeout(room,eventName,index,dt,timeout) {
-  if (room.disabledScripts.has(index) || room.isolate.isDisposed) return;
+function invokeWithTimeout(room,eventName,index,dt,timeout,limitedByTick) {
+  if (scriptPaused(room,index) || room.isolate.isDisposed) return;
   room.currentScriptName=room.scripts[index]?.name || 'ServerScript';
   try {
     room.context.evalSync(`globalThis.__crixInvoke(${JSON.stringify(eventName)},${finite(dt,0,0,1)},${index});`,{timeout});
     noteCallOk(room,index);
   } catch (error) {
-    noteCallFailure(room,index,error);
+    if (!(limitedByTick&&/time(d)? ?out/i.test(String(error&&error.message)))) noteCallFailure(room,index,error);   // cortar por falta de presupuesto del tick no es culpa del script
   } finally { room.currentScriptName=''; }
 }
 

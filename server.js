@@ -454,7 +454,7 @@ function ensureScriptRunner() {
     scriptRunner=fork(path.join(__dirname,'script-runner.js'),[],{execArgv:(major>=20?['--no-node-snapshot']:[]).concat(LOWRES.low?['--max-old-space-size='+Math.max(32,Math.round(LOWRES.memMB*0.2))]:[]),stdio:['ignore','inherit','inherit','ipc']});
     scriptRunner.on('message',handleScriptRunnerMessage);
     scriptRunner.on('error',error=>{scriptRunnerError=error.message;scriptRunnerFailedAt=Date.now();log('SCRIPT_RUNNER',error.message);});
-    scriptRunner.on('exit',(code)=>{scriptRunner=null;if(code!==0){scriptRunnerError='El proceso aislado de scripts terminó ('+code+'). Se reintentará solo en unos segundos.';scriptRunnerFailedAt=Date.now();log('SCRIPT_RUNNER',scriptRunnerError);for(const room of Object.values(rooms)){if(room.scriptStarted){room.scriptStarted=false;room.scriptStatus='error';io.to(gameChannel(room.mapId,room.instanceId)).emit('script_runtime_status',{status:'error',message:scriptRunnerError});}}}});
+    scriptRunner.on('exit',(code)=>{scriptRunner=null;if(code!==0){scriptRunnerError='El proceso aislado de scripts terminó ('+code+'). Se reintentará solo en unos segundos.';scriptRunnerFailedAt=Date.now();log('SCRIPT_RUNNER',scriptRunnerError);}for(const room of Object.values(rooms)){if(room.scriptStarted){room.scriptStarted=false;room.scriptStatus='stopped';room.scriptRetryAt=Date.now()+(code!==0?1000:0);}}});   // el vigilante (abajo) los vuelve a arrancar solo
     return scriptRunner;
   }catch(error){scriptRunnerError=error.message;scriptRunnerFailedAt=Date.now();log('SCRIPT_RUNNER',error.message);return null;}
 }
@@ -471,8 +471,17 @@ function startRoomServerScripts(room,map) {
   runner.send({type:'start',roomId:roomKey(room.mapId,room.instanceId),mapId:room.mapId,instanceId:room.instanceId,scripts,parts:Object.values(room.worldParts||{}),joints:(room.joints||[]).map(joint=>({id:joint.id,class:joint.class,name:joint.name})),models:room.models||[],animations:room.animations||[],npcs:Object.values(room.npcs||{}).map(n=>({id:n.id,name:n.name,x:n.x,y:n.y,z:n.z})),npcStates:Object.fromEntries(Object.entries(room.avatars||{}).filter(([k])=>k.startsWith('n:')).map(([k,v])=>[k.slice(2),v])),players:playersForRunner(room)});
 }
 
-function sendRoomPlayersToRunner(room) {
+// player_move llega muchas veces por segundo por jugador: mandar cada uno al runner saturaba su cola IPC y atrasaba los ticks de los scripts
+// (el movimiento se veía a tirones o se frenaba). Se junta en un envío cada 30 ms; entradas y salidas de jugadores salen enseguida (force).
+function sendRoomPlayersToRunner(room,force) {
   if(!scriptRunner?.connected||!room?.scriptStarted)return;
+  const now=Date.now();
+  if(!force&&now-(room.playersSentAt||0)<30){
+    if(!room.playersTimer){room.playersTimer=setTimeout(()=>{room.playersTimer=null;try{sendRoomPlayersToRunner(room,true);}catch(_){}},30);room.playersTimer.unref?.();}
+    return;
+  }
+  if(room.playersTimer){clearTimeout(room.playersTimer);room.playersTimer=null;}
+  room.playersSentAt=now;
   scriptRunner.send({type:'players',roomId:roomKey(room.mapId,room.instanceId),players:playersForRunner(room)});
 }
 
@@ -482,7 +491,7 @@ function handleScriptRunnerMessage(message) {
   const room=Object.values(rooms).find(item=>roomKey(item.mapId,item.instanceId)===String(message.roomId||''));
   if(!room)return;
   if(message.type==='started'){
-    room.scriptStatus='ready';
+    room.scriptStatus='ready';room.scriptRetries=0;room.scriptRetryAt=0;
     io.to(gameChannel(room.mapId,room.instanceId)).emit('script_runtime_status',{status:'ready',scriptCount:message.scriptCount||0,scriptChars:room.scriptChars||0});
     return;
   }
@@ -3567,7 +3576,7 @@ G('join_game', (socket, data) => {
     if (socket.isProxy) pd.homeNode = socket.homeNode;
     publishRoom(room);
     startRoomServerScripts(room,storedMap);
-    sendRoomPlayersToRunner(room);
+    sendRoomPlayersToRunner(room,true);
     log('JOIN', `${username} → ${mapId} / ${instanceId}`);
     socket.emit('room_state', {
       players: roomPlayers(room).filter(p=>p.socketId!==socket.id),
@@ -4018,7 +4027,7 @@ function leaveRoom(socket, mapId, instanceId) {
     delete room.players[socket.id]; delete room.avatars[socket.id];
     if(room.predClaims)for(const m of room.predClaims.values())m.delete(socket.id);
   }
-  if(Object.keys(room.players).length){sendRoomPlayersToRunner(room);}
+  if(Object.keys(room.players).length){sendRoomPlayersToRunner(room,true);}
   else{
     if(scriptRunner?.connected&&room.scriptStarted)scriptRunner.send({type:'stop',roomId:roomKey(mapId,instanceId)});
     room.scriptStarted=false;room.scriptStatus='stopped';room.pendingReset=true;room.appState=null;
@@ -4036,6 +4045,25 @@ function leaveRoom(socket, mapId, instanceId) {
   }
 }
 
+// VIGILANTE DE SCRIPTS: si el proceso aislado se cayó, falló al arrancar o la sala quedó sin scripts mientras hay jugadores,
+// se vuelven a arrancar solos (antes quedaban muertos hasta que otra persona entrara, y el movimiento se frenaba para siempre).
+setInterval(()=>{
+  for(const room of Object.values(rooms)){
+    if(!Object.keys(room.players).length)continue;
+    if(room.scriptStarted&&!scriptRunner?.connected){room.scriptStarted=false;room.scriptStatus='stopped';}
+    if(room.scriptStarted)continue;
+    if(room.scriptStatus==='ready'&&!room.scriptRetryAt)continue;
+    const map=DB.maps[room.mapId];
+    if(!map||!(map.scripts||[]).some(s=>s&&s.type==='Script'))continue;
+    if(Date.now()<(room.scriptRetryAt||0))continue;
+    if(scriptRunnerError&&Date.now()-scriptRunnerFailedAt<15000)continue;
+    room.scriptRetries=(room.scriptRetries||0)+1;
+    if(room.scriptRetries>20)continue;   // un script que siempre falla al cargar no se reintenta eternamente
+    room.scriptRetryAt=Date.now()+2000;
+    try{startRoomServerScripts(room,map);sendRoomPlayersToRunner(room,true);log('SCRIPT_RUNNER','scripts reiniciados en '+room.mapId+' / '+room.instanceId);}catch(err){log('SCRIPT_RUNNER','reinicio: '+(err&&err.message||err));}
+  }
+},2000).unref?.();
+
 // Limpiar zombies cada 30s
 setInterval(() => {
   for (const [key, room] of Object.entries(rooms)) {
@@ -4052,7 +4080,7 @@ setInterval(() => {
     }
     if(removedPlayer){
       publishRoom(room);
-      if(Object.keys(room.players).length)sendRoomPlayersToRunner(room);
+      if(Object.keys(room.players).length)sendRoomPlayersToRunner(room,true);
       else{if(scriptRunner?.connected&&room.scriptStarted)scriptRunner.send({type:'stop',roomId:roomKey(room.mapId,room.instanceId)});room.scriptStarted=false;room.scriptStatus='stopped';room.pendingReset=true;}
     }
     if (!Object.keys(room.players).length && Date.now()-room.createdAt > 30*60*1000) { if(scriptRunner?.connected&&room.scriptStarted)scriptRunner.send({type:'stop',roomId:roomKey(room.mapId,room.instanceId)});delete rooms[key]; cluster.setLocalRoom(key, null); }
@@ -4071,6 +4099,7 @@ function adoptOrListen(cb) {
   cb();
 }
 cluster.init(io).finally(() => adoptOrListen(() => {
+  if(!LOWRES.low){try{ensureScriptRunner();}catch(_){}}   // el proceso de scripts ya está listo cuando entra la primera persona: los scripts de inicio arrancan sin esperar
   console.log('');
   console.log('  ╔══════════════════════════════════╗');
   console.log('  ║    CRIX — Servidor Multijugador  ║');

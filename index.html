@@ -5351,7 +5351,6 @@ function netConnect() {
   });
   socket.on('script_runtime_status',({status,message,scriptCount,scriptChars})=>{
     if(status==='error'){addGMsg('⚠️ Script de servidor: '+(message||'error'),'sys');window.CrixConsole&&CrixConsole.error('Servidor','Script de servidor: '+(message||'error'));}
-    else if(status==='ready'&&scriptCount)addGMsg(`🖥️ ${scriptCount} script(s) ejecutándose en el servidor`,'sys');
     // Quien edita el juego: si el servidor no tiene SUS scripts (guardado fallido o sin sesión), se lo decimos en vez de callar.
     if(status==='ready'&&netServerScriptsActive&&netCurrentMapId){
       try{
