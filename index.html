@@ -311,6 +311,9 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 .mb.me{background:var(--acc);color:#fff;border-radius:14px 14px 4px 14px;}
 .mb.other{background:var(--bg4);border-radius:14px 14px 14px 4px;}
 .mb-time{font-size:10px;color:var(--text3);padding:0 3px;}
+.mb-more{background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px;line-height:1;padding:0 4px;opacity:.7;}
+.mb-more:hover{opacity:1;color:var(--text);}
+.blk-bar{align-self:stretch;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;color:var(--text2);}
 #msg-input-area{border-top:1px solid var(--border);background:var(--bg2);padding:10px 12px;flex-shrink:0;}
 #msg-input-row{display:flex;align-items:center;gap:7px;}
 #msg-text{flex:1;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:9px 13px;border-radius:20px;font-size:13px;font-family:var(--font);outline:none;resize:none;max-height:110px;}
@@ -1004,6 +1007,7 @@ const CrixLoading = (() => {
       <div style="margin-left:auto;display:flex;gap:7px">
         <button class="mic-btn" id="call-audio-btn" onclick="startCallFromMsg('audio')" title="Llamada de voz">📞</button>
         <button class="mic-btn" id="call-video-btn" onclick="startCallFromMsg('video')" title="Videollamada">📹</button>
+        <button class="mic-btn" id="msg-hd-menu" onclick="chatHeaderMenu()" title="Más opciones" aria-label="Más opciones">⋯</button>
       </div>
     </div>
     <div id="msg-messages"></div>
@@ -3321,7 +3325,7 @@ function renderProfile(uid) {
     ? '<button class="btn btn-green" style="font-size:12px" onclick="unbanUser(\''+u.id+'\')">✅ Desbanear</button>'
     : '<button class="btn btn-red" style="font-size:12px" onclick="banUser(\''+u.id+'\')">🚫 Banear</button>') : '';
   const adminAdultBtn = (isAdmin() ? adultBtnHtml(u, 'profile', 'font-size:12px') : '') +
-    (!isMe ? '<button class="btn btn-g" style="font-size:12px" onclick="crixReport(\'user\',\''+u.id+'\')">🚩 Denunciar</button>' : '');
+    (!isMe ? '<button class="btn btn-g" style="font-size:12px" onclick="crixReport(\'user\',\''+u.id+'\')">🚩 Denunciar</button><button class="btn btn-g" style="font-size:12px" onclick="crixToggleBlock(\''+u.id+'\')">'+(isBlocked(u.id)?'✅ Desbloquear':'🚫 Bloquear')+'</button>' : '');
   const adminRoleBtn = removeAdminBtnHtml(u, 'font-size:12px');
   const ageTagHtml = isMe && ME && ME.adult ? '<div class="pf-bio">'+esc(clsT('ageTag'))+'</div>' : '';   // solo la propia persona; nunca cómo lo consiguió
   document.getElementById('profile-inner').innerHTML =
@@ -3827,10 +3831,93 @@ async function renderConv(cid,userId) {
     else if(content.type==='gif'||content.type==='sticker')body=giphyBubbleHtml(content,cls);
     else if(content.type==='image')body=`<div class="mb ${cls}" style="padding:4px"><img src="${htmlAttr(content.data)}" alt="Imagen cifrada" style="max-width:210px;border-radius:8px;display:block;cursor:zoom-in" onclick="crixViewMedia(this.src)"></div>`;
     else body=`<div class="mb ${cls}">${esc(content.text||'')}</div>`;
-    output+=`<div class="mb-wrap ${cls}">${body}<div class="mb-time">${new Date(message.t||Date.now()).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}</div></div>`;
+    output+=`<div class="mb-wrap ${cls}" data-mid="${htmlAttr(message.id)}">${body}<div class="mb-time">${new Date(message.t||Date.now()).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}${isMe?'':' <button type="button" class="mb-more" title="Denunciar o bloquear" aria-label="Más opciones" onclick="chatMsgMenu(this.closest(\'.mb-wrap\').dataset.mid)">⋯</button>'}</div></div>`;
   }
   convs[cid]=msgs;setConvs(convs);
+  const blockedByMe=isBlocked(userId),inputArea=document.getElementById('msg-input-area');
+  if(inputArea)inputArea.style.display=blockedByMe?'none':'';
+  if(blockedByMe)output='<div class="blk-bar"><span>🚫 Bloqueaste a esta persona.</span><button type="button" class="btn btn-g" style="font-size:11px" onclick="crixUnblockUser(window._activeChatUserId)">Desbloquear</button></div>'+output;
   const el=document.getElementById('msg-messages');el.innerHTML=output;el.scrollTop=el.scrollHeight;loadConvList();
+}
+/* ── Bloquear y denunciar (chat E2EE, foros, perfiles) ── */
+const isBlocked = id => !!(ME && Array.isArray(ME.blockedIds) && ME.blockedIds.includes(id));
+async function crixBlockUser(id, opts) {
+  if (!ME || !id || id === ME.id) return false;
+  const name = (getUsers()[id] || {}).username || '';
+  if (!(opts && opts.quiet) && !confirm(window.crixT('¿Bloquear a esta persona?') + (name ? '\n' + name : '') + '\n\n' + window.crixT('No podrá escribirte, llamarte ni mandarte solicitudes, y no vas a ver sus publicaciones ni respuestas en los foros. No se entera de que la bloqueaste.'))) return false;
+  try {
+    const r = await apiRequest('/api/blocks/' + encodeURIComponent(id), { method:'POST' });
+    ME.blockedIds = r.blocked || []; try { saveMe(); } catch (_) {}
+    showToast('🚫 ' + window.crixT('Bloqueaste a esta persona') + (name ? ': ' + name : ''));
+    crixAfterBlockChange(); return true;
+  } catch (e) { showToast(e.message); return false; }
+}
+async function crixUnblockUser(id) {
+  if (!ME || !id) return false;
+  try {
+    const r = await apiRequest('/api/blocks/' + encodeURIComponent(id), { method:'DELETE' });
+    ME.blockedIds = r.blocked || []; try { saveMe(); } catch (_) {}
+    showToast('✅ ' + window.crixT('Desbloqueaste a esta persona'));
+    crixAfterBlockChange(); return true;
+  } catch (e) { showToast(e.message); return false; }
+}
+const crixToggleBlock = id => isBlocked(id) ? crixUnblockUser(id) : crixBlockUser(id);
+function crixAfterBlockChange() {
+  try { if (document.getElementById('post-list')) renderForums(); } catch (_) {}
+  try { if (window._activeConvId && window._activeChatUserId) renderConv(window._activeConvId, window._activeChatUserId); } catch (_) {}
+  try { renderBlockedList(); } catch (_) {}
+  try { if (typeof loadConvList === 'function') loadConvList(); } catch (_) {}
+}
+async function renderBlockedList() {
+  const box = document.getElementById('set-blocked'); if (!box) return;
+  if (!ME || GUEST) { box.innerHTML = ''; return; }
+  try {
+    const r = await apiRequest('/api/blocks');
+    ME.blockedIds = r.blocked || [];
+    box.innerHTML = '';
+    if (!(r.users || []).length) { box.innerHTML = '<div class="set-note">No bloqueaste a nadie.</div>'; return; }
+    r.users.forEach(u => {
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px';
+      const n = document.createElement('span'); n.textContent = u.username; n.style.cssText = 'font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-g'; b.style.fontSize = '11px'; b.textContent = 'Desbloquear'; b.onclick = () => crixUnblockUser(u.id);
+      row.append(n, b); box.append(row);
+    });
+  } catch (_) { box.innerHTML = ''; }
+}
+function chatBlockItem(uid) { return isBlocked(uid) ? ['✅ Desbloquear a esta persona', () => crixUnblockUser(uid)] : ['🚫 Bloquear a esta persona', () => crixBlockUser(uid)]; }
+function chatMsgMenu(mid) {
+  const uid = window._activeChatUserId; if (!uid || !mid) return;
+  crixActionSheet('Mensaje', [['🚩 Denunciar mensaje', () => chatReportMessage(mid), true], chatBlockItem(uid)]);
+}
+function chatHeaderMenu() {
+  const uid = window._activeChatUserId; if (!uid) return;
+  crixActionSheet('Opciones del chat', [['🚩 Denunciar usuario', () => crixReport('user', uid), true], chatBlockItem(uid)]);
+}
+// Denunciar un mensaje del chat cifrado: se descifra en este dispositivo (el servidor no puede leerlo) y se manda a Crix lo que se ve en la vista previa.
+async function chatReportMessage(mid) {
+  const cid = window._activeConvId, uid = window._activeChatUserId;
+  if (!ME) return showToast('Iniciá sesión para denunciar');
+  const msgs = getConvs()[cid] || [], idx = msgs.findIndex(m => m.id === mid);
+  if (idx < 0 || msgs[idx].from === ME.id) return;
+  let ready = false; try { ready = !!await initializeChatEncryption(); } catch (_) {}
+  if (!ready) return showToast('Desbloqueá el chat cifrado para denunciar un mensaje');
+  const other = getUsers()[uid] || { id:uid, username:'usuario' }, items = []; let image = null;
+  for (const m of msgs.slice(Math.max(0, idx - 4), idx + 1)) {
+    let c = null; try { c = await decryptChatMessage(cid, m); } catch (_) {}
+    const it = { id:m.id, from:m.from, fromName:m.from === ME.id ? ME.username : (other.username || 'usuario'), t:m.t || 0, kind:'text', text:'' };
+    if (!c) { it.kind = 'locked'; it.text = '[no se pudo descifrar]'; }
+    else if (c.type === 'image') {
+      it.kind = 'image'; it.text = '[imagen]';
+      const d = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(c.data || ''));
+      if (m.id === mid && d && d[2].length < 26 * 1048576) image = { name:'imagen.' + (d[1] === 'jpeg' ? 'jpg' : d[1]), mime:'image/' + d[1], data:d[2] };
+    }
+    else if (c.type === 'gif' || c.type === 'sticker') { it.kind = c.type; it.text = '[' + c.type + '] ' + (GIPHY_URL_RE.test(String(c.url || '')) ? c.url : ''); }
+    else if (c.type === 'audio') { it.kind = 'audio'; it.text = '[mensaje de voz]'; }
+    else if (c.type === 'file') { it.kind = 'file'; it.text = '[archivo] ' + String(c.filename || '').slice(0, 120); }
+    else it.text = String(c.text || '').slice(0, 2000);
+    items.push(it);
+  }
+  crixReportChat({ cid, mid, other:{ id:uid, username:other.username }, items, image });
 }
 async function sendMsg() { if(!activeConvId)return;const inp=document.getElementById('msg-text'),text=inp.value.trim();if(!text)return;try{await pushMsg(activeConvId,{type:'text',text});inp.value='';inp.style.height='';}catch(err){showToast(err.message);} }
 function msgKeydown(e) { if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMsg();} }
@@ -6425,7 +6512,7 @@ function forumFilter(f, el) {
 }
 function renderForums() {
   const el = document.getElementById('post-list'); if (!el) return;
-  let posts = getPosts();
+  let posts = getPosts().filter(p => !isBlocked(p.authorId));
   if (_forumFilter === 'trending') {
     posts = [...posts].sort((a,b) => ((b.likes||[]).length+(b.reposts||[]).length+(b.replies||[]).length) - ((a.likes||[]).length+(a.reposts||[]).length+(a.replies||[]).length));
   } else if (_forumFilter === 'mine') {
@@ -6439,6 +6526,7 @@ function renderForums() {
     const liked = (p.likes||[]).includes(ME.id);
     const canDel = ME && (p.authorId === ME.id || isAdmin());
     const authorProfile = getUsers()[p.authorId] || { username:p.authorName, color:p.authorColor };
+    const visReplies = (p.replies||[]).filter(r => !isBlocked(r.authorId));
     let displayText = esc(p.text||'');
     let mediaHtml = '';
     if (p.media && p.media.type === 'image') {
@@ -6450,21 +6538,21 @@ function renderForums() {
       '<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">' +
       '<span style="font-weight:700;font-size:13px;cursor:pointer" onclick="goTab(\'profile\',\'' + p.authorId + '\')">' + esc(p.authorName) + '</span>' +
       '<span style="font-size:10px;color:var(--text3)">· ' + timeAgo(p.created) + '</span>' +
-      (p.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="crixReport(\'post\',\'' + p.id + '\')" title="Denunciar">🚩</button>' : '') +
+      (p.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="crixReport(\'post\',\'' + p.id + '\')" title="Denunciar">🚩</button><button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="crixBlockUser(\'' + p.authorId + '\')" title="Bloquear" aria-label="Bloquear">🚫</button>' : '') +
       (canDel ? '<button style="margin-left:auto;background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px" onclick="deletePost(\'' + p.id + '\')">🗑</button>' : '') +
       '</div>' +
       '<div style="font-size:14px;color:var(--text);line-height:1.5;white-space:pre-wrap;word-break:break-word">' + displayText + '</div>' +
       mediaHtml +
       '<div style="display:flex;gap:20px;margin-top:10px">' +
       '<button style="background:none;border:none;color:' + (liked?'var(--red)':'var(--text2)') + ';font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="likePost(\'' + p.id + '\')" id="like-' + p.id + '">' + (liked?'❤️':'🤍') + ' ' + (p.likes||[]).length + '</button>' +
-      '<button style="background:none;border:none;color:var(--text2);font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="openReply(\'' + p.id + '\')">💬 ' + (p.replies||[]).length + '</button>' +
+      '<button style="background:none;border:none;color:var(--text2);font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="openReply(\'' + p.id + '\')">💬 ' + visReplies.length + '</button>' +
       '</div>' +
-      ((p.replies||[]).length > 0 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +
-      (p.replies||[]).slice(-2).map(r => {
+      (visReplies.length > 0 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +
+      visReplies.slice(-2).map(r => {
         const replyProfile = getUsers()[r.authorId] || { username:r.authorName, color:r.authorColor };
         return '<div style="display:flex;gap:7px;margin-bottom:6px">' +
         '<div class="av-round" style="width:24px;height:24px;border-radius:50%;background:' + (profileAvatarSrc(replyProfile)?'transparent':(r.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;overflow:hidden">' + avatarInnerHtml(replyProfile) + '</div>' +
-        '<div><span style="font-size:11px;font-weight:700;color:var(--acc)">' + esc(r.authorName) + '</span><span style="font-size:12px;margin-left:6px">' + esc(r.text||'') + '</span></div></div>';
+        '<div><span style="font-size:11px;font-weight:700;color:var(--acc)">' + esc(r.authorName) + '</span><span style="font-size:12px;margin-left:6px">' + esc(r.text||'') + '</span>' + (ME && r.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 3px" onclick="crixReport(\'reply\',\'' + p.id + '|' + r.id + '\')" title="Denunciar" aria-label="Denunciar">🚩</button><button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 3px" onclick="crixBlockUser(\'' + r.authorId + '\')" title="Bloquear" aria-label="Bloquear">🚫</button>' : '') + '</div></div>';
       }).join('') + '</div>' : '') +
       '<div style="display:flex;gap:7px;margin-top:8px" id="reply-' + p.id + '">' +
       '<textarea style="flex:1;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:8px;font-size:12px;font-family:var(--font);resize:none;outline:none;height:50px;display:none" id="reply-inp-' + p.id + '" placeholder="Responder..."></textarea>' +
@@ -10548,6 +10636,7 @@ function stuAddSound(folderId) {
     <a class="btn btn-g" href="https://youtube.com/@crix-plataform?si=pV-PkIpShZ3EkXMk" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">▶️ YouTube de Crix</a>
     <a class="btn btn-g" href="https://whatsapp.com/channel/0029Vb8uuTDJP21BEnIBki3f" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none">💬 Canal de WhatsApp</a>
   </div>
+  <div class="field-grp"><label class="field-lbl">Usuarios bloqueados</label><div id="set-blocked"></div></div>
   <div class="field-grp"><label class="field-lbl">Cuenta</label><div id="set-account"></div></div>
   <div class="mo-btns"><button class="btn btn-g" onclick="closeModal('mo-settings')">Cerrar</button></div>
 </div>
@@ -10615,6 +10704,29 @@ const ROWS = [
   ["💬 Canal de WhatsApp", "💬 WhatsApp channel", "💬 Canal do WhatsApp", "💬 Chaîne WhatsApp", "💬 WhatsApp-Kanal", "💬 Canale WhatsApp"],
   ["🔞 Sin restricciones de contenido (+18)", "🔞 No content restrictions (18+)", "🔞 Sem restrições de conteúdo (+18)", "🔞 Sans restrictions de contenu (18+)", "🔞 Ohne Inhaltsbeschränkungen (18+)", "🔞 Senza restrizioni di contenuto (18+)"],
   ["🔐 El GIF va cifrado; Crix solo ve qué buscás.", "🔐 The GIF is encrypted; Crix only sees what you search.", "🔐 O GIF vai criptografado; o Crix só vê o que você busca.", "🔐 Le GIF est chiffré ; Crix voit seulement ce que tu cherches.", "🔐 Das GIF wird verschlüsselt; Crix sieht nur, wonach du suchst.", "🔐 La GIF è cifrata; Crix vede solo cosa cerchi."],
+  ["¿Bloquear a esta persona?", "Block this person?", "Bloquear esta pessoa?", "Bloquer cette personne ?", "Diese Person blockieren?", "Bloccare questa persona?"],
+  ["No podrá escribirte, llamarte ni mandarte solicitudes, y no vas a ver sus publicaciones ni respuestas en los foros. No se entera de que la bloqueaste.", "They won’t be able to message you, call you or send you requests, and you won’t see their posts or replies in the forums. They aren’t told you blocked them.", "A pessoa não poderá escrever, ligar nem enviar solicitações, e você não verá as publicações nem respostas dela nos fóruns. Ela não é avisada de que foi bloqueada.", "Elle ne pourra ni t’écrire, ni t’appeler, ni t’envoyer de demandes, et tu ne verras plus ses publications ni ses réponses dans les forums. Elle n’est pas prévenue.", "Die Person kann dir nicht schreiben, dich nicht anrufen und dir keine Anfragen senden, und du siehst ihre Beiträge und Antworten in den Foren nicht mehr. Sie erfährt nichts davon.", "Non potrà scriverti, chiamarti né mandarti richieste, e non vedrai i suoi post né le sue risposte nei forum. Non viene avvisata."],
+  ["Bloqueaste a esta persona", "You blocked this person", "Você bloqueou esta pessoa", "Tu as bloqué cette personne", "Du hast diese Person blockiert", "Hai bloccato questa persona"],
+  ["Desbloqueaste a esta persona", "You unblocked this person", "Você desbloqueou esta pessoa", "Tu as débloqué cette personne", "Du hast diese Person entsperrt", "Hai sbloccato questa persona"],
+  ["🚫 Bloqueaste a esta persona.", "🚫 You blocked this person.", "🚫 Você bloqueou esta pessoa.", "🚫 Tu as bloqué cette personne.", "🚫 Du hast diese Person blockiert.", "🚫 Hai bloccato questa persona."],
+  ["🚫 Bloquear a esta persona", "🚫 Block this person", "🚫 Bloquear esta pessoa", "🚫 Bloquer cette personne", "🚫 Diese Person blockieren", "🚫 Blocca questa persona"],
+  ["✅ Desbloquear a esta persona", "✅ Unblock this person", "✅ Desbloquear esta pessoa", "✅ Débloquer cette personne", "✅ Diese Person entsperren", "✅ Sblocca questa persona"],
+  ["🚫 Bloquear", "🚫 Block", "🚫 Bloquear", "🚫 Bloquer", "🚫 Blockieren", "🚫 Blocca"],
+  ["✅ Desbloquear", "✅ Unblock", "✅ Desbloquear", "✅ Débloquer", "✅ Entsperren", "✅ Sblocca"],
+  ["Usuarios bloqueados", "Blocked users", "Usuários bloqueados", "Utilisateurs bloqués", "Blockierte Nutzer", "Utenti bloccati"],
+  ["No bloqueaste a nadie.", "You haven’t blocked anyone.", "Você não bloqueou ninguém.", "Tu n’as bloqué personne.", "Du hast niemanden blockiert.", "Non hai bloccato nessuno."],
+  ["🚩 Denunciar mensaje", "🚩 Report message", "🚩 Denunciar mensagem", "🚩 Signaler le message", "🚩 Nachricht melden", "🚩 Segnala il messaggio"],
+  ["🚩 Denunciar usuario", "🚩 Report user", "🚩 Denunciar usuário", "🚩 Signaler l’utilisateur", "🚩 Nutzer melden", "🚩 Segnala l’utente"],
+  ["Opciones del chat", "Chat options", "Opções do chat", "Options du chat", "Chat-Optionen", "Opzioni della chat"],
+  ["Mensaje", "Message", "Mensagem", "Message", "Nachricht", "Messaggio"],
+  ["🔐 Tu chat es cifrado de punta a punta. Para denunciar, este mensaje se descifra un momento en tu dispositivo y se envía a Crix. No sale nada más del chat.", "🔐 Your chat is end-to-end encrypted. To report, this message is briefly decrypted on your device and sent to Crix. Nothing else leaves the chat.", "🔐 Seu chat é criptografado de ponta a ponta. Para denunciar, esta mensagem é descriptografada por um instante no seu dispositivo e enviada ao Crix. Nada mais sai do chat.", "🔐 Ton chat est chiffré de bout en bout. Pour signaler, ce message est déchiffré un instant sur ton appareil et envoyé à Crix. Rien d’autre ne sort du chat.", "🔐 Dein Chat ist Ende-zu-Ende-verschlüsselt. Zum Melden wird diese Nachricht kurz auf deinem Gerät entschlüsselt und an Crix gesendet. Sonst verlässt nichts den Chat.", "🔐 La tua chat è cifrata end-to-end. Per segnalare, questo messaggio viene decifrato un attimo sul tuo dispositivo e inviato a Crix. Dal chat non esce nient’altro."],
+  ["Incluir los mensajes anteriores (contexto)", "Include the previous messages (context)", "Incluir as mensagens anteriores (contexto)", "Inclure les messages précédents (contexte)", "Vorherige Nachrichten einschließen (Kontext)", "Includi i messaggi precedenti (contesto)"],
+  ["Adjuntar la imagen descifrada", "Attach the decrypted image", "Anexar a imagem descriptografada", "Joindre l’image déchiffrée", "Entschlüsseltes Bild anhängen", "Allega l’immagine decifrata"],
+  ["🚫 También bloquear a esta persona", "🚫 Also block this person", "🚫 Bloquear esta pessoa também", "🚫 Bloquer aussi cette personne", "🚫 Diese Person auch blockieren", "🚫 Blocca anche questa persona"],
+  ["🚫 Solo bloquear, sin denunciar", "🚫 Just block, don’t report", "🚫 Apenas bloquear, sem denunciar", "🚫 Seulement bloquer, sans signaler", "🚫 Nur blockieren, nicht melden", "🚫 Solo blocca, senza segnalare"],
+  ["Desbloqueá el chat cifrado para denunciar un mensaje", "Unlock the encrypted chat to report a message", "Desbloqueie o chat criptografado para denunciar uma mensagem", "Déverrouille le chat chiffré pour signaler un message", "Entsperre den verschlüsselten Chat, um eine Nachricht zu melden", "Sblocca la chat cifrata per segnalare un messaggio"],
+  ["No podés escribirle a esta persona", "You can’t message this person", "Você não pode escrever para esta pessoa", "Tu ne peux pas écrire à cette personne", "Du kannst dieser Person nicht schreiben", "Non puoi scrivere a questa persona"],
+  ["No podés enviarle una solicitud a esta persona", "You can’t send this person a request", "Você não pode enviar uma solicitação a esta pessoa", "Tu ne peux pas envoyer de demande à cette personne", "Du kannst dieser Person keine Anfrage senden", "Non puoi inviare una richiesta a questa persona"],
   ["📜 Leer las reglas", "📜 Read the rules", "📜 Ler as regras", "📜 Lire les règles", "📜 Regeln lesen", "📜 Leggi le regole"],
   ["Acepto las", "I accept the", "Aceito as", "J’accepte les", "Ich akzeptiere die", "Accetto le"],
   ["reglas de uso", "usage rules", "regras de uso", "règles d’utilisation", "Nutzungsregeln", "regole d’uso"],
@@ -11542,6 +11654,7 @@ window.openSettings = function () {
     box.querySelector('b').textContent = ME.username;
     box.insertAdjacentHTML('afterbegin', '<button class="btn btn-g" style="margin-bottom:10px" onclick="closeModal(\'mo-settings\');openClsApi()">🔑 Conseguir API de clasificación</button>');
   } else box.innerHTML = '';
+  renderBlockedList();
   fillLangSelects();
   thumbSettingsFill();
   openModal('mo-settings');

@@ -680,6 +680,12 @@ Elementos de la cara (cada uno es su propia pista y se puede poner en otra capa/
 - **Unión de piezas (como Roblox):** ⬡ **Unir** funde las piezas elegidas en una sola malla; las marcadas ◐ **negativas** (rojas translúcidas) se **restan** al unir. ➖ **Restar** = la primera menos todas las demás. El resultado es una pieza `ImportedMesh` que conserva color/material del primer positivo y **colisiona como su caja envolvente**. Límite de complejidad para que el editor no se cuelgue (si es demasiado, avisa). Las uniones de las piezas originales se quitan.
 - **Explorador:** árbol de Models y Folders anidados con sus piezas, uniones y objetos.
 
+## Denunciar mensajes del chat cifrado, respuestas del foro y bloquear
+
+- **Respuestas del foro:** cada respuesta ajena tiene 🚩 (denunciar) y 🚫 (bloquear). Un admin puede ocultarla (queda visible solo para su autor y los admins).
+- **Mensajes del chat E2EE:** en cada mensaje recibido hay un ⋯ → *Denunciar mensaje*. El servidor no puede leerlo, así que el mensaje se **descifra un momento en el dispositivo de quien denuncia** y se manda a Crix solo lo que se ve en la vista previa (el mensaje y, si se deja tildado, los 4 anteriores; si es una imagen se puede adjuntar). Ese texto lo informa el denunciante y **no se puede verificar**; el servidor guarda además una huella (SHA-256) del sobre cifrado real para comprobar que el mensaje existió, quién lo mandó y cuándo. Llega en el mail de la denuncia y se ve en el panel de admin (no se puede «ocultar», solo descartar o banear al autor).
+- **Bloquear sin denunciar:** desde ⋯ en el chat, el perfil, los posts y respuestas del foro, o en la propia denuncia («Solo bloquear, sin denunciar»). Los dos lados dejan de poder escribirse, llamarse y mandarse solicitudes (con el mismo mensaje de error, para no revelar quién bloqueó), y quien bloquea no ve sus posts ni respuestas. La otra persona no se entera. La lista es privada (`blockedIds`, no se publica) y se administra en Configuración → *Usuarios bloqueados* (API: `GET /api/blocks`, `POST`/`DELETE /api/blocks/:userId`).
+
 ## Denuncias por mail
 
 Cada 🚩 (tarjetas de juegos/apps, videos, accesorios, posts y perfiles) abre un formulario con motivo, detalle y una **captura o video opcional** (png/jpg/webp/gif/mp4/webm/mov, máx. 20 MB). La denuncia se guarda para el panel de admin y además se manda a **crix.support@gmail.com** con el adjunto.

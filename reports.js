@@ -4,11 +4,11 @@
 const crypto = require('crypto');
 const { sendReportMail, configured: mailConfigured } = require('./report-mail');
 
-const TYPES = ['map', 'video', 'post', 'user', 'accessory'];
+const TYPES = ['map', 'video', 'post', 'user', 'accessory', 'reply', 'message'];
 // Solo se denuncia lo que prohíben las reglas de uso (ilegal, menores, íntimas sin consentimiento, odio o acoso, estafa, malware, copyright, abuso de servidores).
 const REASONS = ['ilegal', 'menores', 'intimas', 'violencia', 'odio', 'estafa', 'malware', 'copyright', 'servidor'];
 const REASON_TEXT = { ilegal:'Contenido ilegal', menores:'Pone en riesgo a menores', intimas:'Imágenes íntimas sin consentimiento', violencia:'Amenazas', odio:'Odio o acoso', estafa:'Estafa o robo de contraseñas', malware:'Virus o código malicioso', copyright:'Copia sin permiso', servidor:'Ataca o explota los servidores a propósito' };
-const TYPE_TEXT = { map:'Juego/app', video:'Video', post:'Post', user:'Usuario', accessory:'Accesorio' };
+const TYPE_TEXT = { map:'Juego/app', video:'Video', post:'Post', user:'Usuario', accessory:'Accesorio', reply:'Respuesta del foro', message:'Mensaje privado (chat cifrado)' };
 const MAX_OPEN_PER_USER = 20;
 // Evidencia (captura o video) que se adjunta al mail. El cliente la manda en base64.
 const EVIDENCE_MAX_BYTES = 20 * 1048576;
@@ -21,16 +21,28 @@ module.exports = function setupReports(app, { getDB, saveDB, requireAuth, requir
     if (type === 'accessory') return DB.accessories && Object.prototype.hasOwnProperty.call(DB.accessories, id) ? DB.accessories[id] : null;
     if (type === 'map') return Object.prototype.hasOwnProperty.call(DB.maps, id) ? DB.maps[id] : null;
     if (type === 'user') return Object.prototype.hasOwnProperty.call(DB.users, id) ? DB.users[id] : null;
+    if (type === 'reply') {   // id = postId|replyId: la respuesta vive dentro de su post
+      const [pid, rid] = String(id).split('|'), p = (DB.posts || []).find(x => x.id === pid);
+      return (p && Array.isArray(p.replies) && p.replies.find(x => x.id === rid)) || null;
+    }
+    if (type === 'message') {   // id = convId|msgId: solo existe el sobre cifrado; el servidor no puede leerlo
+      const [cid, mid] = String(id).split('|');
+      const list = DB.convs && Object.prototype.hasOwnProperty.call(DB.convs, cid) && Array.isArray(DB.convs[cid]) ? DB.convs[cid] : [];
+      const m = list.find(x => x && x.id === mid);
+      return m ? { ...m, convId:cid } : null;
+    }
     return (DB[type + 's'] || []).find(x => x.id === id) || null;
   }
-  const label = (type, t) => String((type === 'user' ? t.username : t.name || t.title || t.text) || '(sin título)').slice(0, 120);
+  const nameOf = uid => getDB().users[uid]?.username || 'usuario';
+  const label = (type, t) => String(type === 'message' ? 'Mensaje de ' + nameOf(t.from) : type === 'user' ? t.username : (t.name || t.title || t.text) || '(sin título)').slice(0, 120);
 
   app.post('/api/reports', requireAuth, (req, res) => {
     const type = String(req.body?.type || ''), id = String(req.body?.id || ''), reason = String(req.body?.reason || '');
     if (!TYPES.includes(type) || !REASONS.includes(reason)) return res.status(400).json({ ok:false, err:'Denuncia inválida' });
     const t = target(type, id);
     if (!t) return res.status(404).json({ ok:false, err:'Eso ya no existe' });
-    const authorId = type === 'user' ? id : t.authorId;
+    const authorId = type === 'user' ? id : type === 'message' ? t.from : t.authorId;
+    if (type === 'message' && !t.convId.split('_').includes(req.user.id)) return res.status(403).json({ ok:false, err:'No pertenecés a esta conversación' });
     if (authorId === req.user.id) return res.status(400).json({ ok:false, err:'No podés denunciar lo tuyo' });
     const open = Object.values(all()).filter(r => r.status === 'open' && r.reporterId === req.user.id);
     if (open.some(r => r.type === type && r.targetId === id)) return res.json({ ok:true, repeated:true });
@@ -44,10 +56,27 @@ module.exports = function setupReports(app, { getDB, saveDB, requireAuth, requir
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil(EVIDENCE_MAX_BYTES * 4 / 3) + 8) return res.status(400).json({ ok:false, err:'El adjunto es inválido o pesa más de 20 MB' });
       evidence = { mime, ext:EVIDENCE_TYPES[mime], data, size:Math.floor(data.length * 3 / 4) };
     }
+    // Chat cifrado: el servidor NO puede leer el mensaje. Quien denuncia lo descifra en su dispositivo y manda el texto (más algunos mensajes
+    // anteriores si quiso). Ese texto lo informa el denunciante y no se puede verificar; sí se guarda una huella del sobre cifrado real
+    // (msgHash) para comprobar que el mensaje existió, quién lo mandó y cuándo.
+    let chat;
+    if (type === 'message') {
+      const members = t.convId.split('_');
+      const items = Array.isArray(req.body?.chat?.transcript) ? req.body.chat.transcript.slice(-6) : [];
+      chat = {
+        convId:t.convId, msgId:t.id, sentAt:t.t,
+        msgHash:crypto.createHash('sha256').update(JSON.stringify({ id:t.id, from:t.from, t:t.t, e2ee:t.e2ee })).digest('hex'),
+        verified:false,
+        transcript:items.map(x => ({
+          id:String(x?.id || '').slice(0, 100), from:members.includes(x?.from) ? x.from : '?', fromName:String(x?.fromName || '').slice(0, 60),
+          t:Number.isFinite(x?.t) ? x.t : 0, kind:String(x?.kind || 'text').slice(0, 12), text:String(x?.text || '').slice(0, 2000),
+        })),
+      };
+    }
     const rid = 'rep_' + crypto.randomUUID();
     all()[rid] = { id:rid, type, targetId:id, authorId, label:label(type, t), reason,
       detail:String(req.body?.detail || '').slice(0, 500), reporterId:req.user.id, reporterName:req.user.username, reporterEmail:(() => { const c = String(req.body?.contact || '').trim().slice(0, 200); return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(c) ? c : (hasMail(req.user) ? req.user.mail.address : ''); })(),
-      status:'open', created:new Date().toISOString(),
+      status:'open', created:new Date().toISOString(), ...(chat ? { chat } : {}),
       evidence: evidence ? { mime:evidence.mime, size:evidence.size } : undefined, emailed:false };
     saveDB();
     console.log(`[DENUNCIA] ${type} ${id} · ${reason}${evidence ? ' · con adjunto' : ''}`);
@@ -70,6 +99,7 @@ module.exports = function setupReports(app, { getDB, saveDB, requireAuth, requir
       `Denunciante: ${r.reporterName} (${r.reporterId}) · mail de contacto: ${r.reporterEmail || 'no dejó (revisá la denuncia en el panel de admin)'}`,
       `Fecha: ${r.created}`,
       `ID de denuncia: ${r.id}`,
+      r.chat ? `\nConversación (la informó el denunciante; no se puede verificar):\n` + r.chat.transcript.map(x => `[${x.t ? new Date(x.t).toISOString() : '?'}] ${x.fromName || x.from}: ${x.text}`).join('\n') + `\nHuella del mensaje cifrado guardado: ${r.chat.msgHash}` : '',
       evidence ? `Adjunto: ${evidence.mime}, ${(evidence.size / 1048576).toFixed(1)} MB` : 'Sin captura ni video adjunto.',
     ].filter(x => x !== '').join('\n');
     try {
@@ -100,7 +130,7 @@ module.exports = function setupReports(app, { getDB, saveDB, requireAuth, requir
     if (!['hide', 'restore', 'dismiss'].includes(action)) return res.status(400).json({ ok:false, err:'Acción inválida' });
     if (action !== 'dismiss') {
       const t = target(r.type, r.targetId);
-      if (!t || r.type === 'user') return res.status(400).json({ ok:false, err:'No se puede ocultar' });
+      if (!t || r.type === 'user' || r.type === 'message') return res.status(400).json({ ok:false, err:'No se puede ocultar' });
       if (action === 'hide') t.modHidden = true; else delete t.modHidden;
       onVisibility(r.type, r.targetId, action === 'hide');
     }

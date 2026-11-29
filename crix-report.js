@@ -2,7 +2,7 @@
 (function () {
   // Solo se puede denunciar lo ilegal (y el abuso de los servidores). No existen motivos de contenido legal.
   const REASONS = { ilegal:'Contenido ilegal', menores:'Pone en riesgo a menores', intimas:'Imágenes íntimas sin consentimiento', violencia:'Amenazas', odio:'Odio o acoso', estafa:'Estafa o robo de contraseñas', malware:'Virus o código malicioso', copyright:'Copia sin permiso', servidor:'Ataca o explota los servidores a propósito' };
-  const TYPES = { map:'Juego/app', video:'Video', post:'Post', user:'Usuario', accessory:'Accesorio' };
+  const TYPES = { map:'Juego/app', video:'Video', post:'Post', user:'Usuario', accessory:'Accesorio', reply:'Respuesta del foro', message:'Mensaje privado (chat cifrado)' };
 
 // Animación de "Enviado": se ve UNA vez (el GIF dura ~5 s), dice Enviado y se cierra solo, dejando al usuario donde estaba.
   const SENT_GIF = '/crix-sent.gif', SENT_MS = 4960;
@@ -129,6 +129,58 @@
     el.append(sel, txt, contact, note, file, send, button('Cancelar', 'btn-g', () => document.getElementById('crix-report-box').remove()));
   };
 
+  // Menú simple de acciones (mensaje del chat, cabecera del chat, etc.): items = [[texto, función, peligro?], …]
+  window.crixActionSheet = function (title, items) {
+    const el = box(title);
+    items.forEach(([text, fn, danger]) => el.append(button(text, danger ? 'btn-red' : 'btn-g', () => { document.getElementById('crix-report-box')?.remove(); try { fn(); } catch (_) {} })));
+    el.append(button('Cancelar', 'btn-g', () => document.getElementById('crix-report-box').remove()));
+  };
+
+  // Denuncia de un mensaje del chat cifrado de punta a punta. El servidor no puede leerlo: el mensaje se descifra en el dispositivo de quien
+  // denuncia y se envía a Crix SOLO lo que se ve en la vista previa. ctx = { cid, mid, other:{id,username}, items:[{id,from,fromName,t,kind,text}], image }
+  window.crixReportChat = function (ctx) {
+    if (!ME) return showToast('Iniciá sesión para denunciar');
+    const items = ctx.items || [], ctxN = items.length - 1, other = ctx.other || {};
+    const el = box('🚩 Denunciar mensaje');
+    const note = document.createElement('div');
+    note.style.cssText = 'font-size:12px;color:var(--text2);margin-bottom:8px;line-height:1.5';
+    note.textContent = '🔐 Tu chat es cifrado de punta a punta. Para denunciar, este mensaje se descifra un momento en tu dispositivo y se envía a Crix. No sale nada más del chat.';
+    const sel = document.createElement('select'); sel.style.cssText = field;
+    for (const [k, v] of Object.entries(REASONS)) sel.add(new Option(v, k));
+    const row = (label, checked) => {
+      const l = document.createElement('label'); l.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0;cursor:pointer';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!checked; l.append(c, label); return { l, c };
+    };
+    const ctxRow = ctxN > 0 ? row('Incluir los mensajes anteriores (contexto)', true) : null;
+    const imgRow = ctx.image ? row('Adjuntar la imagen descifrada', true) : null;
+    const blockRow = row('🚫 También bloquear a esta persona', false);
+    const preview = document.createElement('div');
+    preview.style.cssText = 'font-size:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;margin:6px 0 8px;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--text2)';
+    const pick = () => items.slice(-(ctxRow && ctxRow.c.checked ? items.length : 1));
+    const fmt = t => t ? new Date(t).toLocaleTimeString('es-AR', { hour:'2-digit', minute:'2-digit' }) : '';
+    const draw = () => { preview.textContent = 'Esto es lo que se va a enviar:\n\n' + pick().map(m => `[${fmt(m.t)}] ${m.fromName}: ${m.text}`).join('\n'); };
+    if (ctxRow) ctxRow.c.onchange = draw; draw();
+    const txt = document.createElement('textarea'); txt.style.cssText = field; txt.maxLength = 500; txt.rows = 2; txt.placeholder = 'Contanos qué pasa (opcional).';
+    const contact = document.createElement('input'); contact.type = 'email'; contact.maxLength = 200; contact.autocomplete = 'email'; contact.style.cssText = field;
+    contact.placeholder = 'Tu mail para que te contactemos (opcional)'; contact.value = (ME.mail && ME.mail.verified && ME.mail.address) || '';
+    const finish = () => { document.getElementById('crix-report-box')?.remove(); };
+    const send = button('Enviar denuncia', 'btn-red', async () => {
+      send.disabled = true;
+      const evidence = imgRow && imgRow.c.checked ? ctx.image : undefined;
+      const r = await call('/api/reports', { type:'message', id:ctx.cid + '|' + ctx.mid, reason:sel.value, detail:txt.value, contact:contact.value.trim(), evidence, chat:{ transcript:pick() } });
+      if (!r.ok) { send.disabled = false; return showToast(r.err || 'No se pudo enviar'); }
+      finish();
+      if (blockRow.c.checked && other.id && window.crixBlockUser) await window.crixBlockUser(other.id, { quiet:true });
+      if (r.repeated) return showToast('Ya lo habías denunciado');
+      crixSent('Enviado');
+    });
+    const onlyBlock = button('🚫 Solo bloquear, sin denunciar', 'btn-g', async () => { finish(); if (window.crixBlockUser) await window.crixBlockUser(other.id); });
+    el.append(note, sel, preview);
+    if (ctxRow) el.append(ctxRow.l);
+    if (imgRow) el.append(imgRow.l);
+    el.append(blockRow.l, txt, contact, send, onlyBlock, button('Cancelar', 'btn-g', finish));
+  };
+
   window.crixReportsPanel = async function () {
     const r = await call('/api/admin/reports');
     if (!r.ok) return showToast(r.err || 'No se pudo cargar');
@@ -139,6 +191,10 @@
       card.style.cssText = 'border-top:1px solid var(--border);padding:10px 0;font-size:13px;white-space:pre-wrap;word-break:break-word';
       const state = !x.exists ? 'Borrado' : x.hidden ? 'Oculto' : x.status === 'open' ? 'PENDIENTE' : 'Revisada';
       card.textContent = `${state} · ${TYPES[x.type]}: ${x.label}\nMotivo: ${REASONS[x.reason] || 'Motivo retirado'}${x.evidence ? ' · 📎 con adjunto' : ''}${x.emailed ? ' · ✉️ enviada por mail' : ''}${x.detail ? '\n' + x.detail : ''}\nDenunció: ${x.reporterName} · ID: ${x.targetId}\n`;
+      if (x.chat) {
+        const fmt = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle:'short', timeStyle:'short' }) : '?';
+        card.append('\n💬 Conversación (la informó el denunciante; no se puede verificar):\n' + x.chat.transcript.map(m => `[${fmt(m.t)}] ${m.fromName || m.from}: ${m.text}`).join('\n') + '\nHuella del mensaje cifrado guardado: ' + String(x.chat.msgHash || '').slice(0, 16) + '…\n');
+      }
       let replyBox = null;
       if (x.status === 'open') {
         replyBox = document.createElement('textarea'); replyBox.style.cssText = field + ';margin-top:8px'; replyBox.rows = 2; replyBox.maxLength = 1000;
@@ -151,7 +207,7 @@
         showToast(a.emailed ? '✉️ Respuesta enviada por mail' : a.failed ? '⚠️ Resuelta, pero no se pudo mandar el mail' : 'Resuelta');
         crixReportsPanel();
       };
-      if (x.exists && x.type !== 'user') card.append(x.hidden ? button('Volver a mostrar', 'btn-g', () => act('restore')) : button('Ocultar', 'btn-red', () => act('hide')));
+      if (x.exists && x.type !== 'user' && x.type !== 'message') card.append(x.hidden ? button('Volver a mostrar', 'btn-g', () => act('restore')) : button('Ocultar', 'btn-red', () => act('hide')));
       if (x.status === 'open') card.append(button('Descartar', 'btn-g', () => act('dismiss')));
       if (x.exists) card.append(button('Banear autor', 'btn-g', () => { document.getElementById('crix-report-box').remove(); banUser(x.authorId); }));
       el.append(card);

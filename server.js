@@ -935,7 +935,7 @@ function banActive(u) {
 function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,googleSub:___g,ageVerified:___a,ageCheck:___c,...s}=u; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
 function publicUser(u) {
   if (!u) return null;
-  const { pw:_, e2eeVault:__, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, ...profile } = u;
+  const { pw:_, e2eeVault:__, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, ...profile } = u;
   if (profile.look && typeof profile.look === 'object') profile.look = CrixAvatar.profileLook(profile.look);
   return profile;
 }
@@ -2677,6 +2677,8 @@ app.post('/api/convs/:convId', (req, res) => {
       return res.status(413).json({ ok:false, err:'El adjunto cifrado supera el límite del chat' });
     if (!areFriends(members[0], members[1]))
       return res.status(403).json({ ok:false, err:'Solo podés escribirle a tus amigos' });
+    if (isBlockedPair(members[0], members[1]))   // mismo texto para los dos lados: no revela quién bloqueó
+      return res.status(403).json({ ok:false, err:'No podés escribirle a esta persona' });
     if (!DB.users[members[0]]?.e2eePublicKey || !DB.users[members[1]]?.e2eePublicKey)
       return res.status(409).json({ ok:false, err:'Ambas cuentas deben activar el chat cifrado iniciando sesión' });
     const encryptedMessage = {
@@ -2712,6 +2714,7 @@ app.post('/api/friend-request', (req, res) => {
     if (!fromId || !toId || fromId === toId) return res.json({ok:false,err:'IDs inválidos'});
     const from = DB.users[fromId]; const to = DB.users[toId];
     if (!from || !to) return res.json({ok:false,err:'Usuario no encontrado'});
+    if (isBlockedPair(fromId, toId)) return res.status(403).json({ok:false,err:'No podés enviarle una solicitud a esta persona'});
     if ((from.friends || []).includes(toId)) return res.status(409).json({ok:false,err:'Ya son amigos'});
     // No duplicar solicitudes
     to.friendRequests_recv = to.friendRequests_recv || [];
@@ -2725,6 +2728,35 @@ app.post('/api/friend-request', (req, res) => {
     notifyPush(toId, { type:'friend_request', from:from.id, fromName:from.username, tag:'friend-' + from.id, url:'/?n=friend_request' }, { ttl:7 * 24 * 3600 });
     res.json({ok:true});
   } catch(e) { res.json({ok:false,err:e.message}); }
+});
+
+// ── Bloqueos ──
+// Bloquear NO avisa a la otra persona. Efectos: ninguno de los dos puede escribirse ni llamarse, no se pueden mandar solicitudes de amistad,
+// y quien bloquea deja de ver las publicaciones y respuestas del otro en los foros (eso lo filtra el cliente con su lista).
+// La lista es privada: publicUser() no la muestra.
+const MAX_BLOCKED = 500;
+const blockedBy = (a, b) => (DB.users[a]?.blockedIds || []).includes(b);   // ¿a bloqueó a b?
+const isBlockedPair = (a, b) => blockedBy(a, b) || blockedBy(b, a);
+app.get('/api/blocks', requireAuth, (req, res) => {
+  const ids = Array.isArray(req.user.blockedIds) ? req.user.blockedIds : [];
+  res.json({ ok:true, blocked:ids, users:ids.filter(id => DB.users[id]).map(id => ({ id, username:DB.users[id].username, color:DB.users[id].color })) });
+});
+app.post('/api/blocks/:userId', requireAuth, (req, res) => {
+  const id = String(req.params.userId || '');
+  if (id === req.user.id) return res.status(400).json({ ok:false, err:'No podés bloquearte a vos mismo' });
+  if (!Object.prototype.hasOwnProperty.call(DB.users, id)) return res.status(404).json({ ok:false, err:'Usuario no encontrado' });
+  const list = Array.isArray(req.user.blockedIds) ? req.user.blockedIds : [];
+  if (!list.includes(id)) {
+    if (list.length >= MAX_BLOCKED) return res.status(400).json({ ok:false, err:'Llegaste al máximo de personas bloqueadas' });
+    list.push(id);
+  }
+  req.user.blockedIds = list; saveDB();
+  res.json({ ok:true, blocked:list });
+});
+app.delete('/api/blocks/:userId', requireAuth, (req, res) => {
+  const id = String(req.params.userId || '');
+  req.user.blockedIds = (Array.isArray(req.user.blockedIds) ? req.user.blockedIds : []).filter(x => x !== id); saveDB();
+  res.json({ ok:true, blocked:req.user.blockedIds });
 });
 
 app.post('/api/friend-accept', (req, res) => {
@@ -3053,7 +3085,8 @@ app.delete('/api/videos/:id', (req, res) => {
 // ── POSTS (Foros) ──
 app.get('/api/posts', (req, res) => {
   const viewer = readSession(req);
-  res.json({ ok: true, posts:(DB.posts || []).filter(p => !p.modHidden || (viewer && (viewer.isAdmin || p.authorId === viewer.id))) });
+  const seesAll = r => !r.modHidden || (viewer && (viewer.isAdmin || r.authorId === viewer.id));
+  res.json({ ok: true, posts:(DB.posts || []).filter(p => seesAll(p)).map(p => Array.isArray(p.replies) && p.replies.some(r => r.modHidden) ? { ...p, replies:p.replies.filter(seesAll) } : p) });
 });
 
 app.post('/api/posts', (req, res) => {
@@ -3321,6 +3354,7 @@ app.post('/api/admin/appeals/:id', requireAuth, requireAdmin, async (req, res) =
 
 // ── DENUNCIAS ──
 require('./reports')(app, { getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
+  if (type === 'reply') return io.emit('post_updated', { id:String(id).split('|')[0], refetch:true });   // una respuesta del foro vive dentro de su post
   io.emit(type + (hidden ? '_deleted' : '_updated'), type === 'map' ? { mapId:id } : { id, refetch:true });
 } });
 
@@ -3744,6 +3778,7 @@ io.on('connection', socket => {
     dropStaleRinging(me.id); dropStaleRinging(to);
     const target = onlineUsers[to];
     if (!areFriends(me.id, to)) { socket.emit('call_unavailable', { from:to, reason:'not_friends' }); return ack({ ok:false, reason:'not_friends' }); }
+    if (isBlockedPair(me.id, to)) { socket.emit('call_unavailable', { from:to, reason:'offline' }); return ack({ ok:false, reason:'offline' }); }   // como si estuviera desconectado
     if (!DB.users[to] || DB.users[to].banned || (!target && !push.has(to))) { socket.emit('call_unavailable', { from:to, reason:'offline' }); return ack({ ok:false, reason:'offline' }); }
     if (calls.has(me.id)) { socket.emit('call_unavailable', { from:to, reason:'self_busy' }); return ack({ ok:false, reason:'self_busy' }); }
     if (calls.has(to)) { socket.emit('call_busy', { from:to }); return ack({ ok:false, reason:'busy' }); }
