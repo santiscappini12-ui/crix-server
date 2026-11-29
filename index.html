@@ -425,13 +425,6 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 .tex-add{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;box-sizing:border-box;cursor:pointer;border:1.5px dashed var(--border);border-radius:9px;padding:9px;font-size:11px;color:var(--text2)}
 .tex-add:hover{border-color:var(--acc);color:var(--acc)}
 .tex-note{font-size:9.5px;color:var(--text3);line-height:1.5;margin-top:6px}
-#g-snd-btn{position:fixed;top:10px;right:92px;z-index:80;background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.1);color:white;padding:6px 10px;border-radius:8px;cursor:pointer;font-size:12px;line-height:1.2;}
-#g-snd-panel{position:fixed;top:46px;right:10px;z-index:81;width:236px;max-width:calc(100vw - 20px);background:rgba(15,15,22,.94);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:11px 12px;color:#fff;font-size:12px;display:none;backdrop-filter:blur(6px);}
-#g-snd-panel.open{display:block;}
-#g-snd-panel .sr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;}
-#g-snd-panel .st{font-weight:800;font-size:12px;margin-bottom:2px;}
-#g-snd-panel select,#g-snd-panel input[type=range]{max-width:120px;font-size:11px;}
-#g-snd-panel select{background:#222;color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:3px 4px;}
 #g-back-btn{position:fixed;top:10px;right:10px;z-index:80;background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.1);color:white;padding:6px 13px;border-radius:8px;cursor:pointer;font-family:var(--font);font-size:11px;font-weight:700;}
 /* ═══ MODAL ═══ */
 .mo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:600;display:none;align-items:center;justify-content:center;padding:16px;}
@@ -1057,15 +1050,6 @@ const CrixLoading = (() => {
     </div>
   </div>
   <button id="g-back-btn" onclick="exitGame()">← Salir</button>
-  <button id="g-snd-btn" onclick="gSndPanel()" title="Sonido de pisadas y salto">🦶</button>
-  <div id="g-snd-panel">
-    <div class="st">🦶 Pisadas y salto</div>
-    <div class="sr"><label for="gs-on">Pisadas</label><input type="checkbox" id="gs-on" onchange="gSndSet('crix_step_on',this.checked?'on':'off')"></div>
-    <div class="sr"><label for="gs-jump">Salto y aterrizaje</label><input type="checkbox" id="gs-jump" onchange="gSndSet('crix_jump_on',this.checked?'on':'off')"></div>
-    <div class="sr"><label for="gs-others">Pisadas de otros</label><input type="checkbox" id="gs-others" onchange="gSndSet('crix_step_others',this.checked?'on':'off')"></div>
-    <div class="sr"><label for="gs-vol">Volumen</label><input type="range" id="gs-vol" min="0" max="100" step="5" oninput="gSndSet('crix_step_vol',this.value,true)" onchange="this.blur();CrixSteps.preview()"></div>
-    <div class="sr"><label for="gs-style">Sonido</label><select id="gs-style" onchange="gSndSet('crix_step_style',this.value);this.blur();CrixSteps.preview()"></select></div>
-  </div>
   <div id="g-player-hud"><div class="g-pill" id="g-health-pill"><div id="g-health-fill"></div><span>❤️ <b id="g-health-v">100</b></span></div><div class="g-pill" id="g-coins-pill">🪙 <b id="g-coins-v">0</b></div></div>
   <div id="g-banner"></div><div id="g-flash"></div><div id="game-gui"></div>
   <div id="g-chat-wrap">
@@ -2102,7 +2086,7 @@ function setUsers(u) {
 // ═══ Preferencias de la cuenta ═══
 // Idioma, difuminado de miniaturas, sonido, barra superior y país de clasificación se guardan en la cuenta (servidor), no solo en este
 // navegador: al iniciar sesión en otro dispositivo (o tras limpiar el navegador) se recuperan. localStorage sigue siendo la copia local.
-const ACCOUNT_PREF_KEYS = ['crix_lang', 'crix_thumb_blur_on', 'crix_thumb_blur_px', 'crix_thumb_filter', 'crix_sound', 'crix_nav_hidden', 'crix_country', 'crix_step_on', 'crix_step_vol', 'crix_step_style', 'crix_jump_on', 'crix_step_others'];
+const ACCOUNT_PREF_KEYS = ['crix_lang', 'crix_thumb_blur_on', 'crix_thumb_blur_px', 'crix_thumb_filter', 'crix_sound', 'crix_nav_hidden', 'crix_country'];
 let _prefTimer = null, _prefPending = {}, _applyingPrefs = false;
 // Llamar después de cambiar una de esas claves en localStorage: la sube a la cuenta (agrupa cambios seguidos).
 function prefSync(key) {
@@ -5347,26 +5331,23 @@ function _playerAudio(wasGround, vy0, dist) {
     else if (!gOnGround) CrixSteps.feed(_stepTr, 0, false);
   } catch (_) {}
 }
-// Panel de pisadas y salto (🦶): cada ajuste se guarda en este navegador y en la cuenta.
-function gSndPanel(force) {
-  const el = document.getElementById('g-snd-panel'); if (!el || !window.CrixSteps) return;
-  const open = typeof force === 'boolean' ? force : !el.classList.contains('open');
-  if (open) {
-    const sel = document.getElementById('gs-style');
-    if (!sel.options.length) CrixSteps.STYLES.forEach(k => sel.add(new Option(CrixSteps.STYLE_NAMES[k], k)));
-    document.getElementById('gs-on').checked = CrixSteps.stepsOn();
-    document.getElementById('gs-jump').checked = CrixSteps.jumpOn();
-    document.getElementById('gs-others').checked = CrixSteps.othersOn();
-    document.getElementById('gs-vol').value = Math.round(CrixSteps.volume() * 100);
-    sel.value = CrixSteps.get('crix_step_style');
+// Pisadas y salto: las define CADA JUEGO desde el Hub (Configuración del juego → 🦶 Pisadas y salto) y se guardan con el mapa.
+// En el juego se leen de gSettings; en el Hub, la vista previa lee lo que se está editando (stSettings).
+let _stepHubPreview = false;
+function _stepPref(k) {
+  const g = _stepHubPreview ? stSettings : gSettings; if (!g) return null;
+  switch (k) {
+    case 'crix_step_on': return g.stepsOn === false ? 'off' : 'on';
+    case 'crix_jump_on': return g.jumpOn === false ? 'off' : 'on';
+    case 'crix_step_others': return g.stepsOthers === false ? 'off' : 'on';
+    case 'crix_step_vol': { const n = Number(g.stepVol); return String(Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 30); }
+    case 'crix_step_style': return window.CrixSteps && CrixSteps.STYLES.includes(g.stepStyle) ? g.stepStyle : 'auto';
   }
-  el.classList.toggle('open', open);
-  const b = document.getElementById('g-snd-btn'); if (b) b.textContent = CrixSteps.stepsOn() || CrixSteps.jumpOn() ? '🦶' : '🦶🚫';
+  return null;
 }
-function gSndSet(key, val, quiet) {
-  if (!window.CrixSteps) return; CrixSteps.setPref(key, String(val));
-  const b = document.getElementById('g-snd-btn'); if (b) b.textContent = CrixSteps.stepsOn() || CrixSteps.jumpOn() ? '🦶' : '🦶🚫';
-  if (!quiet && (key === 'crix_step_on' || key === 'crix_jump_on') && val === 'on') { sfxCtx(); key === 'crix_jump_on' ? CrixSteps.jump() : CrixSteps.preview(); }
+function stepPreviewHub() {
+  if (!window.CrixSteps) return; try { sfxCtx(); } catch (_) {}
+  _stepHubPreview = true; CrixSteps.preview(); setTimeout(() => { _stepHubPreview = false; }, 700);
 }
 function _tryJump() { if (gRag) return; gJumpBuf = 7; }
 function _setupMob() { const base = document.getElementById('joy-base'); const knob = document.getElementById('joy-knob'); const jBtn = document.getElementById('jump-btn'); const R = 42; let jId = null; base.addEventListener('touchstart', e=>{e.preventDefault();jId=e.changedTouches[0].identifier;},{passive:false}); base.addEventListener('touchmove', e=>{ e.preventDefault(); let t=null; for(let i=0;i<e.changedTouches.length;i++) if(e.changedTouches[i].identifier===jId) t=e.changedTouches[i]; if(!t)return; const r=base.getBoundingClientRect(); let dx=t.clientX-(r.left+r.width/2),dy=t.clientY-(r.top+r.height/2); const dist=Math.hypot(dx,dy); if(dist>R){dx=dx/dist*R;dy=dy/dist*R;} knob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`; joyPos={x:dx/R,y:dy/R}; },{passive:false}); const rst=()=>{knob.style.transform='translate(-50%,-50%)';joyPos={x:0,y:0};jId=null;}; base.addEventListener('touchend',e=>{e.preventDefault();rst();},{passive:false}); jBtn.addEventListener('touchstart',e=>{e.preventDefault();_tryJump();},{passive:false}); const cv=gRenderer.domElement; cv.style.touchAction='none'; let ctId=null,ccx=0,ccy=0,pinchD=0;
@@ -5465,7 +5446,7 @@ async function crixShare(kind, key) {
     try { document.getElementById('mo-game-page').classList.remove('open'); if (route) crixOpenRoute(route); else goTab0('home'); } finally { setTimeout(() => { window.__crixLock = false; }, 0); }
   });
 })();
-function exitGame() { try{gSndPanel(false);}catch(_){} try{CrixAudio.stopAll();}catch(_){} try{_ragAbort();}catch(_){} gKeys={};currentGameSession++;stopGameScripts();netLeaveGame();netServerScriptsActive=false;gTouchWatch=new Set();if(typeof clearGameGui==='function')clearGameGui();document.getElementById('s-game').classList.remove('active');document.getElementById('nav').style.display='flex';if(stPlaytesting){stPlaytesting=false;const backBtn=document.getElementById('g-back-btn');if(backBtn)backBtn.textContent='← Salir';goTab('studio');return;}document.getElementById('s-home').classList.add('active');document.querySelectorAll('.nav-tab').forEach((b,i)=>b.classList.toggle('active',i===0));renderHome(); }
+function exitGame() { try{CrixAudio.stopAll();}catch(_){} try{_ragAbort();}catch(_){} gKeys={};currentGameSession++;stopGameScripts();netLeaveGame();netServerScriptsActive=false;gTouchWatch=new Set();if(typeof clearGameGui==='function')clearGameGui();document.getElementById('s-game').classList.remove('active');document.getElementById('nav').style.display='flex';if(stPlaytesting){stPlaytesting=false;const backBtn=document.getElementById('g-back-btn');if(backBtn)backBtn.textContent='← Salir';goTab('studio');return;}document.getElementById('s-home').classList.add('active');document.querySelectorAll('.nav-tab').forEach((b,i)=>b.classList.toggle('active',i===0));renderHome(); }
 let socket = null, netConnected = false, netCurrentMapId = null, netCurrentInstanceId = null, netTick = 0;
 const NET_RATE = 2;
 let remotePlayers = {};
@@ -6963,7 +6944,7 @@ function sfxCtx() {
 }
 ['pointerdown', 'keydown', 'touchend'].forEach(ev => window.addEventListener(ev, () => { if (!_sfx || _sfx.state !== 'running') sfxCtx(); }, { passive: true }));
 const soundOn = () => lsGet('crix_sound') !== 'off';
-if (window.CrixSteps) CrixSteps.init({ ctx: () => _sfx, pref: lsGet, set: (k, v) => { lsSet(k, v); prefSync(k); } });   // pisadas y salto (crix-steps.js)
+if (window.CrixSteps) CrixSteps.init({ ctx: () => _sfx, pref: _stepPref });   // pisadas y salto (crix-steps.js): ajustes por juego, ver _stepPref
 const appInView = () => document.visibilityState === 'visible' && (typeof document.hasFocus !== 'function' || document.hasFocus());
 function toggleSound() { lsSet('crix_sound', soundOn() ? 'off' : 'on'); prefSync('crix_sound'); showToast(soundOn() ? '🔔 Sonidos activados' : '🔕 Sonidos silenciados'); playSfx('soft'); }
 function sfxTone(c, f, start, dur, vol, type) {
@@ -7864,6 +7845,11 @@ function openGameSettings() {
     tgl('ragdoll','Ragdoll y grito al morir')+tglOff('blood','Sangre al morir (manchas que se desvanecen)')+
     '<div class="prop-row"><div class="prop-lbl">Mensaje de bienvenida</div><input class="prop-inp" maxlength="120" value="'+esc(s.welcome||'')+'" onchange="stSettings.welcome=this.value"></div>'+
     num('maxPlayers','Jugadores máximos por servidor',1,100000,1)+
+    '<div style="padding:5px 12px;margin-top:6px;font-size:9px;font-weight:700;letter-spacing:2px;color:var(--yellow);background:var(--bg3);border-top:1px solid var(--border);border-bottom:1px solid var(--border)">🦶 PISADAS Y SALTO</div>'+
+    tgl('stepsOn','Pisadas')+tgl('jumpOn','Salto y aterrizaje')+tgl('stepsOthers','Pisadas de los otros jugadores')+
+    '<div class="prop-row"><div class="prop-lbl">Volumen (0–100)</div><input class="prop-inp" type="number" min="0" max="100" step="5" value="'+(Number.isFinite(Number(s.stepVol))?Number(s.stepVol):30)+'" onchange="stSettings.stepVol=Math.max(0,Math.min(100,Number(this.value)||0));stepPreviewHub()"></div>'+
+    '<div class="prop-row"><div class="prop-lbl">Sonido</div><select class="prop-inp" onchange="stSettings.stepStyle=this.value;stepPreviewHub()">'+(window.CrixSteps?CrixSteps.STYLES.map(k=>'<option value="'+k+'"'+((s.stepStyle||'auto')===k?' selected':'')+'>'+CrixSteps.STYLE_NAMES[k]+'</option>').join(''):'')+'</select></div>'+
+    '<div class="prop-row"><button class="btn btn-g" style="width:100%;font-size:11px" onclick="stepPreviewHub()">▶ Probar sonido</button></div>'+
     '<div style="padding:10px 12px;font-size:10px;color:var(--text3);line-height:1.6">Se guarda con 💾 Guardar. Seleccioná una pieza para darle un <b>comportamiento</b> (lava, trampolín, checkpoint, monedas, meta…).</div>';
 }
 
@@ -10118,6 +10104,9 @@ function aiSetSettings(o) {
   ['health', 'hud'].forEach(k => { if (o[k] !== undefined) c[k] = aiBool(o[k], true); });
   if (o.ragdoll !== undefined) c.ragdoll = aiBool(o.ragdoll, true);
   if (o.blood !== undefined) c.blood = aiBool(o.blood, false);
+  ['stepsOn', 'jumpOn', 'stepsOthers'].forEach(k => { if (o[k] !== undefined) c[k] = aiBool(o[k], true); });
+  if (o.stepVol !== undefined) c.stepVol = aiNum(o.stepVol, undefined, 0, 100);
+  if (o.stepStyle !== undefined && window.CrixSteps && CrixSteps.STYLES.includes(String(o.stepStyle))) c.stepStyle = String(o.stepStyle);
   if (o.welcome !== undefined) c.welcome = String(o.welcome).slice(0, 120);
   Object.keys(c).forEach(k => { if (c[k] === undefined) delete c[k]; });
   Object.assign(stSettings, c); return Object.keys(c);

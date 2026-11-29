@@ -1572,11 +1572,6 @@ const PREF_RULES = {
   crix_sound:         v => (v === 'on' || v === 'off') ? v : null,
   crix_nav_hidden:    v => (v === '0' || v === '1') ? v : null,
   crix_country:       v => /^[A-Z_]{2,10}$/.test(v) ? v : null,
-  crix_step_on:       v => (v === 'on' || v === 'off') ? v : null,
-  crix_step_vol:      v => { const n = parseInt(v, 10); return n >= 0 && n <= 100 ? String(n) : null; },
-  crix_step_style:    v => ['auto','grass','sand','wood','stone','metal','soft'].includes(v) ? v : null,
-  crix_jump_on:       v => (v === 'on' || v === 'off') ? v : null,
-  crix_step_others:   v => (v === 'on' || v === 'off') ? v : null,
 };
 // ── Accesorios de avatar ──
 // Los crea la gente (formas + un modelo .glb opcional), los ubica sobre el personaje y los sube "solo para mí" (private) o "para todos"

@@ -78,6 +78,7 @@ Campos: ambient, brightness 0–3, sunIntensity 0–2, sunElevation 5–89, sunA
 {"speed":120,"jump":100,"gravity":100,"maxHealth":100,"health":true,"hud":true,"welcome":"¡Suerte!","maxPlayers":20}
 \`\`\`
 speed/jump 20–400 (%), gravity 10–400 (%), maxHealth 1–10000, maxPlayers 1–200.
+Pisadas y salto (por juego): stepsOn, jumpOn, stepsOthers (true/false), stepVol 0–100 (por defecto 30), stepStyle: auto|grass|sand|wood|stone|metal|soft.
 
 \`\`\`crix:set_gui
 {"screen":"HUD","replace":false,"elements":[{"type":"TextLabel","name":"Monedas","x":2,"y":2,"w":20,"h":6,"text":"Monedas: {coins}","fontSize":24,"color":"#ffffff"}]}
