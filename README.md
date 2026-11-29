@@ -737,3 +737,5 @@ servidor (más de 0,8 studs), el cliente lo informa (`pred_report`, ≤10/s, ≤
 
 Se descartan informes de piezas ancladas, movidas por uniones, a más de 150 studs del jugador o con saltos de más de 60 studs.
 `CRIX_PRED_ARBITER=0` lo desactiva.
+
+**Sincronización de la predicción (sin «caídas repetidas»).** Un paquete del servidor siempre trae un estado pasado (la red tarda), así que una pieza que cae ya va más abajo en el cliente. El cliente guarda la trayectoria que predijo en los últimos ~1,5 s por pieza (`_ph` en `index.html`) y compara al servidor con **esa trayectoria**, no con la posición de ahora: si el servidor está sobre ella solo va con retraso y no se corrige nada (ni se informa al servidor). Solo lo que se sale más de 0,8 studs se corrige, **trasladando** la trayectoria (la pieza sigue su recorrido) y conservando la velocidad: el motor rígido recibe `keepVel` y mueve el cuerpo sin borrarle la velocidad (modo `shift` de `placeBody` en `crix-rigid.js`). Lo mismo vale para los `pred_verdict` del árbitro. Antes se la devolvía a la posición vieja del servidor y se la dejaba sin velocidad, y volvía a caer una y otra vez.

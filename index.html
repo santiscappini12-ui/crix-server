@@ -4976,17 +4976,52 @@ function applyNetworkPartUpsert(part,snap,ts) {
     else existing.netTarget={x:d.x,y:d.y,z:d.z,rx:d.rx||0,ry:d.ry||0,rz:d.rz||0};
   }
 }
-// Pieza que estoy empujando y simulo en local: el paquete del servidor llega con retraso, así que se tolera un margen
-// (zona muerta) y solo se corrige el exceso; si la diferencia es grande, se coloca donde dice el servidor.
+// ── Historial de la predicción local ──
+// Un paquete del servidor siempre trae un estado PASADO (la red tarda): una pieza que cae ya va más abajo en el cliente. Antes ese estado
+// viejo se comparaba con la posición de AHORA: la diferencia (velocidad × retraso) parecía un error, la pieza se «corregía» hacia arriba y
+// se le borraba la velocidad, así que volvía a caer una y otra vez. Ahora cada pieza predicha guarda su trayectoria de los últimos ~1,5 s y
+// el servidor se compara con ESA trayectoria: si está sobre ella, solo va con retraso y no se toca nada; solo se corrige lo que se sale.
+function _phPush(o,ts){
+  const m=o.mesh;if(!m)return;
+  const h=o._ph||(o._ph=[]),p=m.position,last=h[h.length-1];
+  if(last&&ts-last.t<4){last.x=p.x;last.y=p.y;last.z=p.z;return;}
+  h.push({t:ts,x:p.x,y:p.y,z:p.z});
+  while(h.length>2&&ts-h[0].t>1500)h.shift();
+  if(h.length>120)h.splice(0,h.length-120);
+}
+function _phShift(o,sx,sy,sz){const h=o._ph;if(h)for(const e of h){e.x+=sx;e.y+=sy;e.z+=sz;}}
+// Punto de la trayectoria predicha (historial + posición actual) más cercano a `d`, y la distancia hasta él.
+function _phNearest(o,d){
+  const h=o._ph,p=o.mesh.position;
+  let bx=p.x,by=p.y,bz=p.z,bd=Math.hypot(d.x-p.x,d.y-p.y,d.z-p.z);
+  if(h&&h.length){
+    let a=h[0];
+    for(let i=1;i<=h.length;i++){
+      const b=i<h.length?h[i]:p,abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z,l2=abx*abx+aby*aby+abz*abz;
+      let k=l2>1e-9?((d.x-a.x)*abx+(d.y-a.y)*aby+(d.z-a.z)*abz)/l2:0;k=k<0?0:k>1?1:k;
+      const qx=a.x+abx*k,qy=a.y+aby*k,qz=a.z+abz*k,dd=Math.hypot(d.x-qx,d.y-qy,d.z-qz);
+      if(dd<bd){bd=dd;bx=qx;by=qy;bz=qz;}
+      a=b;
+    }
+  }
+  return{x:bx,y:by,z:bz,dist:bd};
+}
+// Pieza que estoy empujando y simulo en local: el paquete del servidor llega con retraso, así que se compara con la trayectoria predicha
+// (ver arriba) y solo se corrige el exceso sobre una zona muerta de 0,8 studs. La corrección TRASLADA la trayectoria (la pieza sigue su
+// recorrido y conserva su velocidad); antes la devolvía a la posición vieja del servidor y la dejaba sin velocidad.
 function _reconcilePredicted(o,d){
-  const m=o.mesh,ex=d.x-m.position.x,ey=d.y-m.position.y,ez=d.z-m.position.z,err=Math.hypot(ex,ey,ez);
-  if(err>0.8&&o.netVel)o._adoptVel={x:o.netVel.x,y:o.netVel.y,z:o.netVel.z};   // el servidor la movió distinto (script, empujón…): se adopta su velocidad para seguir igual
+  const hit=_phNearest(o,d),err=hit.dist;
   if(err<=0.8)return;
-  // Las piezas unidas a esta (Weld, Motor6D…) se corrigen con la MISMA transformación que la raíz. Antes solo se movía la raíz y las
-  // unidas se quedaban atrás hasta que llegaba su propio paquete: el ensamblaje se estiraba y las piezas parecían empujarse entre sí.
+  if(o.netVel)o._adoptVel={x:o.netVel.x,y:o.netVel.y,z:o.netVel.z};   // el servidor la movió distinto (script, empujón…): se adopta su velocidad para seguir igual
+  const g=err>2.5?1:0.1*(err-0.8)/err;   // grande: se alinea de una vez · chica: se acerca de a poco
+  const sx=(d.x-hit.x)*g,sy=(d.y-hit.y)*g,sz=(d.z-hit.z)*g,m=o.mesh;
+  // Las piezas unidas a esta (Weld, Motor6D…) se corrigen con la MISMA transformación que la raíz.
   const kidIds=_predDesc(String(o.id)),oldP=kidIds.length?m.position.clone():null,oldQ=oldP?m.quaternion.clone():null;
-  if(err>2.5){m.position.set(d.x,d.y,d.z);m.rotation.set(d.rx||0,d.ry||0,d.rz||0);if(_localRoom&&window.CrixWorldPhysics)CrixWorldPhysics.resetBody(_localRoom,String(o.id));_syncRuntimeCollider(o);if(oldP)_followKids(o,kidIds,oldP,oldQ);return;}
-  const g=0.1*(err-0.8)/err;m.position.x+=ex*g;m.position.y+=ey*g;m.position.z+=ez*g;o._pp={x:m.position.x,y:m.position.y,z:m.position.z};_syncRuntimeCollider(o);
+  m.position.x+=sx;m.position.y+=sy;m.position.z+=sz;
+  if(err>2.5)m.rotation.set(d.rx||0,d.ry||0,d.rz||0);
+  Object.assign(o.data,{x:m.position.x,y:m.position.y,z:m.position.z});
+  o._pp={x:m.position.x,y:m.position.y,z:m.position.z};o._keepVel=true;o._predRep=null;
+  _phShift(o,sx,sy,sz);_syncRuntimeCollider(o);
   if(oldP)_followKids(o,kidIds,oldP,oldQ);
 }
 // ── Árbitro de predicciones (ver «ÁRBITRO DE PREDICCIONES» en server.js) ──
@@ -5002,7 +5037,7 @@ function _sendPredReports(){
     if(parts.length>=24)break;
     const s=o.srv,m=o.mesh;
     if(!s||!m||!o.predOn||now-o.predOn>400||o.collected||o.data.anchored!==false)continue;
-    const p=m.position,err=Math.hypot(p.x-s.x,p.y-s.y,p.z-s.z);
+    const p=m.position,err=_phNearest(o,s).dist;   // distancia a la trayectoria que predije (no a la posición de ahora: el paquete del servidor llega con retraso)
     if(err<=0.8){o._predRep=null;continue;}   // dentro de la zona muerta: coincide con el servidor, nada que informar
     const r=o._predRep;
     if(r&&now-r.at<1000&&Math.hypot(p.x-r.x,p.y-r.y,p.z-r.z)<0.15)continue;   // ya informada y sin cambios
@@ -5017,13 +5052,16 @@ function _sendPredReports(){
 function _applyPredVerdict(p,ts){
   const id=String(p&&p.id||''),o=runtimeObjects.get(id);
   if(!o||!o.mesh||![p.x,p.y,p.z].every(Number.isFinite))return;
+  o.srv={x:p.x,y:p.y,z:p.z,rx:p.rx||0,ry:p.ry||0,rz:p.rz||0,t:ts||0};o._predRep=null;
+  const hit=_phNearest(o,p);
+  if(hit.dist<=0.8)return;   // el veredicto cae sobre la trayectoria que ya predije: solo llegó con retraso, no hay nada que corregir
   const m=o.mesh,kids=_predDesc(id),oldP=kids.length?m.position.clone():null,oldQ=oldP?m.quaternion.clone():null;
-  m.position.set(p.x,p.y,p.z);m.rotation.set(p.rx||0,p.ry||0,p.rz||0);
-  Object.assign(o.data,{x:p.x,y:p.y,z:p.z,rx:p.rx||0,ry:p.ry||0,rz:p.rz||0});
-  o.srv={x:p.x,y:p.y,z:p.z,rx:p.rx||0,ry:p.ry||0,rz:p.rz||0,t:ts||0};
-  o.netTarget=null;o.netVel=null;o.netAng=null;o._pp={x:p.x,y:p.y,z:p.z};o._predRep=null;
-  try{if(_localRoom&&window.CrixWorldPhysics)CrixWorldPhysics.resetBody(_localRoom,id);}catch(_){}
-  if(p.vx!==undefined)o._adoptVel={x:p.vx,y:p.vy,z:p.vz};
+  const sx=p.x-hit.x,sy=p.y-hit.y,sz=p.z-hit.z;   // la trayectoria se traslada para que pase por lo que dijo el servidor; la pieza sigue su recorrido (no vuelve atrás)
+  m.position.x+=sx;m.position.y+=sy;m.position.z+=sz;m.rotation.set(p.rx||0,p.ry||0,p.rz||0);
+  Object.assign(o.data,{x:m.position.x,y:m.position.y,z:m.position.z,rx:p.rx||0,ry:p.ry||0,rz:p.rz||0});
+  o.netTarget=null;o.netVel=null;o.netAng=null;o._pp={x:m.position.x,y:m.position.y,z:m.position.z};o._keepVel=true;
+  _phShift(o,sx,sy,sz);
+  if(p.vx!==undefined)o._adoptVel={x:p.vx,y:p.vy,z:p.vz};   // y adopta la velocidad del servidor
   _syncRuntimeCollider(o);
   if(oldP)_followKids(o,kids,oldP,oldQ);   // las piezas unidas siguen a su raíz con la misma transformación (no se empujan entre sí)
 }
@@ -5190,7 +5228,7 @@ function _followKids(o, kidIds, oldP, oldQ) {
     const ko = runtimeObjects.get(kid); if (!ko || !ko.mesh) continue; const km = ko.mesh;
     km.position.sub(oldP).applyQuaternion(dq).add(np); km.quaternion.premultiply(dq);
     Object.assign(ko.data, { x: km.position.x, y: km.position.y, z: km.position.z, rx: km.rotation.x, ry: km.rotation.y, rz: km.rotation.z });
-    ko.predAt = ts; ko.predOn = ts; ko.netTarget = null; ko.netVel = null; ko.netAng = null; _syncRuntimeCollider(ko);
+    ko.predAt = ts; ko.predOn = ts; ko.netTarget = null; ko.netVel = null; ko.netAng = null; _phPush(ko, ts); _syncRuntimeCollider(ko);
   }
 }
 function _stepLocalSpheres(predict) {
@@ -5241,6 +5279,7 @@ function _stepLocalSpheres(predict) {
     if (free && o._pp && (Math.abs(m.position.x - o._pp.x) > 1e-5 || Math.abs(m.position.y - o._pp.y) > 1e-5 || Math.abs(m.position.z - o._pp.z) > 1e-5)) WP.resetBody(room, id); // un script la movió
     p.x = m.position.x; p.y = m.position.y; p.z = m.position.z;
     p.rx = free ? m.rotation.x : (d.rx || 0); p.ry = free ? m.rotation.y : (d.ry || 0); p.rz = free ? m.rotation.z : (d.rz || 0);
+    p.keepVel = free && !!o._keepVel;   // corrección desde el servidor: el motor mueve el cuerpo SIN borrarle la velocidad
     if (free) loose.push(o);
   }
   for (const id in parts) if (!seen.has(id)) delete parts[id];
@@ -5253,6 +5292,7 @@ function _stepLocalSpheres(predict) {
   }
   const result = WP.stepRoom(room, now, players);
   for (const o of loose) if (o._adoptVel) { try { WP.setVelocity(room, String(o.id), o._adoptVel); } catch (_) {} o._adoptVel = null; }
+  for (const o of loose) o._keepVel = false;
   for (const c of result.changed) {
     const o = runtimeObjects.get(c.id), p = parts[c.id]; if (!o || !p) continue;
     const kidIds = predict ? _predDesc(String(c.id)) : null, oldP = kidIds && kidIds.length ? o.mesh.position.clone() : null, oldQ = oldP ? o.mesh.quaternion.clone() : null;
@@ -5261,6 +5301,7 @@ function _stepLocalSpheres(predict) {
     // Caída real = bajada continua de más de 0.5 studs en frames seguidos; las vibraciones pequeñas de la física no cuentan.
     const fell = false;   // las caídas también se predicen en el cliente
     o._pp = { x: p.x, y: p.y, z: p.z };
+    if (predict) _phPush(o, performance.now());
     if (predict) { if (fell) { o.predAt = 0; o.noPredUntil = performance.now() + 800; } else { o.predAt = performance.now(); o.netTarget = null; o.netVel = null; o.netAng = null; } }
     _syncRuntimeCollider(o);
     // Ensamblaje: los hijos de las uniones se mueven con la misma transformación que su raíz (solo si no es una caída).

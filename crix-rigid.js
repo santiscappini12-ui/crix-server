@@ -142,6 +142,7 @@
     const q = eulerToQuat(num(part.rx, 0), num(part.ry, 0), num(part.rz, 0)), o = rotate(q, rec.off);
     const t = { x: num(part.x, 0) + o[0], y: num(part.y, 0) + o[1], z: num(part.z, 0) + o[2] };
     if (mode === 'kinematic') { rec.body.setNextKinematicTranslation(t); rec.body.setNextKinematicRotation(q); }
+    else if (mode === 'shift') { rec.body.setTranslation(t, true); rec.body.setRotation(q, true); }   // corrección del cliente: se traslada conservando la velocidad (si se borrara, la pieza volvería a caer desde cero)
     else { rec.body.setTranslation(t, true); rec.body.setRotation(q, true); rec.body.setLinvel({ x: 0, y: 0, z: 0 }, true); rec.body.setAngvel({ x: 0, y: 0, z: 0 }, true); }
     rec.pose = { x: part.x, y: part.y, z: part.z, rx: num(part.rx, 0), ry: num(part.ry, 0), rz: num(part.rz, 0) };
   }
@@ -168,7 +169,7 @@
       if (rec.cg !== want) { try { rec.collider.setCollisionGroups(want); rec.cg = want; } catch (_) { /* versión sin grupos */ } }
       if (dynamic) {
         handled.add(id);
-        if (poseDiffers(part, rec.pose)) { placeBody(rec, part, 'teleport'); rec.written = true; }   // un script la movió a mano
+        if (poseDiffers(part, rec.pose)) { placeBody(rec, part, part.keepVel ? 'shift' : 'teleport'); rec.written = true; }   // un script la movió a mano (keepVel: corrección de la predicción del cliente, conserva la velocidad)
       } else if (poseDiffers(part, rec.pose)) {
         if (rec.kind !== 'kinematic') { rec.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); rec.kind = 'kinematic'; }
         placeBody(rec, part, 'kinematic');
