@@ -1515,6 +1515,52 @@ app.post('/api/google', async (req, res) => {
 
 app.get('/api/session', requireAuth, (req, res) => res.json({ ok:true, user:safeUser(req.user) }));
 
+// ── Giphy: GIFs y stickers para el chat E2EE ──
+// El servidor solo hace de proxy de la BÚSQUEDA (así la API key no llega al navegador). El mensaje en sí viaja cifrado de punta a punta:
+// Crix no ve qué GIF se mandó, solo qué se buscó. Variable de entorno: CRIX_GIPHY_KEY (o GIPHY_API_KEY), clave gratis en developers.giphy.com.
+// "Sin restricciones" = hasta clasificación R de Giphy (el máximo que ofrece su API). Solo lo entrega a cuentas con +18 verificado;
+// el resto recibe como máximo PG. Lo decide el servidor, no el navegador.
+const GIPHY_HOST_RE = /^https:\/\/media\d*\.giphy\.com\//;
+const giphyHits = new Map();
+function giphyLimited(uid) {
+  const now = Date.now(), a = (giphyHits.get(uid) || []).filter(t => now - t < 60000);
+  const limited = a.length >= 40;
+  if (!limited) a.push(now);
+  giphyHits.set(uid, a);
+  return limited;
+}
+setInterval(() => { const now = Date.now(); for (const [k, a] of giphyHits) if (!a.some(t => now - t < 60000)) giphyHits.delete(k); }, 5 * 60 * 1000).unref();
+app.get('/api/giphy/:kind', requireAuth, async (req, res) => {
+  try {
+    const kind = req.params.kind === 'stickers' ? 'stickers' : req.params.kind === 'gifs' ? 'gifs' : null;
+    if (!kind) return res.status(400).json({ ok:false, err:'Tipo inválido' });
+    const key = String(process.env.CRIX_GIPHY_KEY || process.env.GIPHY_API_KEY || '').trim();
+    if (!key) return res.status(503).json({ ok:false, err:'Los GIFs todavía no están activados en este servidor (falta CRIX_GIPHY_KEY).' });
+    const wantsOpen = req.query.unrestricted === '1' || req.query.unrestricted === 'true';
+    if (wantsOpen && !isAgeVerified(req.user)) return ageRequired(res);
+    if (giphyLimited(req.user.id)) return res.status(429).json({ ok:false, err:'Estás buscando muy rápido. Probá en un momento.' });
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    const limit = Math.max(1, Math.min(30, parseInt(req.query.limit, 10) || 24));
+    const offset = Math.max(0, Math.min(4999, parseInt(req.query.offset, 10) || 0));
+    const params = new URLSearchParams({ api_key:key, limit:String(limit), offset:String(offset), rating:wantsOpen ? 'r' : 'pg', lang:'es', bundle:'messaging_non_clips' });
+    if (q) params.set('q', q);
+    const j = await fetchJson('https://api.giphy.com/v1/' + kind + '/' + (q ? 'search' : 'trending') + '?' + params.toString(), {}, 8000);
+    const items = [];
+    for (const d of (Array.isArray(j.data) ? j.data : [])) {
+      const im = d && d.images || {};
+      const full = im.fixed_height || im.downsized || im.original, small = im.fixed_width_small || im.fixed_height_small || full;
+      if (!full || !full.url || !small || !small.url || !GIPHY_HOST_RE.test(full.url) || !GIPHY_HOST_RE.test(small.url)) continue;
+      items.push({ id:String(d.id || '').slice(0, 40), title:String(d.title || '').slice(0, 120), rating:String(d.rating || '').slice(0, 8), kind,
+        url:full.url, preview:small.url, w:Number(full.width) || 0, h:Number(full.height) || 0 });
+    }
+    const pg = j.pagination || {};
+    res.json({ ok:true, items, next:(Number(pg.offset) || 0) + (Number(pg.count) || items.length), total:Number(pg.total_count) || 0 });
+  } catch (e) {
+    console.warn('[GIPHY]', e.message);
+    res.status(502).json({ ok:false, err:'No se pudo consultar Giphy ahora.' });
+  }
+});
+
 // ── Preferencias de la cuenta (idioma, difuminado de miniaturas, sonido, etc.) ──
 // Se guardan en la cuenta (`user.prefs`) para que acompañen a la persona en cualquier dispositivo. Solo las ve su dueña
 // (safeUser las incluye; publicUser no). Cada clave tiene su validación; lo que no se reconoce se ignora. `null` borra la clave.

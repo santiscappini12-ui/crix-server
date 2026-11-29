@@ -634,6 +634,7 @@ En la ficha de cada juego público hay un botón **📌 Acceso directo**: agrega
 - **Entrar sin cuenta (solo ver):** botón en la pantalla de acceso. El invitado puede mirar juegos, videos, foros y perfiles, pero no jugar, crear, comentar, dar me gusta, seguir ni chatear (aparece un aviso para iniciar sesión). Sus datos viven solo en memoria.
 - **Idiomas:** ⚙️ Configuración → Idioma (español, English, Português, Français, Deutsch, Italiano). También hay un selector en la pantalla de acceso. Para sumar textos, agregá una fila a `ROWS` en el script final de `index.html`.
 - **Acceso con Google:** definí la variable de entorno `GOOGLE_CLIENT_ID` (ID de cliente OAuth tipo "Web" de Google Cloud, con tu dominio en "Orígenes de JavaScript autorizados"). Sin la variable, el botón no aparece.
+- **GIFs y stickers (Giphy) en el chat:** definí `CRIX_GIPHY_KEY` (o `GIPHY_API_KEY`) con una API key de developers.giphy.com. Sin la variable, el botón GIF muestra que no está activado. El modo "sin restricciones" (hasta clasificación R, el máximo de Giphy) solo se entrega a cuentas con +18 verificado; el resto ve como máximo PG. El GIF viaja dentro del mensaje cifrado; el servidor solo ve las búsquedas.
 
 ## Comentarios y novedades por notificación
 

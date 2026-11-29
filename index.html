@@ -315,6 +315,17 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 #msg-input-row{display:flex;align-items:center;gap:7px;}
 #msg-text{flex:1;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:9px 13px;border-radius:20px;font-size:13px;font-family:var(--font);outline:none;resize:none;max-height:110px;}
 #msg-text:focus{border-color:var(--acc);}
+#giphy-panel{display:none;border-bottom:1px solid var(--border);margin:-10px -12px 10px;padding:10px 12px;background:var(--bg2);}
+#giphy-panel.open{display:block;}
+.gp-top{display:flex;gap:6px;align-items:center;margin-bottom:8px;}
+.gp-tab{border:1px solid var(--border);background:var(--bg3);color:var(--text2);border-radius:14px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font);}
+.gp-tab.on{background:var(--acc);border-color:var(--acc);color:#fff;}
+#gp-q{flex:1;min-width:0;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:6px 11px;border-radius:16px;font-size:12px;font-family:var(--font);outline:none;}
+#gp-q:focus{border-color:var(--acc);}
+#gp-grid{height:230px;overflow-y:auto;columns:3;column-gap:6px;-webkit-overflow-scrolling:touch;}
+#gp-grid .gp-it{display:block;width:100%;margin:0 0 6px;border-radius:8px;cursor:pointer;background:var(--bg3);break-inside:avoid;}
+.gp-sticker #gp-grid .gp-it{background:repeating-conic-gradient(var(--bg3) 0 25%,var(--bg4) 0 50%) 0 0/14px 14px;}
+.gp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:10px;color:var(--text3);}
 .mic-btn{width:35px;height:35px;border-radius:50%;border:1px solid var(--border);background:var(--bg3);color:var(--text2);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;flex-shrink:0;transition:all .15s;}
 .mic-btn:hover{border-color:var(--acc);color:var(--acc);}
 .mic-btn.rec{background:var(--red);color:#fff;border-color:transparent;animation:pulse .8s infinite;}
@@ -1004,10 +1015,22 @@ const CrixLoading = (() => {
     </div>
     <div id="msg-messages"></div>
     <div id="msg-input-area">
+      <div id="giphy-panel">
+        <div class="gp-top">
+          <button type="button" class="gp-tab on" id="gp-tab-gifs" onclick="giphySetKind('gifs')">GIFs</button>
+          <button type="button" class="gp-tab" id="gp-tab-stickers" onclick="giphySetKind('stickers')">Stickers</button>
+          <input id="gp-q" type="search" maxlength="100" placeholder="Buscar en Giphy…" oninput="giphySearchInput(this.value)" autocomplete="off">
+          <button type="button" class="gp-tab" onclick="giphyClose()" aria-label="Cerrar" title="Cerrar">✕</button>
+        </div>
+        <div class="tgl-row" id="gp-open-row" onclick="giphyToggleUnrestricted()" style="margin-bottom:8px"><div class="tgl" id="gp-open-tgl"><div class="tgl-k"></div></div><span style="font-size:12px">🔞 Sin restricciones de contenido (+18)</span></div>
+        <div id="gp-grid" onscroll="giphyScroll(this)"></div>
+        <div class="gp-foot"><span>Powered by GIPHY</span><span>🔐 El GIF va cifrado; Crix solo ve qué buscás.</span></div>
+      </div>
       <div id="msg-input-row">
         <label class="mic-btn" title="Archivo">
           📎<input type="file" style="display:none" id="file-attach" onchange="sendFile(event)">
         </label>
+        <button class="mic-btn" id="gif-btn" type="button" onclick="giphyOpen()" title="GIFs y stickers" style="font-size:11px;font-weight:800">GIF</button>
         <button class="mic-btn" id="voice-rec-btn" onclick="startVoiceMsgFromUI()" title="Mensaje de voz">🎤</button><span id="rec-timer" style="font-size:10px;color:var(--red);min-width:22px"></span>
         <textarea id="msg-text" rows="1" placeholder="Escribí un mensaje..." onkeydown="msgKeydown(event)" oninput="autoResize(this)"></textarea>
         <button class="send-btn" onclick="sendMsg()">➤</button>
@@ -3062,6 +3085,62 @@ function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.c
 function showToast(m, dur = 3000) { const t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._t); t._t = setTimeout(() => t.style.display = 'none', dur); }
 function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+/* ── Visor de imágenes / videos a pantalla completa ── */
+function crixFsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+function crixEnterFs(el) {
+  try {
+    if (el.requestFullscreen) return el.requestFullscreen();
+    if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
+    if (el.webkitEnterFullscreen) return el.webkitEnterFullscreen();   // <video> en iOS
+  } catch (_) {}
+}
+function crixExitFs() {
+  try { if (document.exitFullscreen) document.exitFullscreen(); else if (document.webkitExitFullscreen) document.webkitExitFullscreen(); } catch (_) {}
+}
+function crixCloseMedia() {
+  const v = document.getElementById('crix-media-viewer');
+  if (!v) return;
+  if (crixFsEl()) crixExitFs();
+  v.remove();
+}
+function crixMediaFsToggle() {
+  const v = document.getElementById('crix-media-viewer');
+  if (!v) return;
+  if (crixFsEl()) crixExitFs(); else crixEnterFs(v);
+}
+function crixViewMedia(src, kind) {
+  if (!src) return;
+  crixCloseMedia();
+  const v = document.createElement('div');
+  v.id = 'crix-media-viewer';
+  v.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;padding:0';
+  const btn = 'position:absolute;top:max(12px,env(safe-area-inset-top));width:42px;height:42px;border-radius:50%;border:none;background:rgba(255,255,255,.16);color:#fff;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2';
+  const media = document.createElement(kind === 'video' ? 'video' : 'img');
+  media.src = src;
+  media.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block';
+  if (kind === 'video') { media.controls = true; media.autoplay = true; media.playsInline = true; }
+  else { media.alt = ''; media.draggable = false; }
+  media.addEventListener('click', e => e.stopPropagation());
+  const close = document.createElement('button');
+  close.type = 'button'; close.textContent = '✕'; close.title = 'Cerrar'; close.setAttribute('aria-label', 'Cerrar');
+  close.style.cssText = btn + ';right:12px';
+  close.onclick = e => { e.stopPropagation(); crixCloseMedia(); };
+  const fs = document.createElement('button');
+  fs.type = 'button'; fs.textContent = '⛶'; fs.title = 'Pantalla completa'; fs.setAttribute('aria-label', 'Pantalla completa');
+  fs.style.cssText = btn + ';right:64px';
+  fs.onclick = e => { e.stopPropagation(); crixMediaFsToggle(); };
+  v.onclick = crixCloseMedia;
+  v.append(media, fs, close);
+  document.body.appendChild(v);
+}
+function crixVideoFs() {
+  const vid = document.getElementById('vp-video');
+  if (!vid) return;
+  if (crixFsEl()) { crixExitFs(); return; }
+  crixEnterFs(vid);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('crix-media-viewer') && !crixFsEl()) crixCloseMedia(); });
 function ensureDefaultMaps() {
   // Limpiar mapas del sistema si existen (migración)
   const maps = getMaps();
@@ -3761,7 +3840,8 @@ async function renderConv(cid,userId) {
     if(!content)body=`<div class="mb ${cls}">🔒 Mensaje cifrado. Desbloqueá tu clave o verificá que la cuenta emisora conserve sus claves.</div>`;
     else if(content.type==='audio')body=`<div class="mb ${cls}" style="padding:8px 12px;display:flex;align-items:center;gap:8px">🎤<audio controls src="${htmlAttr(content.audio||content.data)}" style="height:26px;max-width:170px"></audio></div>`;
     else if(content.type==='file')body=`<div class="mb ${cls}">📎 <a href="${htmlAttr(content.data)}" download="${htmlAttr(content.filename)}" style="color:var(--acc)">${esc(content.filename||'Archivo')}</a></div>`;
-    else if(content.type==='image')body=`<div class="mb ${cls}" style="padding:4px"><img src="${htmlAttr(content.data)}" alt="Imagen cifrada" style="max-width:210px;border-radius:8px;display:block"></div>`;
+    else if(content.type==='gif'||content.type==='sticker')body=giphyBubbleHtml(content,cls);
+    else if(content.type==='image')body=`<div class="mb ${cls}" style="padding:4px"><img src="${htmlAttr(content.data)}" alt="Imagen cifrada" style="max-width:210px;border-radius:8px;display:block;cursor:zoom-in" onclick="crixViewMedia(this.src)"></div>`;
     else body=`<div class="mb ${cls}">${esc(content.text||'')}</div>`;
     output+=`<div class="mb-wrap ${cls}">${body}<div class="mb-time">${new Date(message.t||Date.now()).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}</div></div>`;
   }
@@ -3782,6 +3862,76 @@ function sendFile(e) {
   if(!activeConvId)return;const file=e.target.files[0];if(!file)return;e.target.value='';
   if(file.size>10*1024*1024){showToast('El adjunto supera el límite de 10 MB.');return;}
   const reader=new FileReader();reader.onload=async event=>{const isImg=file.type.startsWith('image/');try{await pushMsg(activeConvId,{type:isImg?'image':'file',data:event.target.result,filename:file.name,mimeType:file.type});}catch(err){showToast(err.message);}};reader.readAsDataURL(file);
+}
+/* ── GIFs y stickers (Giphy) en chats E2EE ── */
+const GIPHY_URL_RE = /^https:\/\/media\d*\.giphy\.com\//;
+let _gp = { kind:'gifs', q:'', next:0, loading:false, done:false, t:null, seq:0 };
+function giphyUnrestricted() { try { return localStorage.getItem('crix_giphy_unrestricted') === '1' && ageIsOk(); } catch { return false; } }
+function giphySyncUi() {
+  const on = giphyUnrestricted(), t = document.getElementById('gp-open-tgl'); if (t) t.classList.toggle('on', on);
+  const pn = document.getElementById('giphy-panel'); if (pn) pn.classList.toggle('gp-sticker', _gp.kind === 'stickers');
+  ['gifs', 'stickers'].forEach(k => { const b = document.getElementById('gp-tab-' + k); if (b) b.classList.toggle('on', _gp.kind === k); });
+}
+function giphyOpen() {
+  const pn = document.getElementById('giphy-panel'); if (!pn) return;
+  if (pn.classList.contains('open')) return giphyClose();
+  pn.classList.add('open'); giphySyncUi(); giphyLoad(true);
+}
+function giphyClose() { const pn = document.getElementById('giphy-panel'); if (pn) pn.classList.remove('open'); }
+function giphySetKind(k) { _gp.kind = k === 'stickers' ? 'stickers' : 'gifs'; giphySyncUi(); giphyLoad(true); }
+function giphySearchInput(v) { clearTimeout(_gp.t); _gp.t = setTimeout(() => { _gp.q = String(v || '').trim(); giphyLoad(true); }, 350); }
+function giphyScroll(el) { if (el.scrollTop + el.clientHeight >= el.scrollHeight - 80) giphyLoad(false); }
+async function giphyToggleUnrestricted() {
+  if (giphyUnrestricted()) { try { localStorage.setItem('crix_giphy_unrestricted', '0'); } catch {} giphySyncUi(); return giphyLoad(true); }
+  if (!ageIsOk()) {
+    const ok = await ageGateModal('18+');   // pide verificar la edad; si no la verifica, queda en modo normal
+    if (!ok || !ageIsOk()) return;
+  }
+  try { localStorage.setItem('crix_giphy_unrestricted', '1'); } catch {}
+  giphySyncUi(); giphyLoad(true);
+}
+async function giphyLoad(reset) {
+  const grid = document.getElementById('gp-grid'); if (!grid) return;
+  if (reset) { _gp.next = 0; _gp.done = false; _gp.seq++; _gp.loading = false; grid.innerHTML = '<div style="padding:14px;color:var(--text3);font-size:12px;column-span:all">Cargando…</div>'; grid.scrollTop = 0; }
+  if (_gp.loading || _gp.done) return;
+  _gp.loading = true; const seq = _gp.seq;
+  try {
+    const qs = new URLSearchParams({ limit:'24', offset:String(_gp.next) });
+    if (_gp.q) qs.set('q', _gp.q);
+    if (giphyUnrestricted()) qs.set('unrestricted', '1');
+    const r = await apiRequest('/api/giphy/' + _gp.kind + '?' + qs.toString());
+    if (seq !== _gp.seq) return;
+    if (reset) grid.innerHTML = '';
+    const items = Array.isArray(r.items) ? r.items : [];
+    if (!items.length) { _gp.done = true; if (reset) grid.innerHTML = '<div style="padding:14px;color:var(--text3);font-size:12px;column-span:all">No se encontró nada.</div>'; return; }
+    _gp.next = r.next || (_gp.next + items.length);
+    if (r.total && _gp.next >= r.total) _gp.done = true;
+    items.forEach(it => {
+      if (!GIPHY_URL_RE.test(it.preview || '') || !GIPHY_URL_RE.test(it.url || '')) return;
+      const img = document.createElement('img');
+      img.className = 'gp-it'; img.loading = 'lazy'; img.alt = it.title || 'GIF'; img.referrerPolicy = 'no-referrer'; img.src = it.preview;
+      if (it.w && it.h) img.style.aspectRatio = it.w + '/' + it.h;
+      img.onclick = () => giphySend(it);
+      grid.appendChild(img);
+    });
+  } catch (e) {
+    if (seq === _gp.seq && reset) grid.innerHTML = '<div style="padding:14px;color:var(--text3);font-size:12px;column-span:all">' + esc(e.message || 'No se pudieron cargar los GIFs') + '</div>';
+  } finally { if (seq === _gp.seq) _gp.loading = false; }
+}
+async function giphySend(it) {
+  if (!activeConvId || !it || !GIPHY_URL_RE.test(it.url || '')) return;
+  try {
+    await pushMsg(activeConvId, { type:it.kind === 'stickers' ? 'sticker' : 'gif', id:String(it.id || '').slice(0, 40), url:it.url, rating:String(it.rating || '').toLowerCase().slice(0, 8), title:String(it.title || '').slice(0, 120), w:it.w || 0, h:it.h || 0 });
+    giphyClose();
+  } catch (err) { showToast(err.message); }
+}
+// El mensaje viene del otro lado: solo se carga si apunta a un servidor de Giphy (evita que alguien meta una URL propia para rastrear la IP).
+function giphyBubbleHtml(c, cls) {
+  const url = String(c.url || ''), sticker = c.type === 'sticker', what = sticker ? 'Sticker' : 'GIF';
+  if (!GIPHY_URL_RE.test(url)) return `<div class="mb ${cls}">🎞️ ${what} no disponible</div>`;
+  if (String(c.rating || '').toLowerCase() === 'r' && !ageIsOk()) return `<div class="mb ${cls}" style="cursor:pointer" onclick="ageGateModal('18+')">🔞 ${what} +18 · tocá para verificar tu edad y verlo</div>`;
+  const img = `<img src="${htmlAttr(url)}" alt="${htmlAttr(c.title || what)}" loading="lazy" referrerpolicy="no-referrer" style="max-width:${sticker ? 150 : 220}px;max-height:200px;display:block;cursor:zoom-in;border-radius:${sticker ? 0 : 8}px" onclick="crixViewMedia(this.src)">`;
+  return sticker ? `<div class="${cls}" style="padding:0">${img}</div>` : `<div class="mb ${cls}" style="padding:4px">${img}</div>`;
 }
 function filterConvs(q) { document.querySelectorAll('.msg-conv').forEach(el => { const name = el.querySelector('.conv-name').textContent.toLowerCase(); el.style.display = name.includes(q.toLowerCase()) ? '' : 'none'; }); }
 let mediaRec = null, audioChunks = [];
@@ -6018,7 +6168,7 @@ async function openVideoPlayer(vid) {
   const liked = (v.likes||[]).includes(ME.id);
   pp.innerHTML = '<div style="max-width:1000px;margin:0 auto;padding:70px 16px 20px">' +
     '<button class="btn btn-g" style="font-size:12px;margin-bottom:14px" onclick="goTab(\'videos\')">← Volver</button>' +
-    '<div style="width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;margin-bottom:14px">' +
+    '<div style="width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;margin-bottom:14px;position:relative">' +
     videoPlayerHtml(v) +
     '</div>' +
     '<div style="font-family:var(--display);font-size:20px;font-weight:800;margin-bottom:8px">' + esc(v.title) + '</div>' +
@@ -6311,7 +6461,7 @@ function renderForums() {
     let displayText = esc(p.text||'');
     let mediaHtml = '';
     if (p.media && p.media.type === 'image') {
-      mediaHtml = '<img src="' + p.media.data + '" style="max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:pointer" onclick="window.open(this.src)">';
+      mediaHtml = '<img src="' + p.media.data + '" style="max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in" onclick="crixViewMedia(this.src)">';
     }
     return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;gap:12px;transition:border-color .15s" onmouseenter="this.style.borderColor=\'var(--acc)\'" onmouseleave="this.style.borderColor=\'var(--border)\'">' +
       '<div class="av-round" style="width:40px;height:40px;border-radius:50%;background:' + (profileAvatarSrc(authorProfile)?'transparent':(p.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;overflow:hidden;cursor:pointer" onclick="goTab(\'profile\',\'' + p.authorId + '\')">' + avatarInnerHtml(authorProfile) + '</div>' +
@@ -7064,7 +7214,7 @@ function renderMsgBubble(msg, isMe) {
   } else if (msg.type === 'file') {
     content = '<a href="' + msg.fileData + '" download="' + esc(msg.fileName||'archivo') + '" style="color:inherit;display:flex;align-items:center;gap:6px;font-size:13px">📎 ' + esc(msg.fileName||'Archivo') + '</a>';
   } else if (msg.type === 'img') {
-    content = '<img src="' + msg.fileData + '" style="max-width:220px;max-height:200px;border-radius:8px;display:block;cursor:pointer" onclick="window.open(this.src)">';
+    content = '<img src="' + msg.fileData + '" style="max-width:220px;max-height:200px;border-radius:8px;display:block;cursor:zoom-in" onclick="crixViewMedia(this.src)">';
   } else {
     content = '<span style="white-space:pre-wrap;word-break:break-word">' + esc(msg.text||'') + '</span>';
   }
@@ -8342,7 +8492,8 @@ function videoStreamUrl(v) {
 }
 function videoPlayerHtml(v) {
   if (v.ready === false) return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text2);text-align:center;padding:20px">⏳ Este video todavía se está subiendo…</div>';
-  return '<video id="vp-video" controls autoplay playsinline preload="metadata" ' + (v.thumb && [0, 2].includes(Number(v.thumbLevel) || 0) ? 'poster="' + esc(v.thumb) + '" ' : '') + 'style="width:100%;height:100%;background:#000" src="' + esc(videoStreamUrl(v)) + '" onerror="videoPlayError(this)"></video>';
+  return '<video id="vp-video" controls autoplay playsinline preload="metadata" ' + (v.thumb && [0, 2].includes(Number(v.thumbLevel) || 0) ? 'poster="' + esc(v.thumb) + '" ' : '') + 'style="width:100%;height:100%;background:#000" src="' + esc(videoStreamUrl(v)) + '" onerror="videoPlayError(this)"></video>' +
+    '<button type="button" onclick="crixVideoFs()" title="Pantalla completa" aria-label="Pantalla completa" style="position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;font-size:18px;cursor:pointer;z-index:2">⛶</button>';
 }
 function videoPlayError(el) {
   el.parentElement.innerHTML = '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text2);text-align:center;padding:20px;gap:6px">⚠️ No se pudo reproducir este video.<small style="color:var(--text3)">Puede estar en un formato que tu navegador no soporta (probá MP4/H.264 o WebM).</small></div>';
@@ -10473,6 +10624,8 @@ const ROWS = [
   ["Seguinos para enterarte de las novedades de Crix.", "Follow us to keep up with Crix news.", "Siga-nos para ficar por dentro das novidades do Crix.", "Suis-nous pour ne rien rater des nouveautés de Crix.", "Folge uns, um keine Neuigkeiten von Crix zu verpassen.", "Seguici per restare aggiornato sulle novità di Crix."],
   ["▶️ YouTube de Crix", "▶️ Crix on YouTube", "▶️ YouTube do Crix", "▶️ Crix sur YouTube", "▶️ Crix auf YouTube", "▶️ Crix su YouTube"],
   ["💬 Canal de WhatsApp", "💬 WhatsApp channel", "💬 Canal do WhatsApp", "💬 Chaîne WhatsApp", "💬 WhatsApp-Kanal", "💬 Canale WhatsApp"],
+  ["🔞 Sin restricciones de contenido (+18)", "🔞 No content restrictions (18+)", "🔞 Sem restrições de conteúdo (+18)", "🔞 Sans restrictions de contenu (18+)", "🔞 Ohne Inhaltsbeschränkungen (18+)", "🔞 Senza restrizioni di contenuto (18+)"],
+  ["🔐 El GIF va cifrado; Crix solo ve qué buscás.", "🔐 The GIF is encrypted; Crix only sees what you search.", "🔐 O GIF vai criptografado; o Crix só vê o que você busca.", "🔐 Le GIF est chiffré ; Crix voit seulement ce que tu cherches.", "🔐 Das GIF wird verschlüsselt; Crix sieht nur, wonach du suchst.", "🔐 La GIF è cifrata; Crix vede solo cosa cerchi."],
   ["📜 Leer las reglas", "📜 Read the rules", "📜 Ler as regras", "📜 Lire les règles", "📜 Regeln lesen", "📜 Leggi le regole"],
   ["Acepto las", "I accept the", "Aceito as", "J’accepte les", "Ich akzeptiere die", "Accetto le"],
   ["reglas de uso", "usage rules", "regras de uso", "règles d’utilisation", "Nutzungsregeln", "regole d’uso"],
