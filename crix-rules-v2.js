@@ -14,7 +14,7 @@
    "Odio o acoso contra personas o grupos por raza, origen, religión, género, orientación sexual, discapacidad, edad u otra característica protegida. El contexto importa: satirizar o criticar el odio para denunciarlo está permitido, incluso usando estereotipos del grupo o chistes ofensivos, siempre que sean parte de la sátira y el blanco sea el agresor; si el blanco es el grupo o una persona, no. Aclaración: el humor absurdo, la sátira o el contenido educativo que trate temas, use palabras o muestre estereotipos sobre un grupo, aunque resulten ofensivos, no se considera odio, a menos que promueva el odio, el acoso, la violencia o la discriminación contra ese grupo o sus integrantes. La parodia de una celebridad o figura pública, por más ofensiva que sea, no se considera odio mientras no incite a la violencia real contra esa persona.",
    "Estafas, engaños dañinos, suplantación o logins falsos.",
    "Virus o código malicioso.",
-   "Copiar obras o marcas sin permiso. La parodia legal no cuenta: parodiar está permitido.",
+   "Copiar obras o marcas sin permiso. La parodia legal no cuenta como infracción de derechos de autor: parodiar está permitido.",
    "Vender drogas, armas, falsificaciones u otros productos ilegales, o apuestas ilegales."
   ],
   "servers": "Tampoco se permite abusar de los servidores: atacarlos o saturarlos, saltarse límites o seguridad, hacer pruebas de vulnerabilidad sin permiso, minar criptomonedas, usarlos como proxy, VPN o túnel, hacer scraping no autorizado o crear cuentas para evadir sanciones o límites.",
@@ -35,7 +35,7 @@
    "Hate or harassment against people or groups based on race, origin, religion, gender, sexual orientation, disability, age or another protected characteristic. Context matters: satirizing or criticizing hate in order to condemn it is allowed, even using stereotypes of the group or offensive jokes, as long as they are part of the satire and the target is the aggressor; if the target is the group or a person, it is not. Clarification: absurd humor, satire or educational content that deals with topics, uses words or shows stereotypes about a group, even if offensive, is not considered hate unless it promotes hatred, harassment, violence or discrimination against that group or its members. Parody of a celebrity or public figure, however offensive, is not considered hate as long as it does not incite real violence against that person.",
    "Scams, harmful deception, impersonation or fake logins.",
    "Viruses or malicious code.",
-   "Copying works or trademarks without permission. Legal parody does not count: parody is allowed.",
+   "Copying works or trademarks without permission. Legal parody does not count as copyright infringement: parody is allowed.",
    "Selling drugs, weapons, counterfeits or other illegal products, or illegal gambling."
   ],
   "servers": "Abusing the servers is not allowed either: attacking or overloading them, bypassing limits or security, testing for vulnerabilities without permission, mining cryptocurrency, using them as a proxy, VPN or tunnel, unauthorized scraping, or creating accounts to evade bans or limits.",
@@ -56,7 +56,7 @@
    "Ódio ou assédio contra pessoas ou grupos por raça, origem, religião, gênero, orientação sexual, deficiência, idade ou outra característica protegida. O contexto importa: satirizar ou criticar o ódio para condená-lo é permitido, inclusive usando estereótipos do grupo ou piadas ofensivas, desde que façam parte da sátira e o alvo seja o agressor; se o alvo for o grupo ou uma pessoa, não. Esclarecimento: o humor absurdo, a sátira ou o conteúdo educativo que trate de temas, use palavras ou mostre estereótipos sobre um grupo, mesmo que ofensivos, não é considerado ódio, a menos que promova ódio, assédio, violência ou discriminação contra esse grupo ou seus integrantes. A paródia de uma celebridade ou figura pública, por mais ofensiva que seja, não é considerada ódio, desde que não incite violência real contra essa pessoa.",
    "Golpes, enganos prejudiciais, falsa identidade ou logins falsos.",
    "Vírus ou código malicioso.",
-   "Copiar obras ou marcas sem permissão. A paródia legal não conta: parodiar é permitido.",
+   "Copiar obras ou marcas sem permissão. A paródia legal não conta como violação de direitos autorais: parodiar é permitido.",
    "Vender drogas, armas, falsificações ou outros produtos ilegais, ou apostas ilegais."
   ],
   "servers": "Também não é permitido abusar dos servidores: atacá-los ou sobrecarregá-los, contornar limites ou a segurança, testar vulnerabilidades sem permissão, minerar criptomoedas, usá-los como proxy, VPN ou túnel, fazer scraping não autorizado ou criar contas para evitar punições ou limites.",
@@ -77,7 +77,7 @@
    "La haine ou le harcèlement envers des personnes ou des groupes en raison de leur origine, religion, genre, orientation sexuelle, handicap, âge ou autre caractéristique protégée. Le contexte compte : satiriser ou critiquer la haine pour la dénoncer est permis, même en utilisant des stéréotypes sur le groupe ou des blagues offensantes, à condition qu’ils fassent partie de la satire et que la cible soit l’agresseur ; si la cible est le groupe ou une personne, non. Précision : l’humour absurde, la satire ou le contenu éducatif qui aborde des sujets, utilise des mots ou montre des stéréotypes sur un groupe, même offensants, n’est pas considéré comme de la haine, sauf s’il promeut la haine, le harcèlement, la violence ou la discrimination envers ce groupe ou ses membres. La parodie d’une célébrité ou d’une personnalité publique, aussi offensante soit-elle, n’est pas considérée comme de la haine tant qu’elle n’incite pas à la violence réelle contre cette personne.",
    "Les arnaques, tromperies nuisibles, usurpations d’identité ou fausses pages de connexion.",
    "Les virus ou codes malveillants.",
-   "La copie d’œuvres ou de marques sans autorisation. La parodie légale ne compte pas : parodier est permis.",
+   "La copie d’œuvres ou de marques sans autorisation. La parodie légale ne constitue pas une atteinte au droit d’auteur : parodier est permis.",
    "La vente de drogues, d’armes, de contrefaçons ou d’autres produits illégaux, et les jeux d’argent illégaux."
   ],
   "servers": "Il est aussi interdit d’abuser des serveurs : les attaquer ou les surcharger, contourner les limites ou la sécurité, tester des vulnérabilités sans autorisation, miner des cryptomonnaies, les utiliser comme proxy, VPN ou tunnel, faire du scraping non autorisé ou créer des comptes pour échapper aux sanctions ou aux limites.",
@@ -98,7 +98,7 @@
    "Hass oder Belästigung gegen Personen oder Gruppen wegen ethnischer Herkunft, Religion, Geschlecht, sexueller Orientierung, Behinderung, Alter oder eines anderen geschützten Merkmals. Der Kontext zählt: Hass zu satirisieren oder zu kritisieren, um ihn anzuprangern, ist erlaubt, auch mit Stereotypen über die Gruppe oder anstößigen Witzen, solange sie Teil der Satire sind und der Aggressor das Ziel ist; ist das Ziel die Gruppe oder eine Person, nicht. Klarstellung: Absurder Humor, Satire oder Bildungsinhalte, die Themen über eine Gruppe behandeln, Wörter verwenden oder Stereotype zeigen, auch wenn sie anstößig sind, gelten nicht als Hass, es sei denn, sie fördern Hass, Belästigung, Gewalt oder Diskriminierung gegen diese Gruppe oder ihre Mitglieder. Die Parodie einer Berühmtheit oder Person des öffentlichen Lebens gilt, so anstößig sie auch sein mag, nicht als Hass, solange sie nicht zu realer Gewalt gegen diese Person aufruft.",
    "Betrug, schädliche Täuschung, Identitätsmissbrauch oder gefälschte Anmeldeseiten.",
    "Viren oder Schadcode.",
-   "Werke oder Marken ohne Erlaubnis kopieren. Legale Parodie zählt nicht: Parodieren ist erlaubt.",
+   "Werke oder Marken ohne Erlaubnis kopieren. Legale Parodie gilt nicht als Urheberrechtsverletzung: Parodieren ist erlaubt.",
    "Verkauf von Drogen, Waffen, Fälschungen oder anderen illegalen Waren sowie illegales Glücksspiel."
   ],
   "servers": "Auch der Missbrauch der Server ist verboten: sie angreifen oder überlasten, Limits oder Sicherheit umgehen, ohne Erlaubnis auf Schwachstellen testen, Kryptowährungen schürfen, sie als Proxy, VPN oder Tunnel nutzen, unerlaubtes Scraping oder Konten erstellen, um Sperren oder Limits zu umgehen.",
@@ -119,7 +119,7 @@
    "Odio o molestie contro persone o gruppi per origine, religione, genere, orientamento sessuale, disabilità, età o altra caratteristica protetta. Il contesto conta: satireggiare o criticare l’odio per condannarlo è consentito, anche usando stereotipi sul gruppo o battute offensive, purché facciano parte della satira e il bersaglio sia l’aggressore; se il bersaglio è il gruppo o una persona, no. Chiarimento: l’umorismo assurdo, la satira o i contenuti educativi che trattano temi, usano parole o mostrano stereotipi su un gruppo, anche se offensivi, non sono considerati odio, a meno che non promuovano odio, molestie, violenza o discriminazione contro quel gruppo o i suoi membri. La parodia di una celebrità o di una figura pubblica, per quanto offensiva, non è considerata odio finché non incita alla violenza reale contro quella persona.",
    "Truffe, inganni dannosi, furto d’identità o false pagine di accesso.",
    "Virus o codice dannoso.",
-   "Copiare opere o marchi senza permesso. La parodia legale non conta: parodiare è consentito.",
+   "Copiare opere o marchi senza permesso. La parodia legale non conta come violazione del diritto d’autore: parodiare è consentito.",
    "Vendere droga, armi, merce contraffatta o altri prodotti illegali, o gioco d’azzardo illegale."
   ],
   "servers": "Non è consentito neanche abusare dei server: attaccarli o sovraccaricarli, aggirare limiti o sicurezza, cercare vulnerabilità senza permesso, minare criptovalute, usarli come proxy, VPN o tunnel, fare scraping non autorizzato o creare account per eludere sanzioni o limiti.",
