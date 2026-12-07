@@ -1,14 +1,16 @@
 {
   "name": "crix-server",
   "version": "1.0.0",
-  "description": "Crix \u2014 Servidor Multiplayer Node.js + Socket.IO",
+  "description": "Crix — Servidor Multiplayer Node.js + Socket.IO",
   "main": "server.js",
   "engines": {
     "node": ">=22.0.0 <23.0.0"
   },
   "scripts": {
     "start": "node --no-node-snapshot start.js",
-    "dev": "node --no-node-snapshot --watch start.js"
+    "dev": "node --no-node-snapshot --watch start.js",
+    "test": "node --test tests/engine.test.js",
+    "test:gl": "node tests/gl/run-post.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",

@@ -40,6 +40,8 @@
           const additive = cls !== 'Smoke';
           const mat = new THREE.PointsMaterial({ size: Math.max(0.05, Number(p.size) || 0.5), vertexColors: true, transparent: true, opacity: additive ? 0.95 : 0.55, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true });
           const points = new THREE.Points(geo, mat); points.frustumCulled = false; scene.add(points);
+          // Con la resolución dinámica del motor (CrixEngine) el lienzo interno es más chico: el tamaño del punto se ajusta para no verse más grande.
+          const baseSize = mat.size; points.onBeforeRender = () => { const k = (window.CrixEngine && CrixEngine.renderScale) ? CrixEngine.renderScale() : 1; if (Math.abs(mat.size - baseSize * k) > 1e-6) mat.size = baseSize * k; };
           systems.push({ inst, mesh, points, n, pos, cl, age: new Float32Array(n).fill(-1), vel: new Float32Array(n * 3), acc: 0, c1: col(p.color, '#ffaa33'), c2: col(p.color2, '#ff3300'), life, rate, p, additive });
         }
       }

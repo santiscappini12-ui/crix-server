@@ -1294,6 +1294,8 @@ const CrixLoading = (() => {
 <script src="/crix-rules-v2.js" defer onerror="var s=document.createElement('script');s.src='/crix-rules.js?v=3';document.head.appendChild(s)"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="/crix-gfx.js"></script>
+<script src="/crix-post.js"></script>
+<script src="/crix-engine.js"></script>
 <script src="/GLTFLoader.js"></script>
 <script src="/crix-avatar.js"></script>
 <script src="/crix-joints.js"></script>
@@ -4018,7 +4020,7 @@ function initStudio() { if (!stInited) { stInited = true; _setupStRenderer(); _s
 // de Three.js solo cubre 10×10 unidades, por eso antes casi no se veían sombras.
 const GFX_MOBILE = false;   // sin modo de baja resolución: el celular se ve igual que la PC
 const LIGHTING_DEFAULTS = { ambient:'#ffeedd', brightness:1.0, sunIntensity:1.0, sunElevation:55, sunAzimuth:35, shadows:true,
-  fog:true, fogColor:'#87ceeb', fogDensity:0.004, bloom:false, blur:false, sunRays:false, colorBrightness:1, colorContrast:0, colorSaturation:1 };
+  fog:true, fogColor:'#87ceeb', fogDensity:0.004, bloom:false, blur:false, sunRays:false, ssao:true, colorBrightness:1, colorContrast:0, colorSaturation:1 };
 function normalizeLighting(saved) {
   const L = { ...LIGHTING_DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
   // Los mapas guardados con los valores por defecto antiguos (ambiente azul oscuro y niebla densa) pasan a los nuevos.
@@ -4026,7 +4028,7 @@ function normalizeLighting(saved) {
   const num = (v, d, a, b) => { v = Number(v); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; };
   L.brightness = num(L.brightness, 1, 0, 3); L.sunIntensity = num(L.sunIntensity, 1, 0, 2);
   L.sunElevation = num(L.sunElevation, 55, 5, 89); L.sunAzimuth = num(L.sunAzimuth, 35, -3600, 3600);
-  L.fogDensity = num(L.fogDensity, 0.004, 0, 0.1); L.shadows = L.shadows !== false;
+  L.fogDensity = num(L.fogDensity, 0.004, 0, 0.1); L.shadows = L.shadows !== false; L.ssao = L.ssao !== false;
   return L;
 }
 let gRig = null, stRig = null;
@@ -4091,6 +4093,9 @@ function applyLightingToScene(scene, L, canvas) {
   scene.fog = L.fog ? new THREE.FogExp2(new THREE.Color(L.fogColor), L.fogDensity) : null;
   scene.background = new THREE.Color(L.fogColor || '#87ceeb');
   if (canvas) {
+    // Con el post-proceso HDR (crix-post.js) activo en este canvas, la corrección de color se hace en el shader (mismo resultado que
+    // este filtro CSS) y se suman bloom, rayos de sol y SSAO según los ajustes del mapa.
+    if (window.CrixPost && CrixPost.onLighting(canvas, L)) { canvas.style.filter = ''; return; }
     const b = Math.max(0, Number(L.colorBrightness)), c = 1 + Number(L.colorContrast), s = Math.max(0, Number(L.colorSaturation));
     const neutral = Math.abs(b - 1) < 0.01 && Math.abs(c - 1) < 0.01 && Math.abs(s - 1) < 0.01;
     canvas.style.filter = neutral ? '' : 'brightness(' + b + ') contrast(' + c + ') saturate(' + s + ')';
@@ -4275,6 +4280,7 @@ function openLightingProps() {
     '<div style="padding:5px 12px;font-size:9px;font-weight:700;letter-spacing:2px;color:var(--acc2);background:var(--bg3);border-top:1px solid var(--border);border-bottom:1px solid var(--border)">EFECTOS</div>'+
     '<div class="prop-row"><div class="tgl-row" onclick="stLighting.bloom=!stLighting.bloom;this.querySelector(\'.tgl\').classList.toggle(\'on\',stLighting.bloom);applyLighting()"><div class="tgl '+(L.bloom?'on':'')+'" ><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">BloomEffect</span></div></div>'+
     '<div class="prop-row"><div class="tgl-row" onclick="stLighting.sunRays=!stLighting.sunRays;this.querySelector(\'.tgl\').classList.toggle(\'on\',stLighting.sunRays);applyLighting()"><div class="tgl '+(L.sunRays?'on':'')+'" ><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">SunRaysEffect</span></div></div>'+
+    '<div class="prop-row"><div class="tgl-row" onclick="stLighting.ssao=!stLighting.ssao;this.querySelector(\'.tgl\').classList.toggle(\'on\',stLighting.ssao);applyLighting()"><div class="tgl '+(L.ssao!==false?'on':'')+'" ><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">AmbientOcclusion (SSAO)</span></div></div>'+
     '<div style="padding:5px 12px;font-size:9px;font-weight:700;letter-spacing:2px;color:var(--acc);background:var(--bg3);border-top:1px solid var(--border);border-bottom:1px solid var(--border)">COLOR CORRECTION</div>'+
     '<div class="prop-row"><div class="prop-lbl">Brillo</div><input class="prop-inp" type="number" value="'+L.colorBrightness+'" step="0.05" min="-1" max="2" onchange="stLighting.colorBrightness=parseFloat(this.value);applyLighting()"></div>'+
     '<div class="prop-row"><div class="prop-lbl">Contraste</div><input class="prop-inp" type="number" value="'+L.colorContrast+'" step="0.05" min="-1" max="1" onchange="stLighting.colorContrast=parseFloat(this.value);applyLighting()"></div>'+
@@ -5155,7 +5161,7 @@ function playMap(mapId) {
   if(runtimePhysicsHandle)clearInterval(runtimePhysicsHandle);runtimePhysicsHandle=setInterval(_stepScriptParts,16);
   document.getElementById('g-map-name').textContent = m.name;
 }
-function _initGame() { gScene = new THREE.Scene(); gScene.background = new THREE.Color(0x87ceeb); gScene.fog = new THREE.Fog(0x87ceeb, 100, 250); const wrap = document.getElementById('game-wrap'); gCamera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 500); gRenderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'}); gRenderer.setPixelRatio(Math.min(devicePixelRatio, 2)); gRenderer.setSize(innerWidth, innerHeight); if (window.CrixGFX) CrixGFX.setupRenderer(gRenderer, { exposure: 1.12, cinematic: true }); gRenderer.shadowMap.enabled = true; gRenderer.shadowMap.type = THREE.PCFSoftShadowMap; wrap.appendChild(gRenderer.domElement); if (!document.getElementById('g-vignette')) { const vg = document.createElement('div'); vg.id = 'g-vignette'; wrap.appendChild(vg); } window.addEventListener('resize', () => { gCamera.aspect = innerWidth/innerHeight; gCamera.updateProjectionMatrix(); gRenderer.setSize(innerWidth, innerHeight); }); _setupGameInput(); if (/Android|webOS|iPhone|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || innerWidth < 768) { document.getElementById('mob-ctrl').style.display = 'block'; _setupMob(); } _gameLoop(); }
+function _initGame() { gScene = new THREE.Scene(); gScene.background = new THREE.Color(0x87ceeb); gScene.fog = new THREE.Fog(0x87ceeb, 100, 250); const wrap = document.getElementById('game-wrap'); gCamera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 500); gRenderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'}); gRenderer.setPixelRatio(Math.min(devicePixelRatio, 2)); gRenderer.setSize(innerWidth, innerHeight); if (window.CrixGFX) CrixGFX.setupRenderer(gRenderer, { exposure: 1.12, cinematic: true }); gRenderer.shadowMap.enabled = true; gRenderer.shadowMap.type = THREE.PCFSoftShadowMap; wrap.appendChild(gRenderer.domElement); if (window.CrixEngine) CrixEngine.attach(gRenderer, gScene, gCamera); if (!document.getElementById('g-vignette')) { const vg = document.createElement('div'); vg.id = 'g-vignette'; wrap.appendChild(vg); } window.addEventListener('resize', () => { gCamera.aspect = innerWidth/innerHeight; gCamera.updateProjectionMatrix(); gRenderer.setSize(innerWidth, innerHeight); }); _setupGameInput(); if (/Android|webOS|iPhone|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || innerWidth < 768) { document.getElementById('mob-ctrl').style.display = 'block'; _setupMob(); } _gameLoop(); }
 function _loadMap(m) {
   window.gPhysicsMode=(m&&(m.physicsMode==='classic'||(m.settings&&m.settings.physicsMode==='classic')))?'classic':'realistic';
   const toRemove=[]; gScene.traverse(object=>{if(object!==gScene)toRemove.push(object);});toRemove.forEach(object=>gScene.remove(object));
@@ -5335,7 +5341,7 @@ function spawnYawOf(part) {
   } catch (_) {}
   return part.ry || 0;
 }
-function _spawnPlayer(pos) { const built = _buildHumanoid(ME.color||'#2f80ff', myLook()); const g = built.group; g.position.set(pos.x, pos.y, pos.z); g.rotation.y = pos.yaw || 0; gScene.add(g); gPlayer = g; gPlayerParts = {}; gVelY = 0; gOnGround = false; gTargetRY = pos.yaw || 0; }
+function _spawnPlayer(pos) { if (window.CrixEngine) { try { CrixEngine.resetWorld(); } catch (_) {} } const built = _buildHumanoid(ME.color||'#2f80ff', myLook()); const g = built.group; g.position.set(pos.x, pos.y, pos.z); g.rotation.y = pos.yaw || 0; gScene.add(g); gPlayer = g; gPlayerParts = {}; gVelY = 0; gOnGround = false; gTargetRY = pos.yaw || 0; }
 // Aplica un estado/diferencia de avatar a quien corresponda: yo (socket.id), otro jugador (socketId) o un NPC ("n:id").
 function _avatarFor(key) {
   if (typeof key !== 'string') return null;
@@ -5367,19 +5373,19 @@ function avatarChatCommand(text) {
   if (CrixAvatar.resolveAnim(arg)) _avatarSelf([{ op:'anim', name:arg }]); else addGMsg('Emotes: ' + CrixAvatar.ANIMATIONS.join(', '), 'sys');
   return true;
 }
-function _gameLoop() { requestAnimationFrame(_gameLoop); if (!gPlayer || !gRenderer) return; try { _stepNetInterp(); if (window.CrixExt) CrixExt.gameStep(); } catch (_) { /* el error se informa desde _stepScriptParts */ } const _nowT = performance.now(); const _frameDt = Math.min(0.1, Math.max(0, (_nowT - (_gameLoop._last || _nowT)) / 1000)); _gameLoop._last = _nowT; gAnimT += _frameDt; gFpsCount++; const now = performance.now(); if (now - gFpsT > 1000) { gFps = gFpsCount; gFpsCount = 0; gFpsT = now; document.getElementById('g-stats').textContent = `FPS: ${gFps}`; } const mx = gRag ? 0 : (gKeys['KeyD']?1:0)-(gKeys['KeyA']?1:0)+joyPos.x; const mz = gRag ? 0 : (gKeys['KeyS']?1:0)-(gKeys['KeyW']?1:0)+joyPos.y; const moving = Math.abs(mx)>0.05 || Math.abs(mz)>0.05; gAcc += Math.min(100, _frameDt * 1000); let _steps = 0; while (gAcc >= PHYS_STEP_MS && _steps < 6) { gAcc -= PHYS_STEP_MS; _steps++; _stepPlayer(mx, mz, moving); } if (_steps === 6) gAcc = 0; let d = gTargetRY - gPlayer.rotation.y; while (d < -Math.PI) d += Math.PI*2; while (d > Math.PI) d -= Math.PI*2; gPlayer.rotation.y += d * Math.min(1, 12 * _frameDt); if (!gRag) _stepGameplay(); if (gPlayer.position.y < -60) { respawnPlayer('void'); } if (gRag) _ragUpdate(_frameDt); _bloodUpdate(_frameDt); { const _av = gPlayer.userData.avatar; if (_av) CrixAvatar.update(_av, _frameDt, { speed: Math.hypot(gVelX, gVelZ) * 60, onGround: gOnGround, vy: gVelY }); } gNPCs.forEach(npc => { const av = npc.mesh.userData.avatar; if (!av) return; if (npc.seed === undefined) npc.seed = String(npc.data.id || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0);
+function _gameLoop() { requestAnimationFrame(_gameLoop); if (!gPlayer || !gRenderer) return; try { _stepNetInterp(); if (window.CrixExt) CrixExt.gameStep(); } catch (_) { /* el error se informa desde _stepScriptParts */ } const _nowT = performance.now(); const _frameDt = Math.min(0.1, Math.max(0, (_nowT - (_gameLoop._last || _nowT)) / 1000)); _gameLoop._last = _nowT; const _E = window.CrixEngine; if (_E) _E.frameStart(_frameDt); gAnimT += _frameDt; gFpsCount++; const now = performance.now(); if (now - gFpsT > 1000) { gFps = gFpsCount; gFpsCount = 0; gFpsT = now; document.getElementById('g-stats').textContent = `FPS: ${gFps}`; } let mx = gRag ? 0 : (gKeys['KeyD']?1:0)-(gKeys['KeyA']?1:0)+joyPos.x; let mz = gRag ? 0 : (gKeys['KeyS']?1:0)-(gKeys['KeyW']?1:0)+joyPos.y; gAnalog = 1; const _gp = _E ? _E.input.poll(_frameDt) : null; if (_gp && _gp.active && !gRag) { if (mx === 0 && mz === 0 && _gp.mag > 0) { mx = _gp.mx; mz = _gp.mz; gAnalog = _gp.mag; } else { mx += _gp.mx; mz += _gp.mz; } gCamTheta -= _gp.rx * 2.8 * _frameDt; gCamPhi = Math.max(0.08, Math.min(Math.PI/2.1, gCamPhi + _gp.ry * 1.8 * _frameDt)); if (_gp.zoom) gCamDist = Math.max(5, Math.min(60, gCamDist + _gp.zoom * 22 * _frameDt)); if (_gp.jumpPressed) _tryJump(); } const moving = Math.abs(mx)>0.05 || Math.abs(mz)>0.05; if (_E) _E.interp.begin(gPlayer.position); gAcc += Math.min(100, _frameDt * 1000); let _steps = 0; while (gAcc >= PHYS_STEP_MS && _steps < 6) { gAcc -= PHYS_STEP_MS; _steps++; if (_E) _E.interp.pre(gPlayer.position); _stepPlayer(mx, mz, moving); } if (_steps === 6) gAcc = 0; let d = gTargetRY - gPlayer.rotation.y; while (d < -Math.PI) d += Math.PI*2; while (d > Math.PI) d -= Math.PI*2; gPlayer.rotation.y += d * Math.min(1, 12 * _frameDt); if (!gRag) _stepGameplay(); if (gPlayer.position.y < -60) { respawnPlayer('void'); } if (gRag) _ragUpdate(_frameDt); _bloodUpdate(_frameDt); { const _av = gPlayer.userData.avatar; if (_av) CrixAvatar.update(_av, _frameDt, { speed: Math.hypot(gVelX, gVelZ) * 60, onGround: gOnGround, vy: gVelY }); } gNPCs.forEach(npc => { const av = npc.mesh.userData.avatar; if (!av) return; if (npc.seed === undefined) npc.seed = String(npc.data.id || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0);
     // Reloj compartido: todos los jugadores ven al NPC en el mismo lugar. Un Script puede detenerlo con game.setNpcWander(nombre, false) o moverlo con game.moveNpc(nombre, {x,z}).
     // La posición es una función de la hora del servidor (CrixAvatar.npcPosition): pasea, se queda quieto (hold) o camina hacia donde lo mandó game.moveNpc.
     const _np = CrixAvatar.npcPosition(npc.data, av, Date.now() + (window._crixClockOff || 0)), nx = _np.x, nz = _np.z;
     const dx = nx - npc.mesh.position.x, dz = nz - npc.mesh.position.z, spd = npc.px === undefined ? 0 : Math.hypot(dx, dz) / Math.max(0.001, _frameDt);
     npc.px = 1; npc.mesh.position.x = nx; npc.mesh.position.z = nz;
     if (spd > 0.4) { let dr = Math.atan2(dx, dz) - npc.mesh.rotation.y; while (dr < -Math.PI) dr += Math.PI * 2; while (dr > Math.PI) dr -= Math.PI * 2; npc.mesh.rotation.y += dr * Math.min(1, 8 * _frameDt); }
-    CrixAvatar.update(av, _frameDt, { speed: Math.min(spd, 30), onGround: true }); }); const camTarget = gPlayer.position.y + AV_H * 0.5; const cx = gPlayer.position.x + gCamDist*Math.sin(gCamTheta)*Math.cos(gCamPhi); const cy = camTarget + gCamDist*Math.sin(gCamPhi); const cz = gPlayer.position.z + gCamDist*Math.cos(gCamTheta)*Math.cos(gCamPhi); gCamera.position.set(cx,cy,cz); gCamera.lookAt(gPlayer.position.x, camTarget, gPlayer.position.z); if(gRig)updateLightRigFocus(gRig, gPlayer.position); gRenderer.render(gScene, gCamera); }
+    CrixAvatar.update(av, _frameDt, { speed: Math.min(spd, 30), onGround: true }); }); if (_E) _E.interp.end(gPlayer.position, gAcc / PHYS_STEP_MS); const camTarget = gPlayer.position.y + AV_H * 0.5; if (!(_E && _E.camera.place(gCamera, gPlayer.position.x, camTarget, gPlayer.position.z, gCamTheta, gCamPhi, gCamDist, _frameDt, gColliders, { speed: Math.hypot(gVelX, gVelZ), base: gBaseSpeed || 0.23, vy: gVelY }))) { const cx = gPlayer.position.x + gCamDist*Math.sin(gCamTheta)*Math.cos(gCamPhi); const cy = camTarget + gCamDist*Math.sin(gCamPhi); const cz = gPlayer.position.z + gCamDist*Math.cos(gCamTheta)*Math.cos(gCamPhi); gCamera.position.set(cx,cy,cz); gCamera.lookAt(gPlayer.position.x, camTarget, gPlayer.position.z); } if(gRig)updateLightRigFocus(gRig, gPlayer.position); if (!(_E && _E.render(gScene, gCamera, _frameDt))) gRenderer.render(gScene, gCamera); }
 function _setupGameInput() { window.addEventListener('keydown', e => { if (document.activeElement && ['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return; gKeys[e.code] = true; if (e.code === 'Space') { e.preventDefault(); _tryJump(); } if (e.code === 'Escape') exitGame(); }); window.addEventListener('keyup', e => delete gKeys[e.code]); let cDrag = false, cx2=0, cy2=0; window.addEventListener('mousedown', e => { if (e.button===2 && document.getElementById('s-game').classList.contains('active')) { cDrag=true; cx2=e.clientX; cy2=e.clientY; } }); window.addEventListener('mouseup', e => { if (e.button===2) cDrag=false; }); window.addEventListener('mousemove', e => { if (!cDrag) return; gCamTheta -= (e.clientX-cx2)*0.01; gCamPhi = Math.max(0.08, Math.min(Math.PI/2.1, gCamPhi+(e.clientY-cy2)*0.01)); cx2=e.clientX; cy2=e.clientY; }); window.addEventListener('wheel', e => { if (document.getElementById('s-game').classList.contains('active')) gCamDist = Math.max(5,Math.min(60,gCamDist+e.deltaY*0.05)); }, {passive:true}); window.oncontextmenu = e => { if (document.getElementById('s-game').classList.contains('active')) e.preventDefault(); }; }
 
 // ═══ Física del jugador (paso fijo de 1/60 s: igual en pantallas de 60, 120 o 144 Hz) ═══
 const PHYS_STEP_MS = 1000 / 60, STEP_UP = 0.7, MAX_FALL_PLAYER = 1.0;
-let gVelX = 0, gVelZ = 0, gCoyote = 0, gJumpBuf = 0, gGround = null, gAcc = 0;
+let gVelX = 0, gVelZ = 0, gCoyote = 0, gJumpBuf = 0, gGround = null, gAcc = 0, gAnalog = 1;
 // Caja de un collider; solo se recalcula si la pieza se movió, rotó o cambió de tamaño. Guarda cuánto se desplazó (_dx/_dy/_dz) para llevar al jugador encima.
 function _colBox(col) {
   const m = col.mesh, p = m.position, r = m.rotation, sc = m.scale, k = col._k;
@@ -5425,7 +5431,7 @@ function _stepPlayer(mx, mz, moving) {
   if (moving) {
     const dir = new THREE.Vector3(mx, 0, mz).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), gCamTheta);
     const k = gOnGround ? 0.6 : 0.2;
-    gVelX += (dir.x * G_SPD - gVelX) * k; gVelZ += (dir.z * G_SPD - gVelZ) * k;
+    gVelX += (dir.x * G_SPD * gAnalog - gVelX) * k; gVelZ += (dir.z * G_SPD * gAnalog - gVelZ) * k;
     gTargetRY = Math.atan2(dir.x, dir.z);
   } else { const f = gOnGround ? 0.55 : 0.03; gVelX *= 1 - f; gVelZ *= 1 - f; if (Math.abs(gVelX) < 1e-3) gVelX = 0; if (Math.abs(gVelZ) < 1e-3) gVelZ = 0; }
   _moveAxis('x', gVelX); _moveAxis('z', gVelZ);
@@ -7657,7 +7663,7 @@ function gameBanner(text, seconds) {
   b.textContent = String(text); b.style.display = 'block'; clearTimeout(_bannerTimer);
   _bannerTimer = setTimeout(() => { b.style.display = 'none'; }, Math.max(0.5, Math.min(10, Number(seconds)||3)) * 1000);
 }
-function _damageFlash() { const f = document.getElementById('g-flash'); if (!f) return; f.style.transition = 'none'; f.style.opacity = '1'; requestAnimationFrame(() => { f.style.transition = 'opacity .45s'; f.style.opacity = '0'; }); }
+function _damageFlash() { if (window.CrixEngine) { try { CrixEngine.camera.shake(0.32); CrixEngine.input.rumble(140, 0.7, 0.45); } catch (_) {} } const f = document.getElementById('g-flash'); if (!f) return; f.style.transition = 'none'; f.style.opacity = '1'; requestAnimationFrame(() => { f.style.transition = 'opacity .45s'; f.style.opacity = '0'; }); }
 function damagePlayer(amount, source) {
   if (!gPlayer) return;
   if (gSettings.health === false) { if (amount >= gState.maxHealth) respawnPlayer(source); return; }
@@ -8556,6 +8562,12 @@ function setThumbBlurOn(on) {
 }
 function setThumbBlurPx(v) { try { localStorage.setItem('crix_thumb_blur_px', String(Math.max(thumbAdult() ? 2 : 12, Math.min(60, parseInt(v, 10) || 22)))); } catch {} prefSync('crix_thumb_blur_px'); thumbSettingsFill(false); thumbSettingsRefresh(); }
 function setThumbFilter(m) { if (!thumbAdult()) return; try { localStorage.setItem('crix_thumb_filter', m === 'medium' ? 'medium' : 'strict'); } catch {} prefSync('crix_thumb_filter'); thumbSettingsRefresh(); }
+function gfxSettingsFill() {
+  const s = document.getElementById('set-gfx'); if (!s) return;
+  let v = 'auto'; try { v = (window.CrixEngine && CrixEngine.getQuality()) || localStorage.getItem('crix_post') || 'auto'; } catch {}
+  s.value = ['auto', 'ultra', 'high', 'medium', 'off'].includes(v) ? v : 'auto';
+}
+function setGfxQuality(v) { try { if (window.CrixEngine) CrixEngine.setQuality(v); else localStorage.setItem('crix_post', String(v)); } catch {} }
 function thumbSettingsFill(full) {
   const on = thumbBlurOn(), px = thumbBlurPx(), g = id => document.getElementById(id);
   if (!g('set-thumb-on')) return;
@@ -10221,7 +10233,7 @@ function aiSetLighting(o) {
   if (!o || typeof o !== 'object') throw new Error('JSON inválido');
   const c = {};
   ['brightness', 'sunIntensity', 'sunElevation', 'sunAzimuth', 'fogDensity', 'colorBrightness', 'colorContrast', 'colorSaturation'].forEach(k => { if (o[k] !== undefined && Number.isFinite(Number(o[k]))) c[k] = Number(o[k]); });
-  ['shadows', 'fog', 'bloom', 'blur', 'sunRays'].forEach(k => { if (o[k] !== undefined) c[k] = aiBool(o[k], LIGHTING_DEFAULTS[k]); });
+  ['shadows', 'fog', 'bloom', 'blur', 'sunRays', 'ssao'].forEach(k => { if (o[k] !== undefined) c[k] = aiBool(o[k], LIGHTING_DEFAULTS[k]); });
   ['ambient', 'fogColor'].forEach(k => { if (o[k] !== undefined) c[k] = aiHex(o[k], LIGHTING_DEFAULTS[k]); });
   stLighting = normalizeLighting({ ...stLighting, ...c }); applyLighting();
   return Object.keys(c);
@@ -10671,6 +10683,11 @@ function stuAddSound(folderId) {
     </div>
     <div class="set-note" id="set-thumb-note" style="margin-top:6px"></div>
   </div>
+  <div class="field-grp"><label class="field-lbl">Gráficos</label>
+    <div class="set-note" style="margin-bottom:8px">Calidad de imagen del juego. Automática ajusta sola la resolución y los efectos para mantener unos 60 FPS.</div>
+    <select class="inp" id="set-gfx" onchange="setGfxQuality(this.value)" aria-label="Gráficos"><option value="auto">Automática (recomendada)</option><option value="ultra">Ultra</option><option value="high">Alta</option><option value="medium">Media</option><option value="off">Clásica (sin efectos)</option></select>
+    <div class="set-note" style="margin-top:6px">Tip: en el juego, F3 muestra FPS y rendimiento.</div>
+  </div>
   <div class="field-grp"><label class="field-lbl">Sin conexión</label><div class="set-note" style="margin-bottom:8px">Juegos, apps, videos y accesorios que descargaste para usar sin internet.</div><button class="btn btn-g" onclick="closeModal('mo-settings');CrixOffline.openManager()">📥 Mis descargas</button></div>
   <div class="field-grp"><label class="field-lbl">Reglas de uso</label><button class="btn btn-g" onclick="closeModal('mo-settings');crixShowRules()">📜 Leer las reglas</button></div>
   <div class="field-grp"><label class="field-lbl">Comunidad</label><div class="set-note" style="margin-bottom:8px">Seguinos para enterarte de las novedades de Crix.</div>
@@ -10739,6 +10756,13 @@ const ROWS = [
   ["PERMANENTE", "PERMANENT", "PERMANENTE", "PERMANENT", "DAUERHAFT", "PERMANENTE"],
   ["Sin motivo especificado", "No reason specified", "Sem motivo especificado", "Aucun motif précisé", "Kein Grund angegeben", "Nessun motivo specificato"],
   ["Reglas de uso", "Usage rules", "Regras de uso", "Règles d’utilisation", "Nutzungsregeln", "Regole d’uso"],
+  ["Gráficos", "Graphics", "Gráficos", "Graphismes", "Grafik", "Grafica"],
+  ["Calidad de imagen del juego. Automática ajusta sola la resolución y los efectos para mantener unos 60 FPS.", "Game image quality. Automatic adjusts resolution and effects on its own to hold about 60 FPS.", "Qualidade de imagem do jogo. Automática ajusta sozinha a resolução e os efeitos para manter cerca de 60 FPS.", "Qualité d’image du jeu. Automatique ajuste seule la résolution et les effets pour garder environ 60 FPS.", "Bildqualität im Spiel. Automatisch passt Auflösung und Effekte selbst an, um etwa 60 FPS zu halten.", "Qualità dell’immagine del gioco. Automatica regola da sola risoluzione ed effetti per mantenere circa 60 FPS."],
+  ["Automática (recomendada)", "Automatic (recommended)", "Automática (recomendada)", "Automatique (recommandé)", "Automatisch (empfohlen)", "Automatica (consigliata)"],
+  ["Alta", "High", "Alta", "Élevée", "Hoch", "Alta"],
+  ["Media", "Medium", "Média", "Moyenne", "Mittel", "Media"],
+  ["Clásica (sin efectos)", "Classic (no effects)", "Clássica (sem efeitos)", "Classique (sans effets)", "Klassisch (ohne Effekte)", "Classica (senza effetti)"],
+  ["Tip: en el juego, F3 muestra FPS y rendimiento.", "Tip: in game, F3 shows FPS and performance.", "Dica: no jogo, F3 mostra FPS e desempenho.", "Astuce : en jeu, F3 affiche les FPS et les performances.", "Tipp: Im Spiel zeigt F3 FPS und Leistung an.", "Suggerimento: in gioco, F3 mostra FPS e prestazioni."],
   ["Comunidad", "Community", "Comunidade", "Communauté", "Community", "Community"],
   ["Seguinos para enterarte de las novedades de Crix.", "Follow us to keep up with Crix news.", "Siga-nos para ficar por dentro das novidades do Crix.", "Suis-nous pour ne rien rater des nouveautés de Crix.", "Folge uns, um keine Neuigkeiten von Crix zu verpassen.", "Seguici per restare aggiornato sulle novità di Crix."],
   ["▶️ YouTube de Crix", "▶️ Crix on YouTube", "▶️ YouTube do Crix", "▶️ Crix sur YouTube", "▶️ Crix auf YouTube", "▶️ Crix su YouTube"],
@@ -11698,6 +11722,7 @@ window.openSettings = function () {
   renderBlockedList();
   fillLangSelects();
   thumbSettingsFill();
+  gfxSettingsFill();
   openModal('mo-settings');
 };
 

@@ -47,6 +47,29 @@ Límites a tener en cuenta: sin conexión no hay multijugador, rankings, guardad
 
 `crix-gfx.js` activa un render PBR: salida sRGB con tone mapping ACES, materiales Standard/Physical (rugosidad, metal, barniz y relieve), iluminación por entorno generada desde el cielo (reflejos reales en metal, vidrio, hielo y mármol) y un cielo procedural con sol y nubes. La calidad se elige sola (celular = `low`, PC = `high`) y se puede forzar con `localStorage.setItem('crix_gfx', 'low' | 'high' | 'ultra')` y recargando.
 
+## Motor de juego (Crix Engine)
+
+Dos módulos de cliente, `crix-post.js` (imagen) y `crix-engine.js` (movimiento, cámara, mando, calidad y profiler), se cargan después de `crix-gfx.js` y se enganchan al renderer y al bucle del juego con cambios mínimos en `index.html`. Solo usan la API núcleo de Three r128 (sin EffectComposer ni addons). **Todo falla hacia atrás**: ante cualquier error el juego sigue con su render y su lógica de siempre.
+
+### Imagen: post-proceso HDR (`crix-post.js`)
+- **Pipeline:** escena → RT half-float con textura de profundidad → **SSAO** (medio-res, filtro bilateral) → **Bloom** (cadena de 13 taps con promedio de Karis; sirve también para el desenfoque) → **Rayos de sol** (dispersión radial con oclusión por profundidad) → composite → **FXAA** + nitidez limitada al rango local + *dither* (adiós al banding del cielo).
+- **El aspecto base no cambia:** tone mapping ACES, sRGB y niebla siguen en los materiales. Lo que supera 1.0 (sol, neón, partículas aditivas) conserva su energía y es lo que alimenta al bloom: un bloom suave siempre activo y uno fuerte con *BloomEffect*.
+- **Hace reales los ajustes del Hub** que antes eran marcadores: *BloomEffect*, *SunRaysEffect*, *blur*, y el nuevo *AmbientOcclusion (SSAO)* (activado por defecto). La corrección de color (brillo/contraste/saturación) pasó del filtro CSS al shader con el mismo resultado (verificado contra `ctx.filter` del navegador).
+- **Calidad:** Configuración → **Gráficos** (*Automática*, *Ultra*, *Alta*, *Media*, *Clásica*) o `localStorage.setItem('crix_post', 'auto|ultra|high|medium|off')`; `?post=off` en la dirección lo apaga. *Automática* usa un gobernador que sube/baja la **resolución interna** (100 % → 50 %) y el nivel de efectos para sostener ~60 FPS, con histéresis y «prohibiciones» crecientes para no oscilar. `crix_gfx=high` limita el tope a *Alta*.
+- **Seguridad:** sin WebGL2 / half-float, con un shader que no compila, con un error en pleno juego o con la pantalla negra, se apaga solo (y la corrección de color vuelve al filtro CSS).
+- **Límites conocidos:** el SSAO se desvanece entre ~24 y 65 studs (lejos la profundidad pierde precisión); las piezas transparentes no escriben profundidad (no ocluyen AO ni rayos); FXAA reemplaza al MSAA del canvas; el editor no usa el post-proceso.
+
+### Movimiento, cámara y mando (`crix-engine.js`)
+- **Interpolación del paso fijo:** la física sigue a 1/60 s (idéntica bit a bit), pero lo que se **dibuja** se interpola entre el paso anterior y el actual. En pantallas de 75/90/120/144 Hz desaparecen los tirones (a 144 Hz, de ~58 % de fotogramas quietos a 0). Los teletransportes y reapariciones no se interpolan.
+- **Cámara con brazo de resorte:** choca contra las piezas con colisión (no atraviesa paredes), acerca de golpe y aleja con calma, zoom suave, FOV que se ensancha un poco al ir más rápido de lo normal o al caer fuerte, y temblor al recibir daño (respeta *reducir movimiento* del sistema).
+- **Mando (Gamepad):** palanca izquierda = mover (**analógico**: media palanca = caminar), derecha = cámara, **A** = saltar, gatillos/bumpers = zoom, cruceta = mover; vibra al recibir daño. Teclado y joystick táctil no cambian.
+- **Interruptores de diagnóstico** (`localStorage.setItem(clave, 'off')` y recargar): `crix_interp` (interpolación), `crix_cam` (cámara con colisión) y `crix_pad` (mando).
+- **Profiler (F3 en el juego):** FPS, ms (promedio / p95 / máx), gráfico de tiempos, frecuencia de la pantalla detectada, resolución interna, estado del post, llamadas de dibujo, triángulos, geometrías/texturas/programas, memoria JS y GPU.
+
+### Pruebas
+- `npm test` — lógica del motor en Node (reloj, interpolación, cámara, mando, gobernador).
+- `npm run test:gl` — ejecuta `crix-post.js` y `crix-engine.js` en Chromium headless (WebGL2 por SwiftShader) con un mini-Three de prueba (`tests/gl/three-mini.js`) y guarda capturas en `tests/gl/out/`. Necesita `playwright` instalado; no es parte del servidor.
+
 ## Movimiento de los Scripts del servidor (cómo llega a los jugadores)
 
 Todo lo que mueven los Script de servidor (`updatePart`, `tween`, `game.animate`, uniones) sigue siendo **autoritativo del servidor**: todos ven lo mismo. Para que se vea fluido:
@@ -230,7 +253,7 @@ Una PWA no puede mantener el micrófono abierto "a la fuerza" cuando el sistema 
 
 ## Iluminación y sombras
 
-El sol proyecta sombras que **siguen al jugador** (o a la cámara del editor) con una cámara de sombras amplia y ajustada a la rejilla del mapa de sombras para que no titilen; las piezas translúcidas y de alambre no proyectan sombra y los avatares sí. El juego ahora usa la configuración de **Lighting** del editor (antes se ignoraba): ambiente, brillo, niebla, color de cielo, brillo/contraste/saturación y los nuevos controles *Intensidad*, *Altura* y *Dirección* del sol y el interruptor *Sombras*. Las cuñas (Wedge) tenían tres caras invertidas y ahora se ven completas con sombreado plano. Bloom, Blur y SunRays siguen siendo marcadores.
+El sol proyecta sombras que **siguen al jugador** (o a la cámara del editor) con una cámara de sombras amplia y ajustada a la rejilla del mapa de sombras para que no titilen; las piezas translúcidas y de alambre no proyectan sombra y los avatares sí. El juego ahora usa la configuración de **Lighting** del editor (antes se ignoraba): ambiente, brillo, niebla, color de cielo, brillo/contraste/saturación y los nuevos controles *Intensidad*, *Altura* y *Dirección* del sol y el interruptor *Sombras*. Las cuñas (Wedge) tenían tres caras invertidas y ahora se ven completas con sombreado plano. Bloom, Blur, SunRays y SSAO ahora funcionan de verdad en el juego y en *Probar* (ver **Motor de juego**); el viewport del editor sigue con el render directo.
 
 ## Plataforma global y servidores de juego
 
