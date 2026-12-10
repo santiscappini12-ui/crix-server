@@ -195,6 +195,7 @@
     const d = { id: uidNew, name: 'Union', type: 'ImportedMesh', x: pm.center[0], y: pm.center[1], z: pm.center[2], rx: 0, ry: 0, rz: 0, sx: pm.size[0], sy: pm.size[1], sz: pm.size[2], meshData: b64(pm.positions),
       color: base.color || '#a3a2a5', material: base.material || 'SmoothPlastic', anchored: base.anchored !== false, canCollide: true, transparent: base.transparent || 0 };
     if (base.textureId) { d.textureId = base.textureId; d.texScale = base.texScale; d.texTint = base.texTint; }
+    if (base.noTex) { d.noTex = true; d.texScale = base.texScale || 4; }
     if (parent) d.parent = parent; else { const m = nearestModelOf(parts[0]); if (m && parts.every(e => nearestModelOf(e) === m)) d.parent = parts[0].data.parent; }
     for (const e of parts) stScene.remove(e.mesh);
     stParts = stParts.filter(e => !ids.has(e.data.id));
