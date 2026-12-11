@@ -139,6 +139,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
     if (!c) return notFound(res);
     const { key, m, parts, indexable } = c;
     const name = m.name || 'Juego', id = encodeURIComponent(key), o = originOf(req);
+    const kq = typeof req.query?.k === 'string' && req.query.k ? `?k=${encodeURIComponent(req.query.k.slice(0, 200))}` : '';
     const desc = `Código de ${name}, publicado por su creador en Crix.`;
     let left = CODE_MAX;
     const sections = parts.map(p => { const t = p.code.slice(0, Math.max(0, left)); left -= t.length; return `<section><h2>${htmlEsc(p.name)}</h2><pre><code>${htmlEsc(t)}${t.length < p.code.length ? '\n… (recortado)' : ''}</code></pre></section>`; }).join('');
@@ -148,7 +149,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
 <meta name="robots" content="${indexable ? 'index,follow' : 'noindex,nofollow'}"><link rel="canonical" href="${htmlEsc(`${o}/juego/${id}/codigo`)}">
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px;background:#0b1224;color:#e8ecff}main{max-width:960px;margin:auto}a{color:#6ea8ff}pre{background:#05091a;border:1px solid #1e2a4d;border-radius:8px;padding:14px;overflow:auto;font-size:13px}</style></head>
 <body><main><p><a href="${o}/juego/${id}">← Volver a ${htmlEsc(name)}</a></p><h1>Código de ${htmlEsc(name)}</h1>
-<p>Texto plano: ${o}/juego/${id}/codigo.txt</p>
+<p>Texto plano: <a href="${o}/juego/${id}/codigo.txt${kq}">${o}/juego/${id}/codigo.txt</a></p>
 ${sections || '<p>Este juego no tiene código para mostrar.</p>'}</main></body></html>`);
   }
 

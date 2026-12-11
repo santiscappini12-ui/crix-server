@@ -1275,7 +1275,30 @@ function readIndexHtml() {
   if (stat.mtimeMs !== indexCache.mtime) indexCache = { mtime: stat.mtimeMs, html: fs.readFileSync(file, 'utf8') };
   return indexCache.html;
 }
-const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession, canEditMap });   // robots, sitemaps, contenido para buscadores y página de código
+// Entradas temporales para abrir la página de código en una pestaña nueva: el navegador no manda el header Authorization al navegar,
+// así que el creador/equipo pedía la página "sin sesión" y recibía "No encontrado". La app pide una entrada atada al juego (10 min).
+const codeTickets = new Map();   // hash de la entrada → { userId, mapId, expiresAt }
+const CODE_TICKET_TTL_MS = 10 * 60 * 1000;
+function codeTicketUser(req) {
+  const k = typeof req.query?.k === 'string' ? req.query.k.slice(0, 200) : '';
+  if (!k) return null;
+  const now = Date.now();
+  for (const [h, v] of codeTickets) if (v.expiresAt <= now) codeTickets.delete(h);
+  const t = codeTickets.get(tokenHash(k));
+  if (!t || t.mapId !== String(req.params.id || '')) return null;
+  const user = DB.users[t.userId];
+  return user && !banActive(user) ? user : null;
+}
+app.post('/api/map/:id/code-ticket', requireAuth, (req, res) => {
+  const map = DB.maps[req.params.id];
+  if (!map || !canEditMap(map, req.user)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
+  let live = 0; for (const v of codeTickets.values()) if (v.userId === req.user.id && v.expiresAt > Date.now()) live++;
+  if (live >= 50) return res.status(429).json({ ok:false, err:'Demasiadas solicitudes' });
+  const k = crypto.randomBytes(24).toString('base64url');
+  codeTickets.set(tokenHash(k), { userId: req.user.id, mapId: req.params.id, expiresAt: Date.now() + CODE_TICKET_TTL_MS });
+  res.json({ ok:true, k });
+});
+const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession: req => readSession(req) || codeTicketUser(req), canEditMap });   // robots, sitemaps, contenido para buscadores y página de código
 function sharePage(kind) {
   return (req, res) => {
     const key = String(req.params.id || req.params.username || '').slice(0, 200);

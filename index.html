@@ -2063,6 +2063,13 @@ BC.addEventListener('message', e => {
   if (e.data.type === 'map_update') { if (document.getElementById('s-home').classList.contains('active')) renderHome(); }
 });
 let CLOUD_READY = false;
+async function openGameCode(mapId) {
+  // Abrimos la pestaña ya (iOS bloquea ventanas abiertas tras un await) y le ponemos la dirección cuando llega la entrada.
+  const base = '/juego/' + encodeURIComponent(mapId) + '/codigo', w = window.open('', '_blank');
+  let url = base;
+  try { if (DB.get('token')) url += '?k=' + encodeURIComponent((await apiRequest('/api/map/' + encodeURIComponent(mapId) + '/code-ticket', { method: 'POST' })).k); } catch {}
+  if (w) w.location.href = url; else location.href = url;
+}
 async function apiRequest(url, options = {}) {
   const headers = { ...(options.headers || {}) };
   const token = options.token !== undefined ? options.token : DB.get('token');
@@ -6866,7 +6873,7 @@ async function openGamePage(mapId) {
     (canPlay ? '<button class="btn btn-p" onclick="closeModal(\'mo-game-page\');playMap(\''+mapId+'\')">▶ Jugar</button><button class="btn btn-g" onclick="browseGameInstances(\''+mapId+'\')">🌐 Instancias activas</button>' :
                '<button class="btn btn-g" style="opacity:.5;cursor:not-allowed">🔒 Sin acceso</button>')+
     '<button class="btn btn-g" onclick="crixShare(\'juego\',\''+mapId+'\')">🔗 Compartir</button>'+
-    ((m.allowViewCode === true || isOwner || isCollab) ? '<button class="btn btn-g" onclick="window.open(\'/juego/'+encodeURIComponent(mapId)+'/codigo\',\'_blank\',\'noopener\')">👁️ Ver código'+(m.allowViewCode === true ? '' : ' (solo equipo)')+'</button>' : '')+
+    ((m.allowViewCode === true || isOwner || isCollab) ? '<button class="btn btn-g" onclick="openGameCode(\''+mapId+'\')">👁️ Ver código'+(m.allowViewCode === true ? '' : ' (solo equipo)')+'</button>' : '')+
     ((m.privacy||'public')==='public' ? '<button class="btn btn-g" onclick="addGameShortcut(\''+mapId+'\')">📌 Acceso directo</button>' : '')+
     '<button class="btn btn-g" id="gp-like-btn" onclick="toggleLike(\''+mapId+'\',this)">'+
     (liked?'❤️':'🤍')+' '+(m.likes||0)+'</button>'+
