@@ -81,7 +81,7 @@ app.get('/healthz', (req, res) => res.type('text/plain').send('ok'));   // healt
 // Identifica qué instancia respondió (cabecera X-Crix-Instance): si dos navegadores ven ids distintos, hay más de una instancia corriendo.
 const INSTANCE_TAG = cluster.nodeId;
 const CRIX_BUILD = 'motor-2026-12-06';   // sirve para comprobar qué versión del código está corriendo realmente en el hosting
-app.use('/api', (req, res, next) => { res.set({ 'X-Crix-Instance': INSTANCE_TAG, 'X-Crix-Build': CRIX_BUILD }); next(); });
+app.use('/api', (req, res, next) => { res.set({ 'X-Robots-Tag': 'noindex', 'X-Crix-Instance': INSTANCE_TAG, 'X-Crix-Build': CRIX_BUILD }); next(); });
 // Lecturas del catálogo: primero se trae lo que otra instancia haya subido (así lo publicado se ve en todos lados al instante).
 app.use(['/api/maps', '/api/videos', '/api/posts', '/api/users'], async (req, res, next) => {
   if (req.method === 'GET') { try { await persist.pullFresh(2000, 2500); } catch {} }
@@ -1275,37 +1275,17 @@ function readIndexHtml() {
   if (stat.mtimeMs !== indexCache.mtime) indexCache = { mtime: stat.mtimeMs, html: fs.readFileSync(file, 'utf8') };
   return indexCache.html;
 }
-function shareMeta(kind, key) {
-  const fallback = { title: 'Crix — Plataforma de Juegos', desc: 'Juega, crea y comparte juegos y videos en Crix.' };
-  try {
-    if (kind === 'juego') {
-      const map = DB.maps[key];
-      if (mapIsPublic(map)) return { title: `${map.name || 'Juego'} — Crix`, desc: String(map.desc || `Juega a ${map.name || 'este juego'} en Crix`).slice(0, 200) };
-    } else if (kind === 'video') {
-      const video = (DB.videos || []).find(item => item.id === key);
-      if (video && (video.privacy || 'public') === 'public' && video.ready !== false) return { title: `${video.title || 'Video'} — Crix`, desc: String(video.desc || video.description || `Mira este video de ${video.authorName || 'Crix'} en Crix`).slice(0, 200) };
-    } else if (kind === 'u') {
-      const user = Object.values(DB.users).find(item => String(item.username || '').toLowerCase() === key.toLowerCase());
-      if (user && !user.banned) return { title: `${user.username} en Crix`, desc: String(user.bio || `Perfil de ${user.username} en Crix`).slice(0, 200) };
-    }
-  } catch (_) {}
-  return fallback;
-}
+const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession, canEditMap });   // robots, sitemaps, contenido para buscadores y página de código
 function sharePage(kind) {
   return (req, res) => {
     const key = String(req.params.id || req.params.username || '').slice(0, 200);
-    const meta = shareMeta(kind, key);
-    const origin = `${req.protocol}://${req.get('host')}`;
+    const origin = seo.originOf(req);
     const url = origin + req.originalUrl.split('?')[0];
-    const tags = [
-      `<meta property="og:site_name" content="Crix">`, `<meta property="og:type" content="website">`,
-      `<meta property="og:title" content="${htmlEsc(meta.title)}">`, `<meta property="og:description" content="${htmlEsc(meta.desc)}">`,
-      `<meta property="og:url" content="${htmlEsc(url)}">`, `<meta property="og:image" content="${htmlEsc(origin + '/icons/icon-512.png')}">`,
-      `<meta name="twitter:card" content="summary">`, `<meta name="description" content="${htmlEsc(meta.desc)}">`,
-      `<link rel="canonical" href="${htmlEsc(url)}">`,
-      `<script>window.__CRIX_ROUTE__=${JSON.stringify({ kind, key }).replace(/</g, '\\u003c')};</script>`,
-    ].join('\n');
-    let html = readIndexHtml().replace(/<title>[\s\S]*?<\/title>/, () => `<title>${htmlEsc(meta.title)}</title>`).replace('</head>', () => tags + '\n</head>');
+    const info = seo.describe(kind, key, origin);
+    // Un id que no existe responde 404 (el cliente igual muestra su aviso); lo privado u oculto responde 200 con "noindex".
+    if (!info.index) res.set('X-Robots-Tag', 'noindex');
+    if (!info.exists) res.status(404);
+    let html = seo.decorate(readIndexHtml(), info, { origin, url, kind, key });
     const gm = kind === 'juego' ? publicMapForShortcut(key) : null;
     if (gm) {
       const gid = encodeURIComponent(key);
@@ -1338,6 +1318,12 @@ app.get('/juego/:id/manifest.webmanifest', (req, res) => {
     categories: ['games'], icons: [{ src: icon, sizes: '192x192', type, purpose: 'any' }, { src: icon, sizes: '512x512', type, purpose: 'any' }],
   }));
 });
+app.get('/robots.txt', seo.robots);
+app.get('/sitemap.xml', seo.sitemapIndex);
+app.get('/sitemap-juegos.xml', seo.sitemapGames);
+app.get('/sitemap-videos.xml', seo.sitemapVideos);
+app.get('/sitemap-usuarios.xml', seo.sitemapUsers);
+app.get('/juego/:id/codigo', seo.codePage);   // código público: solo si el creador lo habilitó (allowViewCode / allowViewServerCode)
 app.get(['/juego/:id', '/juego/:id/:slug'], sharePage('juego'));
 app.get(['/video/:id', '/video/:id/:slug'], sharePage('video'));
 app.get('/u/:username', sharePage('u'));
@@ -1743,7 +1729,7 @@ app.post('/api/user/:id', (req, res) => {
       else if (typeof req.body.look !== 'object' || JSON.stringify(req.body.look).length > 1200) return res.status(400).json({ ok:false, err:'Aspecto de avatar inválido' });
       else u.look = CrixAvatar.profileLook(req.body.look);   // sin expresión ni tamaño: eso lo hacen solo las animaciones
     }
-    const allowed = ['bio','color','games','visits','following','liked','onlineAt','avatar'];
+    const allowed = ['bio','color','games','visits','following','liked','onlineAt','avatar','hideFromSearch'];
     // Solo un admin pone/quita bans. Poner: objeto. Quitar: banned:null (o false). Antes un cuerpo SIN 'banned' (lo que mandaba
     // "Desbanear" tras hacer delete u.banned) se ignoraba, y el ban seguía en el servidor y volvía en la próxima sincronización.
     let unbanned = false;
@@ -2539,6 +2525,8 @@ app.post('/api/maps', (req, res) => {
     // En una sesión de equipo activa, las partes/scripts/luces ya llegan por cambios en vivo: un guardado completo no las pisa.
     if (old && teamInSession(m.id, user.id)) for (const k of TEAM_PROTECTED) if (old[k] !== undefined) next[k] = old[k];
     next.allowDownload = isOwner && m.allowDownload !== undefined ? m.allowDownload === true : old?.allowDownload === true;   // permiso de descarga sin conexión: solo lo decide el dueño
+    next.allowViewCode = isOwner && m.allowViewCode !== undefined ? m.allowViewCode === true : old?.allowViewCode === true;   // código público (HTML y scripts del cliente): solo lo decide el dueño
+    next.allowViewServerCode = isOwner && m.allowViewServerCode !== undefined ? m.allowViewServerCode === true : old?.allowViewServerCode === true;   // código de scripts de servidor: aparte, solo el dueño
     if (okIconData(m.icon)) next.icon = m.icon; else if (okIconData(old?.icon)) next.icon = old.icon; else delete next.icon;
     delete next.hasIcon;
     if (old?.modHidden) next.modHidden = true; else delete next.modHidden;   // solo lo cambia la moderación
