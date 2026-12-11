@@ -542,6 +542,8 @@ const ISOLATE_EXTRAS = String.raw`
     game.setBone = (t, bone, props) => __av(t, { op:'bone', bone:String(bone), props:props || {} });
     game.resetBone = (t, bone) => __av(t, { op:'resetBone', bone:String(bone) });
     game.resetAvatar = t => __av(t, { op:'reset' });
+    game.setAnimate = (t, slots) => __av(t, { op:'anims', slots: slots === null || slots === undefined ? null : slots });   // reemplaza idle/walk/run/jump/fall… por animaciones del editor ({t:'crix',id}) o clips del modelo ({t:'clip',n})
+    game.setCharacter = (t, rigId) => __av(t, { op:'rig', id: rigId === null || rigId === undefined ? null : String(rigId) });   // personaje con huesos importado en el Studio (rg_…); null = muñeco normal
     game.setFace = (t, name, talking) => __av(t, { op:'face', name:name === null ? null : String(name), talk:!!talking });
     game.setLook = (t, look) => __av(t, { op:'look', look:look || {} });
     game.addAccessory = (t, id, bone, spec) => __av(t, { op:'addAcc', id:String(id), bone:String(bone), spec:spec || {} });
@@ -832,7 +834,7 @@ function createRoom(message) {
     cmdSeq:0, joints:new Map(), nextJointId:0, partSeq:new Map(), watchKeys:new Set(), velocity:new Map(), lastPos:new Map(), rays:0, remoteTimes:[],
     npcs:new Map(), npcState:{}, dsTimes:[], fetchTimes:[], fetchActive:0,
   };
-  for (const npc of (Array.isArray(message.npcs) ? message.npcs : []).slice(0,2000)) if (npc && npc.id) room.npcs.set(String(npc.id), { id:String(npc.id), name:String(npc.name||'NPC'), x:finite(npc.x), y:finite(npc.y), z:finite(npc.z) });
+  for (const npc of (Array.isArray(message.npcs) ? message.npcs : []).slice(0,2000)) if (npc && npc.id) room.npcs.set(String(npc.id), { id:String(npc.id), name:String(npc.name||'NPC'), x:finite(npc.x), y:finite(npc.y), z:finite(npc.z), still:!!npc.still });
   for (const [nid, st] of Object.entries(message.npcStates && typeof message.npcStates === 'object' ? message.npcStates : {})) if (room.npcs.has(nid) && st && typeof st === 'object') room.npcState[nid] = { hold:st.hold, move:st.move };
   for (const part of (Array.isArray(message.parts) ? message.parts : []).slice(0,MAX_PARTS)) {
     if (!part || part.type === 'Spawn' || part.isNPC) continue;

@@ -70,6 +70,7 @@ const LIM = {
   json:  envMB('CRIX_MAX_JSON_MB', 8192),       // cuerpo JSON (texturas en base64, mapas)
   tex:   envMB('CRIX_MAX_TEXTURE_MB', 8192),     // una textura / imagen
   video: envMB('CRIX_MAX_VIDEO_MB', 1048576),     // un video (se sube por streaming, no ocupa memoria)
+  rig: envMB('CRIX_MAX_RIG_MB', 40),            // un modelo con huesos (personaje)
   sound: envMB('CRIX_MAX_SOUND_MB', 1048576),      // un audio (música larga incluida)
 };
 app.use(express.json({ limit: LIM.json }));
@@ -424,7 +425,7 @@ function initializeRoomWorld(room, map) {
   room.physicsMode=(map&&(map.physicsMode==='classic'||(map.settings&&map.settings.physicsMode==='classic')))?'classic':'realistic';
   room.worldParts={}; room.basePartIds=new Set(); room.changedPartIds=new Set(); room.removedPartIds=new Set(); room.physicsVelocities={};
   for(const [index,source] of (Array.isArray(map?.parts)?map.parts:[]).entries()){
-    if(source&&source.isNPC){const nid=String(source.id||`map-part-${index}`);room.npcs[nid]={id:nid,name:String(source.name||'NPC').slice(0,80),x:Number(source.x)||0,y:Number(source.y)||0,z:Number(source.z)||0,look:source.look&&typeof source.look==='object'?CrixAvatar.sanitizeLook(source.look,{}):null};continue;}
+    if(source&&source.isNPC){const nid=String(source.id||`map-part-${index}`);room.npcs[nid]={id:nid,name:String(source.name||'NPC').slice(0,80),x:Number(source.x)||0,y:Number(source.y)||0,z:Number(source.z)||0,look:source.look&&typeof source.look==='object'?CrixAvatar.sanitizeLook(source.look,{}):null,still:!!source.still};continue;}
     if(!source)continue;
     const id=String(source.id||`map-part-${index}`),part=normalizeRoomPart(id,source);
     room.worldParts[id]=part;room.basePartIds.add(id);
@@ -1254,7 +1255,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-rules.js',
+const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-rules.js',
   '/discover-banner.jpg','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'index.html')); });
@@ -2127,7 +2128,7 @@ app.post('/api/join-user/:id', requireAuth, (req, res) => {
 // (`partial:true`) y el juego completo se pide al abrirlo (GET /api/maps/:id). Los propios y los de colaboración van completos
 // hasta un tope de tamaño. `?full=1` devuelve el catálogo completo como antes.
 const MAP_LIST_FULL_BUDGET = 8 * 1024 * 1024;
-const MAP_LIGHT_KEYS = ['classification', 'likedBy', 'collaborators', 'assignedPlayers', 'textureIds', 'textureNames', 'sounds', 'tags'];
+const MAP_LIGHT_KEYS = ['classification', 'likedBy', 'collaborators', 'assignedPlayers', 'textureIds', 'textureNames', 'sounds', 'rigs', 'tags'];
 function publicMapRecord(m0) { const { comments, ...m } = m0; m.commentCount = Array.isArray(comments) ? comments.length : 0;   // los comentarios se piden aparte (GET /api/maps/:id/comments)
   const lab = m.thumb ? thumbLabel(m) : {}; if (m.icon) { const { icon, ...rest } = m; return { ...rest, ...lab, hasIcon:true }; } return m.thumb ? { ...m, ...lab } : m; }
 function summarizeMap(id, m) {
@@ -2272,7 +2273,8 @@ app.get('/api/maps/:id/offline-pack', (req, res) => {
   const id = encodeURIComponent(m.id);
   const textures = (m.textureIds || []).filter(t => TEX_ID_RE.test(t)).map(t => ({ id:t, url:`/api/maps/${id}/textures/${encodeURIComponent(t)}` }));
   const sounds = Object.entries(m.sounds || {}).filter(([sid]) => SND_ID_RE.test(sid)).map(([sid, meta]) => ({ id:sid, size:Number(meta && meta.size) || 0, url:`/api/maps/${id}/sounds/${encodeURIComponent(sid)}` }));
-  res.json({ ok:true, map:publicMapRecord(m), textures, sounds });
+  const rigs = Object.entries(m.rigs || {}).filter(([rid]) => RIG_ID_RE.test(rid)).map(([rid, meta]) => ({ id:rid, size:Number(meta && meta.size) || 0, url:`/api/maps/${id}/rigs/${encodeURIComponent(rid)}` }));
+  res.json({ ok:true, map:publicMapRecord(m), textures, sounds, rigs });
 });
 // Miniatura como imagen real (solo juegos públicos): así el catálogo no lleva cientos de KB en base64 por juego.
 app.get('/api/maps/:id/thumb', (req, res) => {
@@ -2437,6 +2439,79 @@ app.delete('/api/maps/:id/sounds/:sid', requireAuth, (req, res) => {
   saveDB(); io.emit('map_updated', { mapId:map.id }); res.json({ ok:true, sounds: map.sounds || {} });
 });
 
+// ── Modelos con huesos (personajes importados .glb): archivo en disco + copia en el bucket, por juego ──
+// Sirven de StarterCharacter (personaje forzado para todos los jugadores) y para NPC. El archivo solo se valida (glTF 2.0 autocontenido,
+// con al menos un esqueleto); el cliente detecta los huesos y los empareja con los del avatar de Crix.
+const RIG_DIR = persist.RIG_DIR;
+const RIG_ID_RE = /^rg_[a-z0-9]{3,40}$/;
+const RIG_PER_MAP = 12;
+function rigDir(mapId) { return path.join(RIG_DIR, mapId); }
+function rigFile(mapId, rid) { const f = path.join(rigDir(mapId), rid + '.glb'); return fs.existsSync(f) ? f : null; }
+function validateRigGlb(head, size) {
+  if (size < 64) return 'El archivo está vacío';
+  if (head.readUInt32LE(0) !== 0x46546C67 || head.readUInt32LE(4) !== 2) return 'Solo se aceptan modelos .glb (glTF 2.0)';
+  return null;
+}
+app.put('/api/maps/:id/rigs/:rid', requireAuth, async (req, res) => {
+  let tmp = null;
+  try {
+    const map = DB.maps[req.params.id];
+    if (!map || !MAP_ID_RE.test(req.params.id)) return res.status(404).json({ ok:false, err:'Guardá el juego antes de importar modelos' });
+    if (!canEditMap(map, req.user)) return res.status(403).json({ ok:false, err:'No podés editar este juego' });
+    if (!RIG_ID_RE.test(req.params.rid)) return res.status(400).json({ ok:false, err:'Identificador de modelo inválido' });
+    if (!(map.rigs && map.rigs[req.params.rid]) && Object.keys(map.rigs || {}).length >= RIG_PER_MAP) return res.status(400).json({ ok:false, err:`Máximo ${RIG_PER_MAP} modelos con huesos por juego` });
+    if (Number(req.headers['content-length']) > LIM.rig) return res.status(413).json({ ok:false, err:'El modelo supera ' + Math.round(LIM.rig / 1048576) + ' MB' });
+    fs.mkdirSync(rigDir(assetId(req.params.id)), { recursive:true });
+    tmp = path.join(rigDir(assetId(req.params.id)), `${req.params.rid}.${Date.now()}.part`);
+    const size = await streamToFile(req, tmp, LIM.rig);
+    const buf = fs.readFileSync(tmp);
+    let bad = validateRigGlb(buf, size);
+    if (!bad) bad = validateGlb2(buf);
+    if (bad) { fs.rmSync(tmp, { force:true }); return res.status(400).json({ ok:false, err:bad }); }
+    const name = `${req.params.rid}.glb`;
+    fs.renameSync(tmp, path.join(rigDir(assetId(req.params.id)), name)); tmp = null;
+    await settleUpload(persist.putFile(`rigs/${assetId(req.params.id)}/${name}`, path.join(rigDir(assetId(req.params.id)), name)));
+    map.rigs = map.rigs || {};
+    map.rigs[req.params.rid] = { name: String(req.query.name || 'Personaje').slice(0, 60), size, at: Date.now() };
+    saveDB();
+    io.emit('map_updated', { mapId:map.id });
+    res.json({ ok:true, rig: map.rigs[req.params.rid], rigs: map.rigs });
+  } catch (e) {
+    if (tmp) { try { fs.rmSync(tmp, { force:true }); } catch {} }
+    if (!res.headersSent) res.status(e.code === 'TOO_BIG' ? 413 : 500).json({ ok:false, err:e.message });
+  }
+});
+// Igual que validateGlb pero sin el tope de 1,5 MB de los accesorios y exigiendo un esqueleto (skins).
+function validateGlb2(buf) {
+  if (buf.readUInt32LE(8) !== buf.length) return 'El archivo .glb está dañado';
+  const jl = buf.readUInt32LE(12);
+  if (buf.readUInt32LE(16) !== 0x4E4F534A || jl < 2 || 20 + jl > buf.length) return 'El archivo .glb está dañado';
+  let j; try { j = JSON.parse(buf.slice(20, 20 + jl).toString('utf8')); } catch { return 'El archivo .glb está dañado'; }
+  const external = u => typeof u === 'string' && !/^data:/i.test(u);
+  if ((j.buffers || []).some(b => b && external(b.uri)) || (j.images || []).some(i => i && external(i.uri))) return 'El modelo debe traer todo incluido (sin enlaces externos)';
+  if (Array.isArray(j.extensionsRequired) && j.extensionsRequired.some(x => !['KHR_materials_unlit', 'KHR_texture_transform', 'KHR_materials_emissive_strength', 'KHR_lights_punctual'].includes(x))) return 'El modelo usa extensiones no soportadas (' + j.extensionsRequired.slice(0, 3).join(', ') + '). Exportalo sin Draco/KTX/meshopt';
+  if (!Array.isArray(j.skins) || !j.skins.length) return 'El modelo no tiene huesos (esqueleto). Exportá el personaje con su armature/skin';
+  return null;
+}
+app.get('/api/maps/:id/rigs/:rid', async (req, res) => {
+  const map = DB.maps[req.params.id], user = readSession(req) || userFromToken(req.query.t);
+  if (!map || !MAP_ID_RE.test(req.params.id) || !RIG_ID_RE.test(req.params.rid) || !canReadMap(map, user)) return res.status(404).end();
+  if (!canEnterAdult(map, user)) return res.status(403).end();
+  const aid = assetId(req.params.id), file = rigFile(aid, req.params.rid) || await persist.fetchRig(aid, req.params.rid); if (!file) return res.status(404).end();
+  res.set({ 'Content-Type':'model/gltf-binary', 'X-Content-Type-Options':'nosniff', 'Cache-Control': mapIsPublic(map) ? 'public, no-cache' : 'private, no-cache' });
+  res.sendFile(file, { dotfiles:'allow' }, err => { if (err && !res.headersSent) res.status(err.status || 500).end(); });
+});
+app.delete('/api/maps/:id/rigs/:rid', requireAuth, (req, res) => {
+  const map = DB.maps[req.params.id];
+  if (!map || !MAP_ID_RE.test(req.params.id) || !RIG_ID_RE.test(req.params.rid)) return res.status(404).json({ ok:false });
+  if (!canEditMap(map, req.user)) return res.status(403).json({ ok:false, err:'No podés editar este juego' });
+  const aid = assetId(req.params.id), f = rigFile(aid, req.params.rid);
+  if (f) { try { fs.unlinkSync(f); } catch {} persist.delKey(`rigs/${aid}/${req.params.rid}.glb`); }
+  if (map.rigs) delete map.rigs[req.params.rid];
+  const sc = map.settings && map.settings.starterCharacter; if (sc && sc.rigId === req.params.rid) delete map.settings.starterCharacter;
+  saveDB(); io.emit('map_updated', { mapId:map.id }); res.json({ ok:true, rigs: map.rigs || {} });
+});
+
 // ── SAVE mapa ──
 app.post('/api/maps', (req, res) => {
   try {
@@ -2460,7 +2535,7 @@ app.post('/api/maps', (req, res) => {
       if (ev.ok) cls = ev.result;
       else if (ev.code === 'ILLEGAL_CONTENT' || ev.code === 'KIDS_CONFLICT') return res.status(422).json({ ok:false, code:ev.code, err:ev.err, reasons:ev.reasons });
     }
-    const next = { ...body, assetsId: old?.assetsId, likedBy:old?.likedBy || m.likedBy || [], plays:old?.plays ?? m.plays ?? 0, likes:old?.likes ?? m.likes ?? 0, authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, textureIds: old?.textureIds || [], sounds: old?.sounds || {}, collaborators: old?.collaborators || [], comments: old?.comments || [] };
+    const next = { ...body, assetsId: old?.assetsId, likedBy:old?.likedBy || m.likedBy || [], plays:old?.plays ?? m.plays ?? 0, likes:old?.likes ?? m.likes ?? 0, authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, textureIds: old?.textureIds || [], sounds: old?.sounds || {}, rigs: old?.rigs || {}, collaborators: old?.collaborators || [], comments: old?.comments || [] };
     // En una sesión de equipo activa, las partes/scripts/luces ya llegan por cambios en vivo: un guardado completo no las pisa.
     if (old && teamInSession(m.id, user.id)) for (const k of TEAM_PROTECTED) if (old[k] !== undefined) next[k] = old[k];
     next.allowDownload = isOwner && m.allowDownload !== undefined ? m.allowDownload === true : old?.allowDownload === true;   // permiso de descarga sin conexión: solo lo decide el dueño
@@ -2519,7 +2594,7 @@ app.delete('/api/maps/:id', async (req, res) => {
   if (DB.appData) delete DB.appData[req.params.id];
   if (DB.appScores) delete DB.appScores[req.params.id];
   scriptDataStore.removeMap(req.params.id);
-  if (MAP_ID_RE.test(aid)) { try { fs.rmSync(texDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`textures/${aid}/`); try { fs.rmSync(soundDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`sounds/${aid}/`); }
+  if (MAP_ID_RE.test(aid)) { try { fs.rmSync(texDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`textures/${aid}/`); try { fs.rmSync(soundDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`sounds/${aid}/`); try { fs.rmSync(rigDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`rigs/${aid}/`); }
   // Borrar es definitivo: se guarda YA (no «en unos segundos») y se espera a que la base nueva llegue al bucket antes de confirmar.
   // Antes se confirmaba enseguida y el guardado quedaba agendado; si el servidor se reiniciaba antes, arrancaba con la base vieja del
   // bucket y el juego «se restauraba solo».

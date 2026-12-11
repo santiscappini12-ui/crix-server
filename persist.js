@@ -30,6 +30,7 @@ const DATA_BASE = path.join(path.dirname(DATA_FILE), path.basename(DATA_FILE, pa
 const VIDEO_DIR = DATA_BASE + '_videos';
 const TEX_DIR = DATA_BASE + '_textures';
 const SOUND_DIR = DATA_BASE + '_sounds';
+const RIG_DIR = DATA_BASE + '_rigs';   // modelos .glb con huesos (personajes) de cada juego
 const ACC_DIR = DATA_BASE + '_accessories';   // modelos .glb importados en accesorios de avatar
 
 const DB_KEY = 'db/crix_data.json.gz';
@@ -200,6 +201,14 @@ async function fetchSound(mapId, sid) {   // igual que fetchTexture, para audios
     if (!dest.startsWith(SOUND_DIR + path.sep)) return null;
     return (await ensureLocal(found[0].key, dest)) ? dest : null;
   } catch (e) { console.warn(`[PERSIST] No se pudo buscar el sonido ${sid}: ${e.message}`); return null; }
+}
+async function fetchRig(mapId, rid) {   // baja del bucket un modelo con huesos si no está en el disco
+  if (!driver) return null;
+  try {
+    const dest = path.resolve(RIG_DIR, mapId, rid + '.glb');
+    if (!dest.startsWith(RIG_DIR + path.sep)) return null;
+    return (await ensureLocal(`rigs/${mapId}/${rid}.glb`, dest)) ? dest : null;
+  } catch (e) { console.warn(`[PERSIST] No se pudo buscar el modelo ${rid}: ${e.message}`); return null; }
 }
 async function fetchAccModel(id) {   // baja del bucket el modelo de un accesorio si no está en el disco
   if (!driver) return null;
@@ -458,11 +467,13 @@ async function restore() {
     const remoteVid = await retry(() => driver.list('videos/'), 3, 1000);
     const remoteSnd = await retry(() => driver.list('sounds/'), 3, 1000);
     const remoteAcc = await retry(() => driver.list('accessories/'), 3, 1000);
-    const have = new Set([...remoteTex, ...remoteVid, ...remoteSnd, ...remoteAcc].map(o => o.key));
+    const remoteRig = await retry(() => driver.list('rigs/'), 3, 1000);
+    const have = new Set([...remoteTex, ...remoteVid, ...remoteSnd, ...remoteAcc, ...remoteRig].map(o => o.key));
     const local = [
       ...walkLocal(VIDEO_DIR).map(f => ({ key: 'videos/' + f.split(path.sep).join('/'), file: path.join(VIDEO_DIR, f) })),
       ...walkLocal(TEX_DIR).map(f => ({ key: 'textures/' + f.split(path.sep).join('/'), file: path.join(TEX_DIR, f) })),
       ...walkLocal(SOUND_DIR).map(f => ({ key: 'sounds/' + f.split(path.sep).join('/'), file: path.join(SOUND_DIR, f) })),
+      ...walkLocal(RIG_DIR).map(f => ({ key: 'rigs/' + f.split(path.sep).join('/'), file: path.join(RIG_DIR, f) })),
       ...walkLocal(ACC_DIR).map(f => ({ key: 'accessories/' + f.split(path.sep).join('/'), file: path.join(ACC_DIR, f) })),
     ].filter(x => !have.has(x.key) && !x.file.endsWith('.part'));
     if (local.length) console.log(`[PERSIST] Subiendo ${local.length} archivo(s) locales que faltaban en el bucket`);
@@ -473,9 +484,9 @@ async function restore() {
 }
 
 module.exports = {
-  DATA_FILE, VIDEO_DIR, TEX_DIR, SOUND_DIR, ACC_DIR,
+  DATA_FILE, VIDEO_DIR, TEX_DIR, SOUND_DIR, ACC_DIR, RIG_DIR,
   get enabled() { return !!driver; },
   get restored() { return restored; },
   loadRoomSnapshots, saveRoomSnapshots, takeLoadedRoomSnapshots: () => roomSnapsLoaded,
-  restore, saveDb, setSync, startSync, pullRemote, pullFresh, putFile, delKey, delPrefix, ensureLocal, fetchTexture, fetchSound, fetchAccModel, flush,
+  restore, saveDb, setSync, startSync, pullRemote, pullFresh, putFile, delKey, delPrefix, ensureLocal, fetchTexture, fetchSound, fetchRig, fetchAccModel, flush,
 };

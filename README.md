@@ -762,3 +762,28 @@ Se descartan informes de piezas ancladas, movidas por uniones, a más de 150 stu
 `CRIX_PRED_ARBITER=0` lo desactiva.
 
 **Sincronización de la predicción (sin «caídas repetidas»).** Un paquete del servidor siempre trae un estado pasado (la red tarda), así que una pieza que cae ya va más abajo en el cliente. El cliente guarda la trayectoria que predijo en los últimos ~1,5 s por pieza (`_ph` en `index.html`) y compara al servidor con **esa trayectoria**, no con la posición de ahora: si el servidor está sobre ella solo va con retraso y no se corrige nada (ni se informa al servidor). Solo lo que se sale más de 0,8 studs se corrige, **trasladando** la trayectoria (la pieza sigue su recorrido) y conservando la velocidad: el motor rígido recibe `keepVel` y mueve el cuerpo sin borrarle la velocidad (modo `shift` de `placeBody` en `crix-rigid.js`). Lo mismo vale para los `pred_verdict` del árbitro. Antes se la devolvía a la posición vieja del servidor y se la dejaba sin velocidad, y volvía a caer una y otra vez.
+
+
+## 🧍 Personaje con huesos, StarterCharacter forzado y Animate reemplazable
+
+**Importar modelos con huesos.** En el Studio, ⚙ Juego → *Personaje inicial* → «📂 Importar modelo con huesos (.glb)». El archivo debe ser glTF 2.0 autocontenido,
+con esqueleto (skin) y sin Draco/KTX/meshopt (hasta 40 MB, 12 modelos por juego). El cliente detecta los huesos y los empareja con los 25 del avatar
+(Mixamo, Blender/Rigify, Unity/VRM y nombres genéricos; el lado se decide por la posición). El panel muestra cuántos se emparejaron y cuáles faltan.
+El modelo se corrige solo respecto a la pose de reposo (T-pose/A-pose → brazos abajo) y se escala a la altura del avatar.
+El avatar lógico sigue siendo el de siempre, así que scripts, `setBone`, emotes, red y animaciones del editor funcionan igual sobre el modelo.
+
+**StarterCharacter forzado.** Con el interruptor «Forzar para todos los jugadores» (`settings.starterCharacter = { rigId, force, yaw }`), cada jugador (local y remotos)
+aparece con ese modelo, sin importar su aspecto de perfil. Desde un Script de servidor: `game.setCharacter(jugador|NPC, 'rg_…')` o `null` para volver al muñeco.
+
+**Animate reemplazable.** `settings.animate = { idle, walk, run, jump, fall, sit, crouch, swim, wave, dance… }`. Cada estado puede usar una animación del **Animador**
+(`{t:'crix', id}`, pistas de huesos) o un **clip importado del .glb** (`{t:'clip', n}`). El panel solo ofrece las que *coinciden* con el modelo:
+las del editor deben animar huesos que el modelo tenga emparejados; los clips, tener ≥ 80 % de sus huesos en el esqueleto. Lo que quede en «por defecto» usa la
+pose procedural de siempre. walk/run se aceleran con la velocidad real; hay fundido entre clips. Vale también sin modelo importado (con el muñeco de Crix).
+
+Archivos: `crix-rig.js` (detección, retarget, clips, panel), `crix-avatar.js` (ranuras de animación, comando `rig`), `server.js`/`persist.js` (`/api/maps/:id/rigs/:rid`).
+
+**También para NPC y modelos articulados.** Al seleccionar un NPC, el panel de propiedades tiene «🦴 Modelo con huesos y animaciones»: elegís el modelo importado, hacia dónde mira,
+si está «Quieto» (no pasea) y sus propias animaciones por estado (idle/walk/run/jump/fall + gestos). En ⚙ Juego, cada modelo importado tiene «➕ Colocar en el mapa»: crea un NPC quieto
+con ese modelo, que se articula con el Animador (`game.animate(id, { avatar: 'Nombre' })`, pistas de huesos), con scripts (`game.setBone`, `game.playAnimation`) o con clips del `.glb`.
+Scripts: `game.setCharacter(objetivo, 'rg_…'|null)` cambia el modelo y `game.setAnimate(objetivo, { walk: {t:'crix', id:'…'} } | null)` cambia el Animate en vivo.
+Datos del NPC: `rigId`, `rigYaw`, `still`, `anims`.

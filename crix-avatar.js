@@ -57,6 +57,17 @@
     ['ToesR',      'FootR',     [0, -0.06, 0.30]],
   ];
   const BONE_NAMES = BONES.map(b => b[0]);
+  // Animate reemplazable: { idle|walk|run|jump|fall|<gesto>: {t:'crix', id} | {t:'clip', n} }. Devuelve null si no queda nada válido.
+  const SLOT_KEYS = ['idle', 'walk', 'run', 'jump', 'fall'];
+  function sanitizeAnims(anims) {
+    if (!anims || typeof anims !== 'object') return null; const o = {};
+    for (const k of Object.keys(anims).slice(0, 60)) {
+      const r = anims[k]; if (!r || typeof r !== 'object' || !(SLOT_KEYS.includes(k) || ANIM_NAMES.includes(k))) continue;
+      if (r.t === 'crix' && typeof r.id === 'string' && r.id) o[k] = { t: 'crix', id: r.id.slice(0, 80) };
+      else if (r.t === 'clip' && typeof r.n === 'string' && r.n) o[k] = { t: 'clip', n: r.n.slice(0, 120) };
+    }
+    return Object.keys(o).length ? o : null;
+  }
   const BONE_SET = new Set(BONE_NAMES);
   const BONE_ALIAS = {
     pelvis: 'Hips', cadera: 'Hips', torso: 'Chest', pecho: 'Chest', espalda: 'Spine', cuello: 'Neck', cabeza: 'Head', mandibula: 'Jaw', dientes: 'Teeth', dentadura: 'Teeth',
@@ -210,6 +221,9 @@
       case 'boneAnim': { if (cmd.values === null) return { boneAnim: null }; const v = sanitizeBoneAnim(cmd.values); return v ? { boneAnim: v } : null; }
       case 'faceAnim': { if (cmd.values === null) return { faceAnim: null }; const v = sanitizeFaceAnim(cmd.values); return v ? { faceAnim: v } : null; }
       case 'hold': return { hold: !!cmd.value };
+      case 'anims': { if (cmd.slots === null) return { anims: null }; const a = sanitizeAnims(cmd.slots); return a ? { anims: a } : null; }
+      // Personaje con huesos del juego (modelo importado en el Studio): id «rg_…» o null para volver al muñeco normal.
+      case 'rig': { if (cmd.id === null || cmd.id === '' || cmd.id === undefined) return { rig: null }; const id = String(cmd.id); return /^rg_[a-z0-9]{3,40}$/.test(id) ? { rig: id } : null; }
       // Mover un NPC (solo lo manda el servidor): de (fx,fz) a (tx,tz) a `speed` studs/s desde la hora del servidor t0. speed 0 = instantáneo.
       case 'move': { const c = v => clamp(num(v, 0), -10000, 10000); return { move: { fx: c(cmd.fx), fz: c(cmd.fz), tx: c(cmd.tx), tz: c(cmd.tz), speed: clamp(num(cmd.speed, 0), 0, 200), t0: num(cmd.t0, 0) } }; }
       default: return null;
@@ -218,11 +232,13 @@
   // Mezcla una diferencia en el estado completo (el que el servidor guarda para quien entra tarde).
   function mergeState(full, diff) {
     if (!diff) return full;
-    if (diff.reset) { delete full.anim; delete full.face; delete full.talk; delete full.hold; delete full.faceAnim; delete full.boneAnim; full.bones = {}; full.acc = {}; }
+    if (diff.reset) { delete full.anim; delete full.face; delete full.talk; delete full.hold; delete full.rig; delete full.faceAnim; delete full.boneAnim; full.bones = {}; full.acc = {}; }
     if (diff.stop) { if (diff.stop === true || (full.anim && full.anim.name === diff.stop)) delete full.anim; }
     if (diff.anim) full.anim = diff.anim;
     if (diff.face !== undefined) { if (diff.face === null) delete full.face; else full.face = diff.face; full.talk = !!diff.talk; }
     if (diff.hold !== undefined) full.hold = diff.hold;
+    if (diff.anims !== undefined) { if (diff.anims === null) delete full.anims; else full.anims = diff.anims; }
+    if (diff.rig !== undefined) { if (diff.rig === null) delete full.rig; else full.rig = diff.rig; }
     if (diff.move !== undefined) { full.move = diff.move; full.hold = true; }   // mover a un NPC por script también lo deja de pasear
     if (diff.faceAnim !== undefined) { if (diff.faceAnim === null) delete full.faceAnim; else full.faceAnim = diff.faceAnim; }
     if (diff.boneAnim !== undefined) { if (diff.boneAnim === null) delete full.boneAnim; else full.boneAnim = diff.boneAnim; }
@@ -248,11 +264,11 @@
   function npcPosition(data, st, now) {
     st = st || {}; let bx = data.x || 0, bz = data.z || 0;
     if (st.move) { const p = npcMovePos(st.move, now); if (!p.arrived) return { x: p.x, z: p.z, moving: true, eta: p.eta }; bx = p.x; bz = p.z; }
-    if (st.hold) return { x: bx, z: bz, moving: false, eta: 0 };
+    if (st.hold || (data.still && st.hold === undefined)) return { x: bx, z: bz, moving: false, eta: 0 };
     const t = now / 2000 + npcSeed(data.id) * 0.3;
     return { x: bx + Math.sin(t) * 5, z: bz + Math.cos(t * 0.7) * 5, moving: false, eta: 0 };
   }
-  const Shared = { npcSeed, npcMovePos, npcPosition, PART_KEYS, PART_LABELS, CLAY_HEX, BONES: BONE_NAMES, BONE_TREE: BONES, ANIMATIONS: ANIM_NAMES, FACES, HAIRS, SHAPES, DEFAULT_LOOK, MAX_ACCESSORIES, MAX_EQUIPPED, MAX_ACC_PARTS, ACC_ID_RE, profileLook, sanitizeAccessoryDef, resolveBone, resolveAnim, sanitizeLook, sanitizeBoneProps, sanitizeAccessory, sanitizeCommand, sanitizeFaceAnim, sanitizeBoneAnim, FACE_SUBS, mergeState };
+  const Shared = { sanitizeAnims, SLOT_KEYS, npcSeed, npcMovePos, npcPosition, PART_KEYS, PART_LABELS, CLAY_HEX, BONES: BONE_NAMES, BONE_TREE: BONES, ANIMATIONS: ANIM_NAMES, FACES, HAIRS, SHAPES, DEFAULT_LOOK, MAX_ACCESSORIES, MAX_EQUIPPED, MAX_ACC_PARTS, ACC_ID_RE, profileLook, sanitizeAccessoryDef, resolveBone, resolveAnim, sanitizeLook, sanitizeBoneProps, sanitizeAccessory, sanitizeCommand, sanitizeFaceAnim, sanitizeBoneAnim, FACE_SUBS, mergeState };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
 
   // ══ PARTE GRÁFICA (solo navegador, necesita THREE r128) ══════════════════════════════════════════════════════
@@ -909,6 +925,58 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
 
   for (const n of ['nod', 'no', 'bow', 'facepalm', 'flex', 'stretch', 'yawn', 'kick', 'spin', 'jumpingjacks', 'robot', 'floss', 'cry', 'fistpump', 'lookaround', 'backflip']) EMOTES[n].phys = true;
 
+
+  // ══ ANIMATE REEMPLAZABLE ═══════════════════════════════════════════════════════════════════════════════════
+  // La locomoción por defecto (reposo, caminar, correr, saltar, caer) y los gestos son poses procedurales. Con `av.anims` se reemplazan por
+  // animaciones del Animador del Studio ({t:'crix', id}) o por clips del .glb importado ({t:'clip', n}), por estado:
+  //   idle · walk · run · jump · fall   y cualquier gesto/base por nombre (wave, dance, sit, crouch, swim…).
+  // Lo que no tiene animación asignada sigue con la pose procedural. Los clips importados los reproduce CrixRig sobre el esqueleto del modelo.
+  const SLOT_REF = { walk: 8, run: 14 };   // studs/s a los que la animación va a velocidad normal
+  const _lib = { arr: null, n: -1, at: 0, map: null };
+  function animLib() {
+    const arr = global.CrixAnimLib; if (!arr) return null; const now = Date.now();
+    if (_lib.arr !== arr || _lib.n !== arr.length || now - _lib.at > 1000) { _lib.arr = arr; _lib.n = arr.length; _lib.at = now; _lib.map = new Map(arr.map(a => [a.id, a])); }
+    return _lib.map;
+  }
+  function crixAnimDef(id) { const lib = animLib(); return lib ? lib.get(String(id)) || null : null; }
+  function refLength(av, ref) {
+    if (!ref) return 0;
+    if (ref.t === 'crix') { const d = crixAnimDef(ref.id), A = global.CrixAnim; return d && A ? A.animLength(d, animLib()) : 0; }
+    if (ref.t === 'clip') return global.CrixRig ? global.CrixRig.clipLength(av, ref.n) : 0;
+    return 0;
+  }
+  // Pose de una animación del editor en el instante t: rotaciones de hueso (radianes, Euler XYZ físico) + canales de posición/tamaño
+  function crixPose(av, id, t, loop) {
+    const A = global.CrixAnim, lib = animLib(), def = lib && lib.get(String(id)); if (!A || !def) return null;
+    const cache = av._ap || (av._ap = {}), ck = id + (loop ? '|l' : '|o'); let p = cache[ck];
+    if (!p || p.src !== def) { p = cache[ck] = A.createPlayer(def, { library: lib, loop: !!loop }); p.src = def; for (const x of p.layers) x.loop = !!loop; }
+    p.seek(t);
+    const acc = A.resolve(p.sampleInto({})), rot = {}, ba = {}; let any = false;
+    for (const k in acc) {
+      const e = acc[k]; if (e.kind !== 'bone') continue; const b = resolveBone(e.target); if (!b || b === 'Root') continue; const v = A.apply(e, 0);
+      if (e.ch === 'rx' || e.ch === 'ry' || e.ch === 'rz') { (rot[b] = rot[b] || [0, 0, 0])[e.ch === 'rx' ? 0 : e.ch === 'ry' ? 1 : 2] = v; any = true; }
+      else if (e.ch === 'x' || e.ch === 'y' || e.ch === 'z' || e.ch === 'sx' || e.ch === 'sy' || e.ch === 'sz') { (ba[b] = ba[b] || {})[e.ch] = [e.v, e.w, e.rd, e.add]; any = true; }
+    }
+    return any ? { rot, ba } : null;
+  }
+  // ¿Qué animación reemplazada manda ahora? (gesto > base mantenida > estado de movimiento)
+  function slotChoose(av, loco, speed, anim, em) {
+    const A = av.anims; if (!A) return null;
+    if (em && A[em.name]) return { key: em.name, ref: A[em.name], layer: 'emote' };
+    if (anim && A[anim.name]) return { key: anim.name, ref: A[anim.name], layer: 'base' };
+    let key;
+    if (loco === 'jump') key = 'jump'; else if (loco === 'fall') key = 'fall';
+    else if (loco === 'move') key = A.run && (speed >= 10 || !A.walk) ? 'run' : (A.walk ? 'walk' : null); else key = 'idle';
+    return key && A[key] ? { key, ref: A[key], layer: 'base' } : null;
+  }
+  function setAnims(av, anims) { av.anims = sanitizeAnims(anims); av._ap = {}; av.slotKey = null; av.slotT = 0; }
+  // Personaje con huesos: la resolución del id (URL, orientación, animaciones) la pone el juego con CrixAvatar.rigResolver
+  function setRig(av, id) {
+    if (!global.CrixRig) return;
+    if (!id) { global.CrixRig.clear(av); return; }
+    const cfg = AVATAR_API.rigResolver ? AVATAR_API.rigResolver(id) : null; if (cfg) global.CrixRig.apply(av, cfg);
+  }
+
   // update(av, dt, ctx): avanza la animación.
   //   ctx.speed    velocidad horizontal en studs/s (13.8 = velocidad normal del juego)
   //   ctx.onGround ¿apoyado en el suelo?        ctx.vy  velocidad vertical en studs por tick de 60 Hz (como gVelY)
@@ -943,12 +1011,22 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
 
     // — pose base —
     const anim = av.layers.anim, animDef = anim && EMOTES[anim.name], held = !!(animDef && animDef.base);
+    // — Animate reemplazable: animación del editor / importada para este estado (ver ANIMATE REEMPLAZABLE) —
+    const slot = av.anims ? slotChoose(av, loco, speed, anim, av.layers.emote) : null;
+    let slotBA = null, slotRot = null;
+    if (slot) {
+      const rate = slot.layer === 'base' && SLOT_REF[slot.key] ? clamp(speed / SLOT_REF[slot.key], 0.4, 2.2) : 1;
+      if (av.slotKey !== slot.key) { av.slotKey = slot.key; av.slotT = slot.layer === 'emote' ? (S.t - av.layers.emote.t0) : 0; }
+      av.slotT += dt * rate * ((anim && slot.layer === 'base' && anim.speed) || 1);
+      if (slot.ref.t === 'crix' && slot.layer === 'base') { const sp = crixPose(av, slot.ref.id, av.slotT, slot.key !== 'jump' && slot.key !== 'sit'); if (sp) { slotRot = sp.rot; slotBA = sp.ba; } }
+    } else { av.slotKey = null; av.slotT = 0; }
     let base;
-    if (held) base = animDef.fn((S.t - anim.t0) * (anim.speed || 1), anim.dur || 1);
+    if (slotRot) base = slotRot;
+    else if (held) base = animDef.fn((S.t - anim.t0) * (anim.speed || 1), anim.dur || 1);
     else if (loco === 'jump') base = poseJump(vy); else if (loco === 'fall') base = poseFall(S.t);
     else if (loco === 'move') base = poseLocomotion(S.phase, run, ctx); else base = poseIdle(S.t, ctx);
     av.target = {};
-    for (const n of BONE_NAMES) if (base[n]) blendInto(av, n, held && animDef.phys ? eulerQ(base[n]) : flipQ(n, base[n]), 1);
+    for (const n of BONE_NAMES) if (base[n]) blendInto(av, n, slotRot || (held && animDef.phys) ? eulerQ(base[n]) : flipQ(n, base[n]), 1);
     let y = base._y || 0;
     if (S.landT > 0.01 && !held && loco !== 'fall' && loco !== 'jump') {      // amortiguación al aterrizar
       const lp = poseLand(S.landT * S.landT), m = clamp(1 - speed * 0.04, 0.4, 1), w = clamp(S.landT * 1.4, 0, 1) * m;
@@ -962,9 +1040,11 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
       const def = EMOTES[em.name], el = S.t - em.t0, dur = em.dur || def.dur || 1.4;
       if (!def.loop && el > dur) av.layers.emote = null;
       else {
-        const w = clamp(el / 0.18, 0, 1) * (def.loop ? 1 : clamp((dur - el) / 0.2, 0, 1)), pp = def.fn(el * (em.speed || 1), dur);
+        const w = clamp(el / 0.18, 0, 1) * (def.loop ? 1 : clamp((dur - el) / 0.2, 0, 1));
+        const ovr = av.anims && av.anims[em.name] && av.anims[em.name].t === 'crix' ? crixPose(av, av.anims[em.name].id, el * (em.speed || 1), def.loop) : null;
+        const pp = ovr ? ovr.rot : def.fn(el * (em.speed || 1), dur), phys = ovr ? true : def.phys;
         const moving = loco === 'move';
-        for (const n of Object.keys(pp)) { if (!BONE_SET.has(n)) continue; if (moving && (LEGS.test(n) || n === 'Hips')) continue; blendInto(av, n, def.phys ? eulerQ(pp[n]) : flipQ(n, pp[n]), w); }
+        for (const n of Object.keys(pp)) { if (!BONE_SET.has(n)) continue; if (moving && (LEGS.test(n) || n === 'Hips')) continue; blendInto(av, n, phys ? eulerQ(pp[n]) : flipQ(n, pp[n]), w); }
         if (pp._y && !moving) y += pp._y * w;
         if (pp._face) faceHint = pp._face; if (pp._talk) talk = pp._talk;
       }
@@ -980,7 +1060,8 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     }
 
     // — pistas de animación por hueso (CrixAnim kind:'bone'): cada canal se mezcla sobre lo que haya debajo (pose base, gestos, overrides) —
-    const ba = av.boneAnim;
+    let ba = av.boneAnim;
+    if (slotBA) { const m = {}; for (const k of Object.keys(slotBA)) m[k] = slotBA[k]; if (ba) for (const k of Object.keys(ba)) m[k] = Object.assign({}, m[k] || {}, ba[k]); ba = m; }
     if (ba) for (const name of Object.keys(ba)) {
       if (!BONE_SET.has(name)) continue; const o = ba[name];
       if (o.rx || o.ry || o.rz) {
@@ -1006,6 +1087,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     S._y = S._y === undefined ? y : S._y + (y - S._y) * (1 - Math.exp(-dt * 14));
     av.bones.Hips.position.y += S._y;
     updateFace(av, dt, faceHint, talk, ctx);
+    if (av.rig && global.CrixRig) global.CrixRig.sync(av, dt);
   }
 
   function updateFace(av, dt, hint, talk, ctx) {
@@ -1043,6 +1125,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
   function playAnimation(av, name, opts) {
     const n = resolveAnim(name); if (!n) return false; opts = opts || {};
     const def = EMOTES[n], layer = { name: n, t0: av.state.t, speed: num(opts.speed, 1) || 1, dur: def.dur };
+    const ovr = av.anims && av.anims[n]; if (ovr && !def.loop) { const L = refLength(av, ovr); if (L > 0) layer.dur = L; }
     if (opts.loop === false && def.loop && !def.base) layer.dur = clamp(num(opts.duration, 2), 0.2, 30);   // gesto cíclico que se corta solo
     if (def.base) av.layers.anim = layer; else av.layers.emote = layer;
     return true;
@@ -1076,7 +1159,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     av.layers.over = {}; av.teethMode = null; for (const b of BONE_NAMES) av.visuals[b].visible = true;
     av.style = null; applyLook(av, av.look); // restablece materiales por hueso
   }
-  function setLook(av, look) { applyLook(av, look); }
+  function setLook(av, look) { applyLook(av, look); if (av.rig && global.CrixRig) global.CrixRig.rehide(av); }
   function setFace(av, name, talk) { if (name === null || name === undefined || name === 'auto') av.layers.face = null; else if (FACES.includes(name)) av.layers.face = name; if (talk !== undefined) av.layers.talk = !!talk; }
 
   // ── Accesorios pegados a un hueso (espada, sombrero, mochila…) — solo visuales, sin colisión ──
@@ -1183,6 +1266,8 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     if (!st || typeof st !== 'object') return;
     if (st.look) setLook(av, st.look);
     if (st.hold !== undefined) av.hold = !!st.hold;
+    if (st.rig !== undefined) setRig(av, st.rig);
+    if (st.anims !== undefined) setAnims(av, st.anims);
     if (st.move !== undefined) { av.move = st.move; av.hold = true; }
     if (st.faceAnim !== undefined) av.faceAnim = st.faceAnim || null;
     if (st.boneAnim !== undefined) av.boneAnim = st.boneAnim || null;
@@ -1194,9 +1279,9 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     if (st.acc) for (const id of Object.keys(st.acc)) { const a = st.acc[id]; if (a === null) removeAccessory(av, id); else addAccessory(av, id, a.bone, a); }
   }
 
-  function dispose(av) { LIVE.delete(av); av.disposed = true; if (av.partMats) { for (const k of Object.keys(av.partMats)) av.partMats[k].dispose(); av.partMats = {}; } if (av.equipped) for (const k of Object.keys(av.equipped)) removeEquipped(av, k); av.root.traverse(o => { if (o.isMesh) { if (o.userData.ownMat || o.userData.tag === 'acc') o.material.dispose(); } }); }
+  function dispose(av) { if (av.rig && global.CrixRig) global.CrixRig.detach(av); LIVE.delete(av); av.disposed = true; if (av.partMats) { for (const k of Object.keys(av.partMats)) av.partMats[k].dispose(); av.partMats = {}; } if (av.equipped) for (const k of Object.keys(av.equipped)) removeEquipped(av, k); av.root.traverse(o => { if (o.isMesh) { if (o.userData.ownMat || o.userData.tag === 'acc') o.material.dispose(); } }); }
 
-  global.CrixAvatar = Object.assign({}, Shared, { ANIMATIONS: Object.keys(EMOTES),
+  const AVATAR_API = global.CrixAvatar = Object.assign({}, Shared, { SLOT_KEYS, setAnims, setRig, crixAnimDef, rigResolver: null, ANIMATIONS: Object.keys(EMOTES),
     build: buildAvatar, preload: loadModel, modelState: () => MODEL.state, modelBoneGeometry, onModelReady, attachRigFace, detachRigFace, update, applyLook, setUserColor, setLook, playAnimation, stopAnimation, setBone, resetBone, setFace, addAccessory, removeAccessory, parseGlb, setDraftAccessory, refreshAccessory, applyState, dispose, capsuleGeo, roundedBoxGeo });
   global.CrixAvatarShared = Shared;
   loadModel(MODEL_URL);

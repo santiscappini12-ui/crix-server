@@ -7,7 +7,7 @@ const CACHE_NAME = 'crix-shell-' + BUILD;
 const OFFLINE_CACHE = 'crix-offline-v1';
 const SHELL = ['/', '/manifest.webmanifest', '/crix-icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/badge-72.png'];
 // Código de la app: se guarda para que Crix abra sin internet (siempre se intenta primero la red, así las actualizaciones llegan igual).
-const APP_FILES = ['/crix-rules-v2.js', '/crix-rules.js', '/crix-report.js', '/crix-console.js', '/crix-native.js', '/crix-gfx.js', '/crix-post.js', '/crix-engine.js', '/GLTFLoader.js', '/crix-avatar.js', '/crix-joints.js', '/crix-objects.js', '/crix-anim.js',
+const APP_FILES = ['/crix-rules-v2.js', '/crix-rules.js', '/crix-report.js', '/crix-console.js', '/crix-native.js', '/crix-gfx.js', '/crix-post.js', '/crix-engine.js', '/GLTFLoader.js', '/crix-avatar.js', '/crix-rig.js', '/crix-joints.js', '/crix-objects.js', '/crix-anim.js',
   '/socket.io/socket.io.js', '/crix-rigid.js', '/crix-predict.js', '/crix-steps.js', '/crix-rapier.js', '/crix-fx.js', '/crix-ext.js', '/crix-animator.js', '/crix-csg.js', '/crix-edit.js',
   '/crix-offline.js', '/crix-avatar.glb', '/death-scream.mp3', '/favicon.svg', '/favicon-48.png', '/crix-loading.gif', '/crix-splash.gif', '/crix-sent.gif', '/discover-banner.jpg', '/icons/apple-touch-icon.png', '/icons/icon-maskable-512.png'];
 const CDN_FILES = ['https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
@@ -64,7 +64,7 @@ async function offlineMatch(request) {
   return hit ? rangeFrom(hit, request) : null;
 }
 // Archivos pesados que no cambian (texturas, sonidos, videos): primero lo descargado, si no hay, la red.
-const OFFLINE_FIRST = /^\/api\/(maps\/[^/]+\/sounds\/[^/]+|videos\/[^/]+\/stream)$/;
+const OFFLINE_FIRST = /^\/api\/(maps\/[^/]+\/(?:sounds|rigs)\/[^/]+|videos\/[^/]+\/stream)$/;
 // Datos que sí pueden cambiar (el juego, el accesorio): primero la red; sin conexión, lo descargado. Si estaba descargado, se actualiza la copia.
 // Las texturas también van por aquí: si el creador las reemplaza (mismo nombre), la PWA NO puede quedarse con la vieja.
 const OFFLINE_FRESH = /^\/api\/(maps\/[^/]+(\/textures\/[^/]+)?|accessories\/[^/]+(\/model)?)$/;

@@ -1298,6 +1298,7 @@ const CrixLoading = (() => {
 <script src="/crix-engine.js"></script>
 <script src="/GLTFLoader.js"></script>
 <script src="/crix-avatar.js"></script>
+<script src="/crix-rig.js"></script>
 <script src="/crix-joints.js"></script>
 <script src="/crix-objects.js"></script>
 <script src="/crix-anim.js"></script>
@@ -4148,13 +4149,14 @@ function loadMyMap() { if (!stMapId) { const mine = Object.values(getMaps()).fin
 function clearSt() { stParts.forEach(p => p.mesh && stScene.remove(p.mesh)); stParts = []; if (selOutline) { stScene.remove(selOutline); selOutline = null; } clearGizmo(); selPart = null; }
 function makeMesh(d) { let geo; if (window.CrixObjects && CrixObjects.isRigFacePiece && CrixObjects.isRigFacePiece(d)) d = Object.assign({}, d, { transparent: 1 }); const sx = d.sx||4, sy = d.sy||1, sz = d.sz||4; if (d.avatarMesh && window.CrixAvatar && CrixAvatar.modelBoneGeometry && (geo = CrixAvatar.modelBoneGeometry(d.avatarMesh))) { /* pieza real del avatar del jugador */ } else if (d.type === 'ImportedMesh' && d.meshData) { const binary=atob(d.meshData),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const positions=new Float32Array(bytes.buffer);geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingSphere(); } else if (d.type === 'Sphere') geo = new THREE.SphereGeometry(Math.min(sx,sy,sz)/2, 18, 14); else if (d.type === 'Cylinder') geo = new THREE.CylinderGeometry(sx/2, sx/2, sy, 18); else if (d.type === 'Wedge') { geo = new THREE.BufferGeometry(); const w=sx/2,h=sy,de=sz/2; const v = new Float32Array([-w,0,-de, w,0,-de, w,0,de, -w,0,de, -w,h,de, w,h,de]); const idx = new Uint16Array([0,1,2,0,2,3, 3,2,5,3,5,4, 0,3,4, 1,5,2, 0,4,1,1,4,5]); geo.setAttribute('position', new THREE.BufferAttribute(v,3)); geo.setIndex(new THREE.BufferAttribute(idx,1)); geo = geo.toNonIndexed(); geo.computeVertexNormals(); } else if (d.type === 'TrussPart') geo = new THREE.BoxGeometry(sx*0.25, sy, sz*0.25); else geo = new THREE.BoxGeometry(sx, sy, sz); applyPartUVs(geo, d, sx, sy, sz); const mat = buildPartMaterial(d); const mesh = new THREE.Mesh(geo, mat); mesh.position.set(d.x||0, d.y||0, d.z||0); mesh.rotation.set(d.rx||0, d.ry||0, d.rz||0); if(d.type==='ImportedMesh')mesh.scale.set((d.sx||4)/4,(d.sy||4)/4,(d.sz||4)/4); setShadowFlags(mesh); if (d.avatarMesh === 'Head' && window.CrixAvatar && CrixAvatar.attachRigFace && geo === CrixAvatar.modelBoneGeometry('Head')) { try { CrixAvatar.attachRigFace(mesh, d.look); const _pk = 'p:' + d.id, _pl = _avatarPending[_pk]; if (_pl && mesh.userData.rigFace) { _pl.forEach(x => CrixAvatar.applyState(mesh.userData.rigFace, x)); delete _avatarPending[_pk]; } } catch (e) { console.warn('[Cara NPC]', e); } } return mesh; }
 const NPC_LOOKS = { dummy:{ hair:'short' }, zombie:{ skin:'#8fb57a', hair:'none', face:'angry', pants:'#3d4a3a' }, robot:{ style:'stick', hair:'none', face:'neutral', eyes:'#2fd4ff' }, merchant:{ hair:'long', hairColor:'#8a5a2b', face:'happy' }, guard:{ hair:'cap', face:'neutral' }, cat:{ hair:'bun', face:'smug', scale:0.8 } };
-function makeHumanoidRig(d) {
+function makeHumanoidRig(d, studio) {
   const root = new THREE.Group(), look = Object.assign({}, d.look || {}); if (d.skinColor && !look.skin) look.skin = d.skinColor;
   const av = _makeAvatar(look, d.color || '#cc6644'); root.add(av.root); root.userData.avatar = av;
+  try { if (d.anims) CrixAvatar.setAnims(av, d.anims); if (d.rigId && window.CrixRig) { const rc = _rigCfgFor(String(d.rigId), { rigId: String(d.rigId), yaw: d.rigYaw || 0, anims: d.anims || null }, studio); if (rc) CrixRig.apply(av, rc); } } catch (e) { console.warn('[NPC con modelo]', e); }
   root.position.set(d.x||0, d.y||0, d.z||0); root.rotation.set(d.rx||0, d.ry||0, d.rz||0); root.scale.set(d.sx||1, (d.sy||3.05)/3.05, d.sz||1);
   root.traverse(child => { child.userData.studioRoot = root; if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } }); return root;
 }
-function addPartMesh(d) { if(d.anchored===undefined)d.anchored=true; if(d.canCollide===undefined)d.canCollide=true; const mesh=d.isNPC?makeHumanoidRig(d):makeMesh(d); stScene.add(mesh); const entry = {data:d, mesh}; stParts.push(entry); return entry; }
+function addPartMesh(d) { if(d.anchored===undefined)d.anchored=true; if(d.canCollide===undefined)d.canCollide=true; const mesh=d.isNPC?makeHumanoidRig(d,true):makeMesh(d); stScene.add(mesh); const entry = {data:d, mesh}; stParts.push(entry); return entry; }
 async function importObjModel(event) { const input=event.target,file=input.files&&input.files[0];input.value='';if(!file)return;try{const text=await file.text(),vertices=[],positions=[];for(const raw of text.split(/\r?\n/)){const line=raw.trim();if(line.startsWith('v ')){const values=line.slice(2).trim().split(/\s+/).slice(0,3).map(Number);if(values.length===3&&values.every(Number.isFinite))vertices.push(values);}else if(line.startsWith('f ')){const face=line.slice(2).trim().split(/\s+/).map(token=>{const rawIndex=parseInt(token.split('/')[0],10);return rawIndex<0?vertices.length+rawIndex:rawIndex-1;});if(face.length<3||face.some(index=>index<0||index>=vertices.length))continue;for(let i=1;i<face.length-1;i++)for(const index of [face[0],face[i],face[i+1]])positions.push(...vertices[index]);}}if(positions.length<9)throw new Error('El OBJ no contiene caras triangulables');const mins=[Infinity,Infinity,Infinity],maxs=[-Infinity,-Infinity,-Infinity];for(let i=0;i<positions.length;i+=3)for(let axis=0;axis<3;axis++){mins[axis]=Math.min(mins[axis],positions[i+axis]);maxs[axis]=Math.max(maxs[axis],positions[i+axis]);}const center=mins.map((value,axis)=>(value+maxs[axis])/2),extent=Math.max(...maxs.map((value,axis)=>value-mins[axis]));if(!extent)throw new Error('El modelo no tiene tamaño');const normalized=new Float32Array(positions.length);for(let i=0;i<positions.length;i++)normalized[i]=(positions[i]-center[i%3])*4/extent;const bytes=new Uint8Array(normalized.buffer);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));const data={id:'model'+Date.now(),type:'ImportedMesh',name:file.name.replace(/\.obj$/i,'').slice(0,80)||'Modelo OBJ',x:stCamTarget.x,y:stCamTarget.y,z:stCamTarget.z,sx:4,sy:4,sz:4,rx:0,ry:0,rz:0,color:'#d7deed',material:'SmoothPlastic',anchored:true,canCollide:true,transparent:0,meshData:btoa(binary)};recordStudioHistory();const entry=addPartMesh(data);refreshExplorer();selectPart(entry);updateStStatus();showToast('🧩 Modelo OBJ importado. La geometría se guardará con el proyecto.');}catch(err){showToast(err.message||'No se pudo importar el OBJ');} }
 function stuAdd(type) {
   const scriptTypes = ['Script','LocalScript','ModuleScript'];
@@ -4191,7 +4193,7 @@ function spn(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=parse
 function spRot(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=(parseFloat(v)||0)*Math.PI/180;selPart.mesh.rotation.set(selPart.data.rx||0,selPart.data.ry||0,selPart.data.rz||0);updateSelectionOutline();}
 function spSize(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=Math.max(0.1,parseFloat(v)||1);rebuildMesh();}
 function toggleProp(k){if(!selPart)return;recordStudioHistory();selPart.data[k]=!selPart.data[k];const t=document.getElementById('tgl-'+k);if(t)t.classList.toggle('on',selPart.data[k]);if(k==='anchored'){refreshExplorer();showToast(selPart.data.anchored?'🔒 Pieza anclada':'🔓 Pieza suelta: cae al probar o con ⚛ Física');}}
-function rebuildMesh(){ if(!selPart) return; stScene.remove(selPart.mesh); if(selOutline){stScene.remove(selOutline);selOutline=null;} selPart.mesh=selPart.data.isNPC?makeHumanoidRig(selPart.data):makeMesh(selPart.data);stScene.add(selPart.mesh);clearGizmo();selectPart(selPart); }
+function rebuildMesh(){ if(!selPart) return; stScene.remove(selPart.mesh); if(selOutline){stScene.remove(selOutline);selOutline=null;} selPart.mesh=selPart.data.isNPC?makeHumanoidRig(selPart.data,true):makeMesh(selPart.data);stScene.add(selPart.mesh);clearGizmo();selectPart(selPart); }
 function addScriptToPart(type){ if(!selPart){showToast('Seleccioná una parte primero');return;} const id='scr_'+Date.now(); stScripts.push({id,name:type+'_'+selPart.data.name,type,language:'javascript',event:'onStart',code:'function onStart() {\n  print("Script iniciado");\n}',parent:'ServerScriptService'}); refreshExplorer();openCodeEditor(id); }
 const FOLDERS = [
   {id:'Workspace',icon:'🌍',label:'Workspace',addable:['Block','Sphere','Cylinder','Wedge','Script','LocalScript','Sound']},
@@ -5163,6 +5165,7 @@ function playMap(mapId) {
 }
 function _initGame() { gScene = new THREE.Scene(); gScene.background = new THREE.Color(0x87ceeb); gScene.fog = new THREE.Fog(0x87ceeb, 100, 250); const wrap = document.getElementById('game-wrap'); gCamera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 500); gRenderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'}); gRenderer.setPixelRatio(Math.min(devicePixelRatio, 2)); gRenderer.setSize(innerWidth, innerHeight); if (window.CrixGFX) CrixGFX.setupRenderer(gRenderer, { exposure: 1.12, cinematic: true }); gRenderer.shadowMap.enabled = true; gRenderer.shadowMap.type = THREE.PCFSoftShadowMap; wrap.appendChild(gRenderer.domElement); if (window.CrixEngine) CrixEngine.attach(gRenderer, gScene, gCamera); if (!document.getElementById('g-vignette')) { const vg = document.createElement('div'); vg.id = 'g-vignette'; wrap.appendChild(vg); } window.addEventListener('resize', () => { gCamera.aspect = innerWidth/innerHeight; gCamera.updateProjectionMatrix(); gRenderer.setSize(innerWidth, innerHeight); }); _setupGameInput(); if (/Android|webOS|iPhone|iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || innerWidth < 768) { document.getElementById('mob-ctrl').style.display = 'block'; _setupMob(); } _gameLoop(); }
 function _loadMap(m) {
+  _setupRigsFor(m, typeof mapId !== 'undefined' ? mapId : null);
   window.gPhysicsMode=(m&&(m.physicsMode==='classic'||(m.settings&&m.settings.physicsMode==='classic')))?'classic':'realistic';
   const toRemove=[]; gScene.traverse(object=>{if(object!==gScene)toRemove.push(object);});toRemove.forEach(object=>gScene.remove(object));
   gColliders=[];gNPCs=[];runtimeObjects.clear();_localRoom=null;_localPrev=null;networkRuntimePartIds=new Set();runtimeWorkspaceBase=[];_ragAbort();gPlayer=null;
@@ -5328,8 +5331,28 @@ function _makeAvatar(look, color, pbr) {
   return av;
 }
 // Contenedor en los pies (la escala del avatar no afecta a la posición ni a la etiqueta de nombre).
+// Personaje inicial forzado (StarterCharacter) y Animate reemplazado: vienen de los ajustes del juego (⚙ Juego) y valen para TODOS los jugadores.
+var gStarterCfg = null, gAnimateCfg = null, gMapRigs = {}, gMapIdForRigs = null;
+function _rigCfgFor(id, sc, studio) {
+  const rigs = studio ? ((getMaps()[stMapId] || {}).rigs || {}) : gMapRigs, mid = studio ? stMapId : gMapIdForRigs, meta = id && rigs[id]; if (!meta || !mid) return null;
+  return Object.assign({}, sc && sc.rigId === id ? sc : {}, { rigId: id, url: '/api/maps/' + encodeURIComponent(mid) + '/rigs/' + encodeURIComponent(id), v: String(meta.at || meta.size || '') });
+}
+function _setupRigsFor(m, mid) {
+  gMapRigs = (m && m.rigs) || {}; gMapIdForRigs = (m && m.id) || (window.__crixPlaying && window.__crixPlaying.id) || mid || null;
+  const st = m && m.settings || {}, sc = st.starterCharacter;
+  gStarterCfg = (sc && sc.force !== false && sc.rigId) ? _rigCfgFor(sc.rigId, sc) : null;
+  gAnimateCfg = (st.animate && typeof st.animate === 'object' && Object.keys(st.animate).length) ? st.animate : null;
+  CrixAvatar.rigResolver = id => _rigCfgFor(id, null);
+}
+function _dressPlayer(av) {
+  try {
+    if (gAnimateCfg) CrixAvatar.setAnims(av, gAnimateCfg);
+    if (gStarterCfg && window.CrixRig) CrixRig.apply(av, Object.assign({}, gStarterCfg, { anims: gAnimateCfg || gStarterCfg.anims }));
+  } catch (e) { console.warn('[Personaje inicial]', e); }
+}
 function _buildHumanoid(color, look) {
   const g = new THREE.Group(); const av = _makeAvatar(look, color, true); g.add(av.root); g.userData.avatar = av; shadowAllMeshes(g);
+  _dressPlayer(av);
   return { group: g, avatar: av };
 }
 function myLook() { return CrixAvatar.profileLook((ME && ME.look) || {}); }

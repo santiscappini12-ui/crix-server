@@ -80,12 +80,13 @@
         if (kind === 'map' || kind === 'app') {
           const pack = await apiGet('/api/maps/' + encodeURIComponent(id) + '/offline-pack');
           const m = pack.map; name = m.name || 'Juego'; meta = { kind: m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', author: m.authorName || '' };
-          total = (pack.textures || []).length * 150000 + (pack.sounds || []).reduce((a, s) => a + (s.size || 200000), 0) + 200000;
+          total = (pack.textures || []).length * 150000 + (pack.sounds || []).reduce((a, s) => a + (s.size || 200000), 0) + (pack.rigs || []).reduce((a, s) => a + (s.size || 2000000), 0) + 200000;
           // Primero lo viejo se borra: así la nueva descarga reemplaza todo y no quedan archivos huérfanos.
           await dropKeys(cache, p => p === '/api/maps/' + id || p.startsWith('/api/maps/' + id + '/'));
           tick(await putJson(cache, '/api/maps/' + encodeURIComponent(id), { ok: true, map: m }));
           for (const t of pack.textures || []) { tick(await fetchInto(cache, t.url)); }
           for (const s of pack.sounds || []) { tick(await fetchInto(cache, s.url)); }
+          for (const s of pack.rigs || []) { tick(await fetchInto(cache, s.url)); }   // modelos con huesos (personaje inicial)
         } else if (kind === 'video') {
           const pack = await apiGet('/api/videos/' + encodeURIComponent(id) + '/offline-pack');
           const v = pack.video; name = v.title || 'Video'; meta = { kind: 'video', author: v.authorName || '' }; total = pack.size || 0;
