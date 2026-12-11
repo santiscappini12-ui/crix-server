@@ -38,7 +38,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
         const body = `<h1>${htmlEsc(name)}</h1><p>${htmlEsc(desc)}</p>`
           + (m.genre ? `<p>Género: ${htmlEsc(m.genre)}</p>` : '')
           + (author ? `<p>Creado por <a href="/u/${encodeURIComponent(author)}">${htmlEsc(author)}</a></p>` : '')
-          + (canCode ? `<p><a href="/juego/${id}/codigo">Ver el código de ${htmlEsc(name)}</a></p>` : '')
+          + (canCode ? `<p><a href="${origin}/juego/${id}/codigo">Ver el código de ${htmlEsc(name)}</a></p><p>Código en página web: ${origin}/juego/${id}/codigo</p><p>Código en texto plano: ${origin}/juego/${id}/codigo.txt</p>` : '')
           + `<p><a href="/">Más juegos en Crix</a></p>`;
         return { exists: true, index: true, title: `${name} — Crix`, desc, body, canonicalPath: `/juego/${id}`, image: `${origin}/juego/${id}/icon.png`,
           json: { '@context': 'https://schema.org', '@type': m.kind === 'app' ? 'WebApplication' : 'VideoGame', name, description: desc, url: `${origin}/juego/${id}`,
@@ -118,31 +118,48 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
 
   // ── Página pública de código: /juego/:id/codigo ───────────────────────────────────────────────
   // La ven todos solo si el creador lo habilitó; el creador, su equipo y los admins siempre ven la suya (con noindex).
-  function codePage(req, res) {
+  function codeParts(req) {
     const key = String(req.params.id || '').slice(0, 200), m = getDB().maps[key], viewer = readSession(req);
     const own = !!(m && viewer && canEditMap(m, viewer));
-    if (!m || !mapIndexable(m) && !own || (m.allowViewCode !== true && !own)) return res.status(404).set('X-Robots-Tag', 'noindex').type('text').send('No encontrado');
+    if (!m || !mapIndexable(m) && !own || (m.allowViewCode !== true && !own)) return null;
     const showClient = m.allowViewCode === true || own, showServer = m.allowViewServerCode === true || own;
     const parts = [];
     if (typeof m.htmlContent === 'string' && m.htmlContent) parts.push({ name: 'HTML del juego', code: m.htmlContent });
-    for (const s of Array.isArray(m.scripts) ? m.scripts : []) {
-      if (!s || typeof s.code !== 'string' || !s.code) continue;
-      const server = s.type === 'Script';
-      if (server ? showServer : (CLIENT_TYPES.includes(s.type) && showClient)) parts.push({ name: `${s.name || s.type} (${server ? 'servidor' : 'cliente'})`, code: s.code });
+    for (const sc of Array.isArray(m.scripts) ? m.scripts : []) {
+      if (!sc || typeof sc.code !== 'string' || !sc.code) continue;
+      const server = sc.type === 'Script';
+      if (server ? showServer : (CLIENT_TYPES.includes(sc.type) && showClient)) parts.push({ name: `${sc.name || sc.type} (${server ? 'servidor' : 'cliente'})`, code: sc.code });
     }
-    const indexable = mapIndexable(m) && m.allowViewCode === true;
+    return { key, m, parts, indexable: mapIndexable(m) && m.allowViewCode === true };
+  }
+  const notFound = res => res.status(404).set('X-Robots-Tag', 'noindex').type('text').send('No encontrado');
+
+  function codePage(req, res) {
+    const c = codeParts(req);
+    if (!c) return notFound(res);
+    const { key, m, parts, indexable } = c;
     const name = m.name || 'Juego', id = encodeURIComponent(key), o = originOf(req);
     const desc = `Código de ${name}, publicado por su creador en Crix.`;
     let left = CODE_MAX;
-    const sections = parts.map(p => { const c = p.code.slice(0, Math.max(0, left)); left -= c.length; return `<section><h2>${htmlEsc(p.name)}</h2><pre><code>${htmlEsc(c)}${c.length < p.code.length ? '\n… (recortado)' : ''}</code></pre></section>`; }).join('');
+    const sections = parts.map(p => { const t = p.code.slice(0, Math.max(0, left)); left -= t.length; return `<section><h2>${htmlEsc(p.name)}</h2><pre><code>${htmlEsc(t)}${t.length < p.code.length ? '\n… (recortado)' : ''}</code></pre></section>`; }).join('');
     res.set({ 'Cache-Control': 'no-cache', ...(indexable ? {} : { 'X-Robots-Tag': 'noindex' }) }).type('html').send(`<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Código de ${htmlEsc(name)} — Crix</title><meta name="description" content="${htmlEsc(desc)}">
 <meta name="robots" content="${indexable ? 'index,follow' : 'noindex,nofollow'}"><link rel="canonical" href="${htmlEsc(`${o}/juego/${id}/codigo`)}">
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px;background:#0b1224;color:#e8ecff}main{max-width:960px;margin:auto}a{color:#6ea8ff}pre{background:#05091a;border:1px solid #1e2a4d;border-radius:8px;padding:14px;overflow:auto;font-size:13px}</style></head>
-<body><main><p><a href="/juego/${id}">← Volver a ${htmlEsc(name)}</a></p><h1>Código de ${htmlEsc(name)}</h1>
+<body><main><p><a href="${o}/juego/${id}">← Volver a ${htmlEsc(name)}</a></p><h1>Código de ${htmlEsc(name)}</h1>
+<p>Texto plano: ${o}/juego/${id}/codigo.txt</p>
 ${sections || '<p>Este juego no tiene código para mostrar.</p>'}</main></body></html>`);
   }
 
-  return { describe, decorate, robots, sitemapIndex, sitemapGames, sitemapVideos, sitemapUsers, codePage, originOf };
+  // Mismo código en texto plano (más fácil de leer para IA y herramientas). Mismas reglas de permiso que la página.
+  function codeText(req, res) {
+    const c = codeParts(req);
+    if (!c) return notFound(res);
+    let left = CODE_MAX;
+    const out = [`Código de ${c.m.name || 'Juego'} (Crix)`, ''].concat(c.parts.map(p => { const t = p.code.slice(0, Math.max(0, left)); left -= t.length; return `===== ${p.name} =====\n${t}${t.length < p.code.length ? '\n… (recortado)' : ''}\n`; }));
+    res.set({ 'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex' }).type('text/plain; charset=utf-8').send(out.join('\n'));
+  }
+
+  return { describe, decorate, robots, sitemapIndex, sitemapGames, sitemapVideos, sitemapUsers, codePage, codeText, originOf };
 };

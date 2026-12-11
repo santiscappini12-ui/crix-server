@@ -1323,7 +1323,8 @@ app.get('/sitemap.xml', seo.sitemapIndex);
 app.get('/sitemap-juegos.xml', seo.sitemapGames);
 app.get('/sitemap-videos.xml', seo.sitemapVideos);
 app.get('/sitemap-usuarios.xml', seo.sitemapUsers);
-app.get('/juego/:id/codigo', seo.codePage);   // código público: solo si el creador lo habilitó (allowViewCode / allowViewServerCode)
+app.get('/juego/:id/codigo', seo.codePage);
+app.get('/juego/:id/codigo.txt', seo.codeText);   // el mismo código en texto plano   // código público: solo si el creador lo habilitó (allowViewCode / allowViewServerCode)
 app.get(['/juego/:id', '/juego/:id/:slug'], sharePage('juego'));
 app.get(['/video/:id', '/video/:id/:slug'], sharePage('video'));
 app.get('/u/:username', sharePage('u'));
