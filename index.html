@@ -6866,6 +6866,7 @@ async function openGamePage(mapId) {
     (canPlay ? '<button class="btn btn-p" onclick="closeModal(\'mo-game-page\');playMap(\''+mapId+'\')">▶ Jugar</button><button class="btn btn-g" onclick="browseGameInstances(\''+mapId+'\')">🌐 Instancias activas</button>' :
                '<button class="btn btn-g" style="opacity:.5;cursor:not-allowed">🔒 Sin acceso</button>')+
     '<button class="btn btn-g" onclick="crixShare(\'juego\',\''+mapId+'\')">🔗 Compartir</button>'+
+    ((m.allowViewCode === true || isOwner || isCollab) ? '<button class="btn btn-g" onclick="window.open(\'/juego/'+encodeURIComponent(mapId)+'/codigo\',\'_blank\',\'noopener\')">👁️ Ver código'+(m.allowViewCode === true ? '' : ' (solo equipo)')+'</button>' : '')+
     ((m.privacy||'public')==='public' ? '<button class="btn btn-g" onclick="addGameShortcut(\''+mapId+'\')">📌 Acceso directo</button>' : '')+
     '<button class="btn btn-g" id="gp-like-btn" onclick="toggleLike(\''+mapId+'\',this)">'+
     (liked?'❤️':'🤍')+' '+(m.likes||0)+'</button>'+
