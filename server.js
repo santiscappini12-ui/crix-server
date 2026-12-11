@@ -1255,7 +1255,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-rules.js',
+const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
   '/discover-banner.jpg','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'index.html')); });
@@ -2550,12 +2550,16 @@ app.post('/api/maps', (req, res) => {
     if (old && teamInSession(m.id, user.id)) for (const k of TEAM_PROTECTED) if (old[k] !== undefined) next[k] = old[k];
     next.allowDownload = isOwner && m.allowDownload !== undefined ? m.allowDownload === true : old?.allowDownload === true;   // permiso de descarga sin conexión: solo lo decide el dueño
     next.allowViewCode = isOwner && m.allowViewCode !== undefined ? m.allowViewCode === true : old?.allowViewCode === true;   // código público (HTML y scripts del cliente): solo lo decide el dueño
+    // Chat de voz: lo activa o desactiva solo el creador (o un admin). Los juegos «Para niños» no pueden tenerlo.
+    next.voiceChat = isOwner && m.voiceChat !== undefined ? m.voiceChat === true : old?.voiceChat === true;
+    let voiceBlocked = null;
     next.allowViewServerCode = isOwner && m.allowViewServerCode !== undefined ? m.allowViewServerCode === true : old?.allowViewServerCode === true;   // código de scripts de servidor: aparte, solo el dueño
     if (okIconData(m.icon)) next.icon = m.icon; else if (okIconData(old?.icon)) next.icon = old.icon; else delete next.icon;
     delete next.hasIcon;
     if (old?.modHidden) next.modHidden = true; else delete next.modHidden;   // solo lo cambia la moderación
     delete next.unrated; delete next.classification;
     if (cls) next.classification = cls;
+    if (next.voiceChat && voice.kidsMap(next)) { next.voiceChat = false; voiceBlocked = 'kids'; }   // un juego para niños no puede tener voz con desconocidos
     // Qué muestra la miniatura (0-3): lo declara el dueño; quien colabora no lo cambia. Una miniatura sensible exige clasificación acorde.
     next.thumbLevel = isOwner && m.thumbLevel !== undefined ? thumbLevelOf(m) : thumbLevelOf(old);
     if (!next.thumb) next.thumbLevel = 0;
@@ -2566,13 +2570,14 @@ app.post('/api/maps', (req, res) => {
     DB.maps[m.id] = next;
     delete DB.maps[m.id].textures;
     saveDB();
+    voice.onMapUpdated(m.id, next);   // si el creador apagó la voz, se corta en las partidas en curso
     io.emit('map_updated', { mapId: m.id });
     if ((!old || old.unrated) && mapIsPublic(DB.maps[m.id])) {
       io.emit('map_new', { mapId:m.id, name:DB.maps[m.id].name, authorName:DB.maps[m.id].authorName });
       const nm = DB.maps[m.id];
       announceNew('game', nm, nm.authorId, nm.authorName, '🎮 ' + nm.authorName + ' publicó un ' + kindWord(nm) + ' nuevo', nm.name);
     }
-    res.json({ ok:true });
+    res.json({ ok:true, ...(voiceBlocked ? { voiceBlocked } : {}) });
   } catch(e) { res.json({ ok:false, err:e.message }); }
 });
 
@@ -2602,6 +2607,7 @@ app.delete('/api/maps/:id', async (req, res) => {
     return res.status(403).json({ ok:false, err:'No podés borrar este juego' });
   const aid = assetId(req.params.id);
   delete DB.maps[req.params.id];
+  voice.closeMap(req.params.id, 'gone');
   dbSync.tombstone('maps', req.params.id);
   if (DB.appData) delete DB.appData[req.params.id];
   if (DB.appScores) delete DB.appScores[req.params.id];
@@ -3440,7 +3446,10 @@ app.post('/api/admin/appeals/:id', requireAuth, requireAdmin, async (req, res) =
 });
 
 // ── DENUNCIAS ──
-require('./reports')(app, { getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
+// ── Chat de voz cifrado de las partidas (lo activa el creador; ver voice.js y crix-voice-core.js) ──
+const voice = require('./voice')({ io, getDB: () => DB, saveDB, log, rooms, roomKey, gameChannel, connSockets, isBlockedPair, persist, dataDir: path.dirname(persist.DATA_FILE) });
+app.get('/api/voice/config', (req, res) => res.json({ ok:true, enabled:voice.isReady(), publicKey:voice.isReady() ? voice.modPublicKey() : null }));
+require('./reports')(app, { voice, getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
   if (type === 'reply') return io.emit('post_updated', { id:String(id).split('|')[0], refetch:true });   // una respuesta del foro vive dentro de su post
   io.emit(type + (hidden ? '_deleted' : '_updated'), type === 'map' ? { mapId:id } : { id, refetch:true });
 } });
@@ -3747,7 +3756,7 @@ G('join_game', (socket, data) => {
       ...roomWorldSnapshot(room), scriptRuntime:room.scriptStatus,
     });
     socket.to(channel).emit('player_joined', pd);
-    socket.emit('join_ack', { socketId:socket.id, mapId, instanceId, playerCount:Object.keys(room.players).length });
+    socket.emit('join_ack', { socketId:socket.id, mapId, instanceId, playerCount:Object.keys(room.players).length, voice:voice.available(storedMap) });
 });
 
 G('player_move', (socket, data) => {
@@ -3845,6 +3854,8 @@ G('game_chat', (socket, data) => {
     if (room.chat.length>100) room.chat.shift();
     io.to(gameChannel(meta.mapId, meta.instanceId)).emit('game_chat', msg);
 });
+
+for (const [ev, fn] of Object.entries(voice.handlers)) G(ev, fn);   // voice_join, voice_frame… (viajan como el resto de eventos de sala, también entre instancias)
 
 G('leave_game', (socket) => {
     const meta = connSockets[socket.id]; if (meta?.mapId) leaveRoom(socket, meta.mapId, meta.instanceId);
@@ -4184,6 +4195,7 @@ io.on('connection', socket => {
 
 function leaveRoom(socket, mapId, instanceId) {
   const room = rooms[roomKey(mapId, instanceId)]; if (!room) return;
+  voice.drop(socket, mapId, instanceId);   // sale también de la voz de la partida
   const channel = gameChannel(mapId, instanceId);
   if (room.players[socket.id]) {
     socket.to(channel).emit('player_left', { socketId:socket.id });

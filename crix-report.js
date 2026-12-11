@@ -2,7 +2,7 @@
 (function () {
   // Solo se puede denunciar lo ilegal (y el abuso de los servidores). No existen motivos de contenido legal.
   const REASONS = { ilegal:'Contenido ilegal', menores:'Pone en riesgo a menores', intimas:'Imágenes íntimas sin consentimiento', violencia:'Amenazas', odio:'Odio o acoso', estafa:'Estafa o robo de contraseñas', malware:'Virus o código malicioso', copyright:'Copia sin permiso', servidor:'Ataca o explota los servidores a propósito' };
-  const TYPES = { map:'Juego/app', video:'Video', post:'Post', user:'Usuario', accessory:'Accesorio', reply:'Respuesta del foro', message:'Mensaje privado (chat cifrado)' };
+  const TYPES = { map:'Juego/app', video:'Video', post:'Post', user:'Usuario', accessory:'Accesorio', reply:'Respuesta del foro', message:'Mensaje privado (chat cifrado)', voice:'Voz en una partida (chat cifrado)' };
 
 // Animación de "Enviado": se ve UNA vez (el GIF dura ~5 s), dice Enviado y se cierra solo, dejando al usuario donde estaba.
   const SENT_GIF = '/crix-sent.gif', SENT_MS = 4960;
@@ -181,6 +181,65 @@
     el.append(blockRow.l, txt, contact, send, onlyBlock, button('Cancelar', 'btn-g', finish));
   };
 
+  // Denuncia de la voz de una persona en una partida (chat de voz cifrado de punta a punta).
+  // ctx = { mapId, instanceId, uid, name, build():Promise<{gen,frames,seals}>, block(uid, opts) }
+  // El audio de esa persona (≤ 30 s) se descifra un momento en este dispositivo y llega a Crix sellado: solo Crix lo puede abrir.
+  window.crixReportVoice = function (ctx) {
+    if (!ME) return showToast('Iniciá sesión para denunciar');
+    const el = box('🚩 Denunciar voz');
+    const note = document.createElement('div');
+    note.style.cssText = 'font-size:12px;color:var(--text2);margin-bottom:8px;line-height:1.5';
+    note.textContent = '🔐 El chat de voz es cifrado de punta a punta. Para denunciar, lo que dijo ' + ctx.name + ' en los últimos 30 segundos se descifra un momento en tu dispositivo y llega a Crix, sellado para que solo Crix lo pueda escuchar. No sale nada más de la partida (ni la voz de otras personas ni la tuya).';
+    const sel = document.createElement('select'); sel.style.cssText = field;
+    for (const [k, v] of Object.entries(REASONS)) sel.add(new Option(v, k));
+    const blockRow = document.createElement('label'); blockRow.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0;cursor:pointer';
+    const blockCb = document.createElement('input'); blockCb.type = 'checkbox'; blockRow.append(blockCb, '🚫 También bloquear a esta persona');
+    const txt = document.createElement('textarea'); txt.style.cssText = field; txt.maxLength = 500; txt.rows = 2; txt.placeholder = 'Contanos qué pasa (opcional).';
+    const contact = document.createElement('input'); contact.type = 'email'; contact.maxLength = 200; contact.autocomplete = 'email'; contact.style.cssText = field;
+    contact.placeholder = 'Tu mail para que te contactemos (opcional)'; contact.value = (ME.mail && ME.mail.verified && ME.mail.address) || '';
+    const send = button('Enviar denuncia', 'btn-red', async () => {
+      send.disabled = true;
+      let clip;
+      try { clip = await ctx.build(); } catch (e) { send.disabled = false; return showToast(e.message || 'No se pudo preparar el audio'); }
+      const r = await call('/api/reports', { type:'voice', id:ctx.mapId + '|' + ctx.instanceId + '|' + ctx.uid, reason:sel.value, detail:txt.value, contact:contact.value.trim(), voiceClip:clip });
+      if (!r.ok) { send.disabled = false; return showToast(r.err || 'No se pudo enviar'); }
+      document.getElementById('crix-report-box')?.remove();
+      if (blockCb.checked && ctx.block) await ctx.block(ctx.uid, { quiet:true });
+      if (r.repeated) return showToast('Ya lo habías denunciado');
+      crixSent('Enviado');
+    });
+    el.append(note, sel, blockRow, txt, contact, send, button('Cancelar', 'btn-g', () => document.getElementById('crix-report-box').remove()));
+  };
+
+  // Admin: escucha el clip de una denuncia de voz. Se descifra un momento (en el servidor, si tiene la clave privada de moderación,
+  // o en este navegador con la clave que elijas) y no se guarda descifrado. Cada apertura queda registrada.
+  async function openVoiceClip(x, status) {
+    status.textContent = '⏳ Descifrando…';
+    try {
+      let out = await call('/api/admin/reports/' + encodeURIComponent(x.id) + '/voice?open=1');
+      if (!out.ok) {
+        const enc = await call('/api/admin/reports/' + encodeURIComponent(x.id) + '/voice');
+        if (!enc.ok) { status.textContent = enc.err || 'No se pudo abrir'; return; }
+        status.textContent = 'El servidor no tiene la clave de moderación. Elegí tu archivo de clave privada (JSON):';
+        const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.style.cssText = 'display:block;margin:6px 0;font-size:13px;color:var(--text)';
+        status.append(f);
+        f.onchange = async () => {
+          try { out = await CrixVoice.openClipLocal(enc.clip, JSON.parse(await f.files[0].text())); }
+          catch (_) { status.textContent = 'No se pudo abrir con esa clave.'; return; }
+          f.remove(); playOut(out);
+        };
+        return;
+      }
+      playOut(out);
+    } catch (_) { status.textContent = 'No se pudo abrir el clip'; }
+    function playOut(o) {
+      if (!o.frames.length) { status.textContent = 'No se pudo descifrar ningún paquete (' + o.bad + ' con error).'; return; }
+      const secs = CrixVoice.playClip(o.frames, o.rate);
+      status.textContent = '🔊 Reproduciendo ' + secs.toFixed(1) + ' s' + (o.bad ? ' (' + o.bad + ' paquetes no se pudieron abrir)' : '') + '. Se descifra en memoria y no se guarda.';
+      status.append(button('⏹ Parar', 'btn-g', () => { CrixVoice.stopClip(); status.textContent = 'Detenido.'; }));
+    }
+  }
+
   window.crixReportsPanel = async function () {
     const r = await call('/api/admin/reports');
     if (!r.ok) return showToast(r.err || 'No se pudo cargar');
@@ -195,6 +254,13 @@
         const fmt = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle:'short', timeStyle:'short' }) : '?';
         card.append('\n💬 Conversación (la informó el denunciante; no se puede verificar):\n' + x.chat.transcript.map(m => `[${fmt(m.t)}] ${m.fromName || m.from}: ${m.text}`).join('\n') + '\nHuella del mensaje cifrado guardado: ' + String(x.chat.msgHash || '').slice(0, 16) + '…\n');
       }
+      if (x.voice) {
+        const fmt = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle:'short', timeStyle:'medium' }) : '?';
+        card.append('\n🎙️ Clip de voz CIFRADO de ' + (x.voice.spanMs / 1000).toFixed(1) + ' s (' + fmt(x.voice.from) + '). El servidor comprobó que es real y de esa persona.\n');
+        if (x.voiceAccess && x.voiceAccess.length) card.append('Abierto por: ' + x.voiceAccess.map(a => a.name + ' (' + fmt(Date.parse(a.at)) + ')').join(', ') + '\n');
+        const vs = document.createElement('div'); vs.style.cssText = 'font-size:12px;color:var(--text2);margin:4px 0';
+        card.append(button('🎧 Escuchar (se descifra un momento)', 'btn-p', () => openVoiceClip(x, vs)), vs);
+      }
       let replyBox = null;
       if (x.status === 'open') {
         replyBox = document.createElement('textarea'); replyBox.style.cssText = field + ';margin-top:8px'; replyBox.rows = 2; replyBox.maxLength = 1000;
@@ -207,7 +273,7 @@
         showToast(a.emailed ? '✉️ Respuesta enviada por mail' : a.failed ? '⚠️ Resuelta, pero no se pudo mandar el mail' : 'Resuelta');
         crixReportsPanel();
       };
-      if (x.exists && x.type !== 'user' && x.type !== 'message') card.append(x.hidden ? button('Volver a mostrar', 'btn-g', () => act('restore')) : button('Ocultar', 'btn-red', () => act('hide')));
+      if (x.exists && x.type !== 'user' && x.type !== 'message' && x.type !== 'voice') card.append(x.hidden ? button('Volver a mostrar', 'btn-g', () => act('restore')) : button('Ocultar', 'btn-red', () => act('hide')));
       if (x.status === 'open') card.append(button('Descartar', 'btn-g', () => act('dismiss')));
       if (x.exists) card.append(button('Banear autor', 'btn-g', () => { document.getElementById('crix-report-box').remove(); banUser(x.authorId); }));
       el.append(card);

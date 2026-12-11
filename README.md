@@ -29,6 +29,33 @@ Dentro de los juegos 3D (no en los menús ni en el editor de avatar) Crix se ve 
 
 Se configuran **por juego, desde el Hub**: *Configuración del juego → 🦶 Pisadas y salto* (pisadas on/off, salto y aterrizaje on/off, pisadas de los otros jugadores on/off, volumen —30 por defecto— y tipo de sonido, automático o fijo, con botón ▶ Probar sonido). Se guardan con el mapa (💾) y valen para todos los jugadores de ese juego. Los campos son `stepsOn`, `jumpOn`, `stepsOthers`, `stepVol` y `stepStyle` dentro de los ajustes del mapa; el asistente del Hub también los puede editar.
 
+## Chat de voz cifrado de las partidas
+
+Los juegos y apps con sala pueden tener chat de voz. **Lo activa o desactiva el creador** (casilla «🎙️ Activar el chat de voz en las partidas» al publicar; se guarda como `voiceChat` en el juego, por defecto apagado). Solo lo cambia el dueño o un admin: quien colabora no. Si lo apaga, la voz se corta en las partidas en curso; si lo enciende, el botón 🎙️ aparece al momento. Los juegos clasificados «Para niños» no pueden tenerlo.
+
+**Cómo se usa:** dentro de la partida aparece el botón 🎙️ Voz → «Unirme a la voz» (entrás solo escuchando) → el micrófono lo prendés vos, o mantenés **V** para hablar. Solo se manda audio cuando hablás. Hace falta tener cuenta; hasta 16 personas por sala; quien bloqueaste (o te bloqueó) no te oye ni lo oís. Podés silenciar a alguien solo para vos (🔈/🔇) y denunciar su voz (🚩).
+
+**Cifrado (de punta a punta)** — `crix-voice-core.js` (el mismo archivo corre en el navegador y en Node):
+- Cada sesión de voz de una partida tiene una clave aleatoria que genera quien entra primero y se reparte entre los miembros cifrada con ECDH P-256 efímero + AES-GCM. **El servidor nunca la ve**: solo retransmite sobres cifrados y reparte claves públicas.
+- Cada paquete de 100 ms (µ-law, 12 kHz) se cifra con AES-256-GCM con una clave derivada por ventana de 60 s (HKDF). Los datos autenticados atan el paquete a la partida, a quién habla, al número de paquete y a la ventana: no se puede suplantar ni reordenar.
+- Solo reciben audio los miembros de la voz de **esa** sala (quien está en la partida pero no entró a la voz no oye nada). Al quedar vacía la sala, la próxima sesión usa otra clave.
+- Cada miembro ve un **código de seguridad** (ej. `D62-E78`) que tiene que ser igual para todos; si alguien ve otro, la clave fue interceptada. Es la defensa contra un servidor que cambie claves públicas; sin comparar el código, la confianza en ese punto es la misma que en el chat privado E2EE.
+
+**Denunciar la voz** (🚩 en la lista de la voz, `type:'voice'` en `/api/reports`):
+- El audio de **esa persona** de los últimos ≤ 30 s se descifra un momento en el dispositivo de quien denuncia y llega a Crix **sellado con la clave pública de moderación**: solo se entregan las claves de las ventanas del clip, nunca la clave de la partida, y nada más de la partida sale.
+- El servidor comprueba que el clip sea real: cada paquete que retransmite lleva un sello HMAC (quién lo mandó y cuándo). Un clip inventado, alterado, atribuido a otra persona, de hace más de 10 minutos o de alguien que no estuvo en esa voz se rechaza.
+- El clip se guarda **cifrado** en `voice-reports/` (y en el bucket si hay persistencia) y se manda como adjunto `voz-<id>.crixvoice.json` al mail de denuncias. Se borra a los 7 días de resolverse la denuncia o a los 30 si nadie la revisó.
+- Un admin lo escucha en **Denuncias → 🎧 Escuchar**: se descifra en memoria y no se guarda descifrado. Cada apertura queda registrada en la denuncia (`voiceAccess`).
+
+**Clave de moderación:**
+- Sin configurar nada, el servidor genera una y la guarda en la base de datos (puede abrir clips denunciados; solo esos). Se avisa en el log.
+- Recomendado: `node tools/gen-voice-mod-key.js` y poner la **pública** en `CRIX_VOICE_MOD_PUBLIC_KEY`. La privada se guarda fuera del servidor; el admin elige el archivo en «Escuchar» (se descifra en su navegador) o usa `node tools/open-voice-clip.js clip.json privada.json` para sacar un WAV. Si preferís que el panel abra directo, poné también `CRIX_VOICE_MOD_PRIVATE_KEY`.
+- `CRIX_VOICE_SECRET`: secreto de los sellos del servidor (obligatorio en varias instancias para que verifiquen igual; si falta se genera uno y se guarda en la base de datos).
+
+**Eventos de Socket.IO** (viajan como el resto de eventos de sala, también entre instancias): `voice_join`, `voice_ready`, `voice_key_req`, `voice_key_give`, `voice_frame`, `voice_leave` (cliente → servidor) y `voice_member`, `voice_frame`, `voice_closed`, `voice_available` (servidor → cliente). `join_ack` trae `voice: true|false`. `GET /api/voice/config` devuelve la clave pública de moderación.
+
+**Pruebas:** `npm run test:voice` (cifrado, claves, relevo solo a miembros, bloqueos, límites, apagado por el creador, validación y apertura de denuncias).
+
 ## Creaciones sin conexión (PWA)
 
 Cualquier creación (juego 3D, app/juego HTML, video o accesorio) se puede descargar para usarla **sin internet** desde Crix instalada como PWA, siempre que **su creador lo permita**.
