@@ -2559,7 +2559,8 @@ app.post('/api/maps', (req, res) => {
     // Clasificación: la define solo quien es dueño (o admin); el servidor la recalcula desde las respuestas.
     const mapKind = (m.kind === 'app' || old?.kind === 'app') ? 'app' : 'game';
     let cls = old?.classification;
-    if (isOwner && m.classification && typeof m.classification === 'object') {
+    const canClassify = isOwner || (old && old.unrated && !old.classification);   // el equipo puede clasificar un borrador para poder publicarlo
+    if (canClassify && m.classification && typeof m.classification === 'object') {
       const ev = classification.evaluate({ ...m.classification, kind:mapKind }, 'es');
       if (ev.ok) cls = ev.result;
       else if (ev.code === 'ILLEGAL_CONTENT' || ev.code === 'KIDS_CONFLICT') return res.status(422).json({ ok:false, code:ev.code, err:ev.err, reasons:ev.reasons });
@@ -2590,6 +2591,13 @@ app.post('/api/maps', (req, res) => {
     delete DB.maps[m.id].textures;
     saveDB();
     voice.onMapUpdated(m.id, next);   // si el creador apagó la voz, se corta en las partidas en curso
+    if (old && !isOwner) {   // un colaborador publicó cambios: se avisa al creador (como mucho una vez cada 10 min por proyecto y persona)
+      const nk = m.id + ':' + user.id, now = Date.now();
+      if (!(global.__teamPubNotified ||= new Map()).has(nk) || now - global.__teamPubNotified.get(nk) > 600000) {
+        global.__teamPubNotified.set(nk, now);
+        try { notifyActivity(old.authorId, { kind:'game', id:m.id, from:user.id, fromName:user.username, title:'🤝 ' + user.username + ' publicó cambios en tu proyecto', body:next.name || 'Proyecto', tag:'teampub-' + m.id }); } catch (_) {}
+      }
+    }
     io.emit('map_updated', { mapId: m.id });
     if ((!old || old.unrated) && mapIsPublic(DB.maps[m.id])) {
       io.emit('map_new', { mapId:m.id, name:DB.maps[m.id].name, authorName:DB.maps[m.id].authorName });

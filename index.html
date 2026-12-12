@@ -3224,7 +3224,7 @@ async function editUploadData(id) {
   if (!ME) return;
   try { await ensureFullMap(id); } catch (err) { showToast('No se pudo abrir el juego: ' + err.message); return; }
   const m = getMaps()[id];
-  if (!m || m.authorId !== ME.id) { showToast('Solo el autor puede editar los datos de subida'); return; }
+  if (!m || !teamCanEdit(m)) { showToast('Solo el autor o el equipo pueden editar los datos de subida'); return; }
   openPublish(id);
 }
 async function editMap(id) { try { await ensureFullMap(id); } catch (err) { showToast('No se pudo abrir el juego: ' + err.message); return; } const item = getMaps()[id]; if (item?.isHtmlGame) { openAppEditor(id); return; } stMapId = id; initStudio(); goTab('studio'); }
@@ -4432,15 +4432,20 @@ async function confirmPublish() {
   if (!name) { showToast('Poné un nombre'); return; }
   const maps = getMaps(); const m = maps[pubMapId]; if (!m) return;
   if (!pubClass) { pubClass = await classifyMedia(m.kind === 'app' ? 'app' : 'game', m.classification); pubClsRefresh(); if (!pubClass) { showToast(clsT('needBefore')); return; } }
-  m.classification = pubClass;
+  // Quien colabora publica sus cambios (nombre, descripción, género, miniatura, ícono) pero no toca lo que decide el dueño
+  // (privacidad, descargas, voz, código, clasificación ya definida) ni se queda con la autoría.
+  const isOwnerPub = !m.authorId || m.authorId === ME.id || isAdmin();
+  if (isOwnerPub || !m.classification) m.classification = pubClass;
   m.name = name; m.desc = desc; m.genre = genre;
-  m.privacy = privacy;
-  m.allowDownload = !!(document.getElementById('pub-allow-dl') || {}).checked;
-  m.voiceChat = !!(document.getElementById('pub-allow-voice') || {}).checked;
-  m.allowViewCode = !!(document.getElementById('pub-allow-code') || {}).checked;
-  m.allowViewServerCode = m.allowViewCode && !!(document.getElementById('pub-allow-server-code') || {}).checked;
-  m.assignedPlayers = privacy === 'assigned' ? assignedRaw.split(',').map(s=>s.trim()).filter(Boolean) : [];
-  m.authorId = ME.id; m.authorName = ME.username;
+  if (isOwnerPub) {
+    m.privacy = privacy;
+    m.allowDownload = !!(document.getElementById('pub-allow-dl') || {}).checked;
+    m.voiceChat = !!(document.getElementById('pub-allow-voice') || {}).checked;
+    m.allowViewCode = !!(document.getElementById('pub-allow-code') || {}).checked;
+    m.allowViewServerCode = m.allowViewCode && !!(document.getElementById('pub-allow-server-code') || {}).checked;
+    m.assignedPlayers = privacy === 'assigned' ? assignedRaw.split(',').map(s=>s.trim()).filter(Boolean) : [];
+  }
+  if (!m.authorId) { m.authorId = ME.id; m.authorName = ME.username; }
   if (pubThumbData) m.thumb = pubThumbData;
   m.thumbLevel = m.thumb ? (parseInt(document.getElementById('pub-thumb-level').value, 10) || 0) : 0;
   if (Number(pubClass.age || 0) < THUMB_MIN_AGE[m.thumbLevel]) { showToast('Esa miniatura solo puede acompañar a juegos ' + THUMB_MIN_AGE[m.thumbLevel] + '+. Cambiá la miniatura o la clasificación.'); return; }
@@ -4451,7 +4456,7 @@ async function confirmPublish() {
   if (!ME || !DB.get('token')) { showToast('⚠️ Iniciá sesión para que el juego se publique para todos'); return; }
   showToast('⏳ Subiendo al servidor…');
   const r = await (MAP_UPLOADS[pubMapId] || queueMapUpload(pubMapId));
-  if (r && r.ok) showToast(privacy === 'public' ? '🚀 ¡Publicado para todos!' : '✅ Guardado en el servidor');
+  if (r && r.ok) showToast(!isOwnerPub ? '🚀 Cambios publicados y guardados en el proyecto del equipo' : (privacy === 'public' ? '🚀 ¡Publicado para todos!' : '✅ Guardado en el servidor'));
   else showToast('⚠️ No se pudo publicar: ' + ((r && r.err) || 'sin conexión') + '. Se reintenta solo.');
 }
 const NPC_LIB = [{id:'player',name:'Personaje',icon:'🧍',type:'Jugador',skin:'#ffd9b3',color:'#2f80ff',pants:'#3a4668',hp:100}];
@@ -6938,7 +6943,7 @@ async function openGamePage(mapId) {
     (liked?'❤️':'🤍')+' '+(m.likes||0)+'</button>'+
     (window.CrixOffline && canPlay ? CrixOffline.button(m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', m) : '')+
     (ME && !isOwner ? '<button class="btn btn-g" onclick="crixReport(\'map\',\''+mapId+'\')">🚩 Denunciar</button>' : '')+
-    (isOwner ? '<button class="btn btn-g" onclick="closeModal(\'mo-game-page\');editUploadData(\''+mapId+'\')">⚙️ Datos de subida</button>' : '')+
+    ((isOwner || isCollab) ? '<button class="btn btn-g" onclick="closeModal(\'mo-game-page\');editUploadData(\''+mapId+'\')">⚙️ Datos de subida</button>' : '')+
     ((isOwner || isCollab) ? '<button class="btn btn-g" onclick="closeModal(\'mo-game-page\');editMap(\''+mapId+'\')">✏️ Editar'+(isCollab?' (equipo)':'')+'</button>' : '')+
     (isOwner ? '<button class="btn btn-red" onclick="closeModal(\'mo-game-page\');deleteMap(\''+mapId+'\')">🗑️ Borrar</button>' : '')+
     (isAdmin() && !isOwner ? '<button class="btn btn-red" onclick="closeModal(\'mo-game-page\');banUser(\''+m.authorId+'\')">🚫 Banear autor</button>' : '');
