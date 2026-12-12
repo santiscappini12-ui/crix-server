@@ -14,7 +14,8 @@
   'use strict';
   const CACHE = 'crix-offline-v1', INDEX_KEY = 'crix_offline_index';
   const KINDS = { map: { icon: '🎮', label: 'Juego' }, app: { icon: '📱', label: 'App' }, video: { icon: '🎬', label: 'Video' }, accessory: { icon: '🎩', label: 'Accesorio' } };
-  const supported = typeof caches !== 'undefined' && 'serviceWorker' in navigator;
+  const DISABLED = true;   // Crix ya no guarda nada en el dispositivo: las descargas sin conexión están desactivadas
+  const supported = false;
   const busy = {};   // 'kind:id' → true mientras se descarga
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, d) => { try { showToast(m, d || 3500); } catch (_) {} };
@@ -26,8 +27,8 @@
   const keyOf = (kind, id) => (kind === 'app' ? 'map' : kind) + ':' + id;
 
   // ── Índice ──
-  function readIndex() { try { const v = JSON.parse(localStorage.getItem(INDEX_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } }
-  function writeIndex(ix) { try { localStorage.setItem(INDEX_KEY, JSON.stringify(ix)); } catch (_) {} }
+  function readIndex() { if (DISABLED) return {}; try { const v = JSON.parse(localStorage.getItem(INDEX_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } }
+  function writeIndex(ix) { if (DISABLED) return; try { localStorage.setItem(INDEX_KEY, JSON.stringify(ix)); } catch (_) {} }
   function has(kind, id) { return !!readIndex()[keyOf(kind, id)]; }
   function list() { return Object.values(readIndex()).sort((a, b) => (b.at || 0) - (a.at || 0)); }
   const origin = location.origin;

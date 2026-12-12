@@ -7671,7 +7671,14 @@ goTab = function(tab, extra) { _goTabCloud(tab, extra); if (CLOUD_READY) refresh
 setInterval(() => { if (CLOUD_READY) refreshCloudContent(); }, 60000);
 const _goTabNotif = goTab;
 goTab = function(tab, extra) { _goTabNotif(tab, extra); if (tab === 'msg') notifStatusRender(); };
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' }).catch(err => console.warn('[PWA] No se pudo instalar el caché:', err.message));
+// Crix no guarda cachés: se borra cualquier Cache Storage que haya quedado de versiones anteriores y se refrescan los archivos
+// que se habían servido con caché largo. El service worker queda solo para las notificaciones push.
+(function crixPurgeCaches() {
+  try { if ('caches' in window) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).catch(() => {}); } catch (_) {}
+  try { localStorage.removeItem('crix_offline_index'); } catch (_) {}
+  try { ['/crix-rapier.js'].forEach(u => fetch(u, { cache: 'reload' }).catch(() => {})); } catch (_) {}   // reemplaza la copia «immutable» del caché HTTP
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' }).catch(err => console.warn('[PWA] No se pudo registrar el service worker:', err.message));
 
 // ═══ Anclaje y física en Crix Hub ═══
 var stPhys={on:false,saved:null,vel:new Map()};

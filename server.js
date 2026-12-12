@@ -73,6 +73,21 @@ const LIM = {
   rig: envMB('CRIX_MAX_RIG_MB', 40),            // un modelo con huesos (personaje)
   sound: envMB('CRIX_MAX_SOUND_MB', 1048576),      // un audio (música larga incluida)
 };
+// Sin caché en ningún lado: TODA respuesta sale con no-store (el navegador no la guarda) y sin ETag/Last-Modified (nada que revalidar).
+// Se aplica al enviar las cabeceras, así pisa lo que pongan las rutas (public, max-age, immutable…).
+app.disable('etag');
+app.use((req, res, next) => {
+  const wh = res.writeHead;
+  res.writeHead = function (...args) {
+    if (!res.headersSent) {
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+      res.setHeader('Pragma', 'no-cache'); res.setHeader('Expires', '0');
+      res.removeHeader('ETag'); res.removeHeader('Last-Modified');
+    }
+    return wh.apply(this, args);
+  };
+  next();
+});
 // Crix no está disponible en China (configurable con CRIX_BLOCKED_COUNTRIES). Va antes que cualquier otra ruta.
 const geoblock = require('./geoblock');
 app.use(geoblock.middleware((...a) => fetchJson(...a)));
@@ -1281,7 +1296,13 @@ app.use((req, res, next) => {
 const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
   '/discover-banner.jpg','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
-app.get('/', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'index.html')); });
+app.get('/', (req, res) => {
+  // Una sola vez por navegador, pide que borre lo que ya tenía en el caché HTTP (archivos servidos antes con max-age/immutable).
+  if (!/(?:^|;\s*)crix_cc=1(?:;|$)/.test(req.headers.cookie || '')) {
+    res.set({ 'Clear-Site-Data': '"cache"', 'Set-Cookie': 'crix_cc=1; Max-Age=31536000; Path=/; SameSite=Lax' });
+  }
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 // Página para probar la API de clasificación desde el navegador (misma dirección que Crix, sin problemas de CORS): /probar-api
 app.get('/probar-api', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'probar-api.html')); });   // sin caché: así un deploy nuevo se ve enseguida
 
