@@ -158,7 +158,15 @@ module.exports = function createVoice(deps) {
     if ((bw.n += f.c.length) > BYTES_PER_SEC) return;
     const out = { from: socket.id, uid: me.uid, name: me.name, t: now, g: f.g, e: f.e, q: f.q, k: 'u8', n: f.n, c: f.c };
     out.tag = sealFrame(h.meta.mapId, h.meta.instanceId, me.uid, now, out);
-    for (const [sid, m] of s.members) if (sid !== socket.id && !isBlockedPair(m.uid, me.uid)) io.to(sid).volatile.emit('voice_frame', out);
+    // Antes iba con .volatile: Socket.IO descarta un paquete volatile cada vez que la conexión del oyente está ocupada escribiendo otra cosa
+    // (y en una partida con mucho tráfico eso pasa todo el rato) → cortes. Ahora va normal (ordenado, sin pérdidas) y solo se salta el
+    // paquete si el oyente ya tiene mucho atrasado en su cola (así no acumula retraso).
+    for (const [sid, m] of s.members) {
+      if (sid === socket.id || isBlockedPair(m.uid, me.uid)) continue;
+      const target = io.sockets && io.sockets.sockets && io.sockets.sockets.get(sid);
+      if (target) { const wb = target.conn && target.conn.writeBuffer; if (wb && wb.length > 40) continue; target.emit('voice_frame', out); }
+      else io.to(sid).emit('voice_frame', out);   // el oyente está en otra instancia del cluster
+    }
   }
 
   // El creador apagó la voz (o borró el juego): se cierra en todas las salas de ese mapa.

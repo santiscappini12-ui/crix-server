@@ -19,7 +19,7 @@
   let S = null;                                      // sesión de voz actual (null = fuera de la voz)
   let room = null, avail = false, ui = null, panelOpen = false;
   let sharedCtx = null;                              // el AudioContext se reutiliza entre reconexiones (crearlo de nuevo en iOS exige un toque)
-  const JIT_MIN = 0.16, JIT_MAX = 0.5;               // colchón contra el jitter: arranca en 160 ms y crece solo si el audio se corta
+  const JIT_MIN = 0.2, JIT_MAX = 0.6;                // colchón contra el jitter: arranca en 160 ms y crece solo si el audio se corta
   const rx = new Map();                              // uid → [{t,e,q,g,k,n,c,tag}]
   let modKey = null;
 
@@ -57,7 +57,7 @@
     if (S || !sock || !me || !room) return;
     if (!window.crypto || !crypto.subtle) return H.toast('Tu navegador no permite audio cifrado en esta página');
     bind(sock);
-    S = { gen: null, rk: null, sid: null, keys: new Map(), members: new Map(), mic: false, status: 'joining', seq: 0, fp: '', ctx: null, heads: new Map(), gains: new Map(), askTimer: null, rxq: Promise.resolve(), txq: Promise.resolve(), selfUntil: 0, jit: JIT_MIN, rxPending: 0, resumeMic };
+    S = { gen: null, rk: null, sid: null, keys: new Map(), members: new Map(), mic: false, status: 'joining', seq: 0, fp: '', ctx: null, heads: new Map(), gains: new Map(), askTimer: null, rxq: Promise.resolve(), txq: Promise.resolve(), selfUntil: 0, jit: JIT_MIN, rxPending: 0, resumeMic, st: { under: 0, skip: 0, grew: 0 } };
     const mine = S;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -160,10 +160,12 @@
     for (let i = 0; i < pcm.length; i++) ch[i] = Core.mulawDec(pcm[i]) / 32768;
     const src = ctx.createBufferSource(); src.buffer = ab; src.connect(S.out);
     const now = ctx.currentTime; let head = S.heads.get(uid) || 0, jit = S.jit || JIT_MIN;
-    if (head < now + 0.01) {                                              // se quedó sin audio (o primer paquete): se rearma el colchón
-      if (head) S.jit = jit = Math.min(JIT_MAX, jit + 0.04);                // cada corte lo agranda un poco para que no se repita
+    if (head < now + 0.01) {                                              // se quedó sin audio (o primer paquete / vuelve a hablar tras una pausa)
+      const gap = now - head;
+      if (head && gap > 0.005 && gap < 0.3) { S.st.under++; S.jit = jit = Math.min(JIT_MAX, jit + 0.04); S.jitAt = Date.now(); render(true); }   // hablaba seguido y se acabó el audio: corte real → colchón más grande
+      else if (jit > JIT_MIN && Date.now() - (S.jitAt || 0) > 20000) { S.jit = jit = Math.max(JIT_MIN, jit - 0.02); S.jitAt = Date.now(); }  // 20 s sin cortes: vuelve a bajar el retraso
       head = now + jit;
-    } else if (head > now + jit + 0.6) return;                              // demasiado adelantado: se salta este paquete para no acumular retraso
+    } else if (head > now + jit + 0.5) { S.st.skip++; return; }           // demasiado adelantado: se salta este paquete para no acumular retraso
     src.start(head); S.heads.set(uid, head + ab.duration);
   }
 
@@ -226,7 +228,8 @@
       if (S !== mine || !mine.rk) return;
       const e = Core.epochOf(Date.now()), ek = await epochKey(e), me = H.me();
       const f = await Core.sealFrame(ek, ctxInfo(), me.id, mine.gen, e, mine.seq++, pcm);
-      const sock = H.socket(); if (sock && sock.connected) sock.volatile.emit('voice_frame', f);
+      const sock = H.socket();
+      if (sock && sock.connected) { const wb = sock.io && sock.io.engine && sock.io.engine.writeBuffer; if (!wb || wb.length < 30) sock.emit('voice_frame', f); }   // sin .volatile (se perdía con la conexión ocupada); si la cola ya está muy atrasada, se salta
     }).catch(() => {});
   }
   function stopStream() { if (S && S.stream) { S.stream.getTracks().forEach(t => t.stop()); S.stream = null; } }
@@ -346,6 +349,7 @@
     if (S.status !== 'on') { p.append(el('div', 'margin:6px 0', '⏳ Obteniendo la clave de la partida…')); p.append(bt('Cancelar', 'background:#3a4668;color:#fff;width:100%;margin-top:6px', () => leave())); return; }
     p.append(bt(S.mic ? '🔴 Micrófono ACTIVO (tocá para apagar)' : '🎤 Micrófono apagado (tocá para prender)', (S.mic ? 'background:#e5484d' : 'background:#2f80ff') + ';color:#fff;width:100%', toggleMic));
     p.append(el('div', 'font-size:11px;color:#7f8fb0;margin:4px 0 8px', 'Tip: apretá la tecla V una vez para prender el micrófono y otra para apagarlo. Mientras está prendido, solo se manda audio cuando hablás.'));
+    p.append(el('div', 'font-size:11px;color:#7f8fb0;margin-bottom:4px', '📶 Retraso de audio ~' + Math.round((S.jit || JIT_MIN) * 1000) + ' ms · cortes: ' + S.st.under + ' · saltados: ' + S.st.skip));
     p.append(el('div', 'font-size:11px;color:#9fb0d0;margin-bottom:8px', '🔑 Código de seguridad: ' + S.fp + ' · tiene que ser igual para todos (comparalo hablando).'));
     const me = H.me();
     const list = el('div', 'display:flex;flex-direction:column;gap:4px');
