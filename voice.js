@@ -18,8 +18,8 @@ const core = require('./crix-voice-core');
 
 const MAX_MEMBERS = 16;                 // personas en la voz de una misma sala (el audio crece con el cuadrado de este número)
 const FRAME_B64_MAX = 4000;             // un paquete de 100 ms pesa ~1,6 KB en base64
-const FRAMES_PER_SEC = 14;              // tope por persona (el cliente manda ~10 por segundo)
-const BYTES_PER_SEC = 40000;
+const FRAMES_PER_SEC = 40;              // tope por persona (el cliente manda ~10 por segundo; si el teléfono se traba y suelta una ráfaga, no se descarta nada)
+const BYTES_PER_SEC = 120000;
 const CLIP_FRAMES_MAX = 400;            // 30 s a 100 ms = 300
 const CLIP_RECENT_MS = 10 * 60 * 1000;  // solo se puede denunciar lo de los últimos 10 minutos
 const CLIP_KEEP_MS = 30 * 24 * 3600 * 1000;      // un clip sin revisar se borra a los 30 días

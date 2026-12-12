@@ -115,7 +115,7 @@ app.use('/api', async (req, res, next) => {
   } catch {}
   next();
 });
-app.get('/api/instance', (req, res) => res.json({ ok:true, build:CRIX_BUILD, instance:INSTANCE_TAG, uptime:Math.round(process.uptime()), maps:Object.keys(DB.maps).length, users:Object.keys(DB.users).length, persist:persist.enabled }));
+app.get('/api/instance', (req, res) => res.json({ ok:true, build:CRIX_BUILD, bid:BUILD_ID, instance:INSTANCE_TAG, uptime:Math.round(process.uptime()), maps:Object.keys(DB.maps).length, users:Object.keys(DB.users).length, persist:persist.enabled }));
 // Compresión gzip (asíncrona) de las respuestas JSON grandes: el catálogo de mapas pesa muchos MB sin comprimir.
 const zlib = require('zlib');
 app.use('/api', (req, res, next) => {
@@ -3966,6 +3966,7 @@ G('leave_game', (socket) => {
 
 io.on('connection', socket => {
   stats.total++;
+  socket.emit('crix_build', { bid: BUILD_ID });   // cada dispositivo compara con la versión que tiene cargada: si es otra, se reinicia solo
   for (const ev of Object.keys(gameHandlers)) socket.on(ev, (...args) => routeGame(socket, ev, args));   // sala, apps y avatares (ver gameHandlers)
   if (socket.data.user) socket.join(userRoom(socket.data.user.id));   // todos los dispositivos de la cuenta reciben sus avisos
 

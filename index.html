@@ -913,9 +913,11 @@ const CrixLoading = (() => {
   <div style="display:flex;gap:6px;margin-bottom:16px">
     <button class="filter-btn active" id="sf-games" onclick="switchSearchTab('games')">🎮 Juegos</button>
     <button class="filter-btn" id="sf-users" onclick="switchSearchTab('users')">👤 Usuarios</button>
+    <button class="filter-btn" id="sf-media" onclick="switchSearchTab('media')">🎬 Medios</button>
   </div>
   <div id="search-games-results" class="games-grid"></div>
   <div id="search-users-results" class="friends-grid" style="display:none"></div>
+  <div id="search-media-results" class="video-grid" style="display:none"></div>
 </div></div>
 </div>
 <!-- ═══ PROFILE ═══ -->
@@ -927,6 +929,7 @@ const CrixLoading = (() => {
 <div id="s-videos" class="screen">
 <div class="page"><div class="page-inner">
   <div class="section-hd"><div class="section-hd-accent" style="background:#ef4444"></div>Videos<div style="margin-left:auto;display:flex;gap:8px;align-items:center"><button class="btn btn-p" style="font-size:12px;padding:6px 14px" onclick="openUploadVideo()">+ Subir video</button></div></div>
+  <div style="display:flex;gap:8px;margin-bottom:10px"><input id="vid-search" type="search" placeholder="🔎 Buscar videos y medios…" oninput="vidSearch(this.value)" style="flex:1;min-width:0;padding:9px 12px;background:var(--bg3);border:1px solid var(--bg5);color:var(--text);font-size:14px;outline:none"></div>
   <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
     <button class="filter-btn active" onclick="vidFilter('all',this)">Todos</button>
     <button class="filter-btn" onclick="vidFilter('gaming',this)">🎮 Gaming</button>
@@ -3496,8 +3499,28 @@ function loadMoreDiscover(){discPage++;renderDiscover();}
 function discFilter(f, el) { document.querySelectorAll('#s-discover .filter-btn').forEach(button=>button.classList.remove('active'));if(el)el.classList.add('active');renderDiscover(f); }
 let searchQuery = ''; let searchTab = 'games';
 function doSearch(q) { q = (q || '').trim(); if (!q) return; searchQuery = q; document.getElementById('search-query-lbl').textContent = q; goTab('search'); runSearch(); }
-function runSearch() { const q = searchQuery.toLowerCase(); const allMaps = offOnly(Object.values(getMaps())); const allUsers = Object.values(getUsers()); const gResults = allMaps.filter(m => m.name.toLowerCase().includes(q) || (m.desc||'').toLowerCase().includes(q)); const uResults = allUsers.filter(u => (u.username||'').toLowerCase().includes(q)); renderGrid('search-games-results', gResults, 'hot'); const uEl = document.getElementById('search-users-results'); uEl.innerHTML = uResults.length ? uResults.map(u => renderUserCard(u)).join('') : '<div style="color:var(--text3);font-size:12px">Sin resultados.</div>'; if (q && !gResults.length && !uResults.length) { const gEl = document.getElementById('search-games-results'); if (gEl) gEl.innerHTML = '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', { query: searchQuery }) + '</div>'; uEl.innerHTML = ''; } }
-function switchSearchTab(tab) { searchTab = tab; document.getElementById('search-games-results').style.display = tab === 'games' ? 'grid' : 'none'; document.getElementById('search-users-results').style.display = tab === 'users' ? 'grid' : 'none'; document.getElementById('sf-games').classList.toggle('active', tab === 'games'); document.getElementById('sf-users').classList.toggle('active', tab === 'users'); }
+function videoMatches(v, q) {
+  if (!q) return true;
+  const hay = [v.title, v.desc, v.authorName, v.cat].concat(Array.isArray(v.tags) ? v.tags : []).map(x => String(x || '').toLowerCase()).join(' \n ');
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+function runSearch() {
+  const q = searchQuery.toLowerCase();
+  const allMaps = offOnly(Object.values(getMaps())), allUsers = Object.values(getUsers()), allVids = offOnly(getVideos(), 'video');
+  const gResults = allMaps.filter(m => m.name.toLowerCase().includes(q) || (m.desc||'').toLowerCase().includes(q));
+  const uResults = allUsers.filter(u => (u.username||'').toLowerCase().includes(q));
+  const mResults = allVids.filter(v => videoMatches(v, searchQuery)).sort((x, y) => new Date(y.created) - new Date(x.created));
+  const none = () => '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', { query: searchQuery }) + '</div>';
+  if (gResults.length) renderGrid('search-games-results', gResults, 'hot'); else document.getElementById('search-games-results').innerHTML = none();
+  document.getElementById('search-users-results').innerHTML = uResults.length ? uResults.map(u => renderUserCard(u)).join('') : none();
+  document.getElementById('search-media-results').innerHTML = mResults.length ? mResults.map(videoCardHtml).join('') : none();
+  // Se abre la primera pestaña que tenga algo (si ninguna, queda Juegos con la imagen)
+  switchSearchTab(gResults.length ? 'games' : uResults.length ? 'users' : mResults.length ? 'media' : 'games');
+}
+function switchSearchTab(tab) {
+  searchTab = tab;
+  [['games','grid'],['users','grid'],['media','grid']].forEach(([k, d]) => { const el = document.getElementById('search-' + k + '-results'); if (el) el.style.display = tab === k ? d : 'none'; const bt = document.getElementById('sf-' + k); if (bt) bt.classList.toggle('active', tab === k); });
+}
 let viewingUserId = null;
 function renderProfile(uid) {
   adminPanelOpen = false;
@@ -4524,7 +4547,7 @@ function toggleFolder(el) { el.classList.toggle('open'); }
 function typeIcon(t) { return {Block:'📦',Sphere:'🔵',Cylinder:'⬭',Wedge:'◥',TrussPart:'⊞',Spawn:'⚑',NPC:'🤖',ImportedMesh:'🧩',Sound:'🔊'}[t]||'📦'; }
 function updateStStatus() { document.getElementById('stu-status').textContent = `${stParts.length} partes · ${stScripts.length} scripts · #${stMapId||'?'}`; }
 function delScript(id) { if(!stScripts.some(s=>s.id===id))return;recordStudioHistory();stScripts = stScripts.filter(s => s.id !== id); refreshExplorer(); }
-function stuSave() { if(typeof stPhys!=='undefined'&&stPhys.on)stuTogglePhysics(); saveActiveScript(); if (!stMapId) return; const maps = getMaps(); if (!maps[stMapId]) { showToast('Error: mapa no encontrado'); return; } maps[stMapId].parts = stParts.map(p => ({...p.data})); maps[stMapId].scripts = stScripts.map(s => ({...s})); maps[stMapId].settings = {...stSettings}; maps[stMapId].guis = JSON.parse(JSON.stringify(stGuis)); maps[stMapId].maxPlayers = Math.max(1,Math.min(200,Number(stSettings.maxPlayers)||50)); maps[stMapId].textureNames = {...stTexNames}; setMaps(maps); showToast((CLOUD_READY && ME && DB.get('token')) ? '💾 Guardado' : '💾 Guardado solo en este navegador: inicia sesión para que el juego publicado use estos cambios y scripts'); if (Object.keys(stTexData).length) setTimeout(stPushTextures, 900); }
+function stuSave(silent) { silent = silent === true; if(typeof stPhys!=='undefined'&&stPhys.on)stuTogglePhysics(); saveActiveScript(); if (!stMapId) return; const maps = getMaps(); if (!maps[stMapId]) { if (!silent) showToast('Error: mapa no encontrado'); return; } maps[stMapId].parts = stParts.map(p => ({...p.data})); maps[stMapId].scripts = stScripts.map(s => ({...s})); maps[stMapId].settings = {...stSettings}; maps[stMapId].guis = JSON.parse(JSON.stringify(stGuis)); maps[stMapId].maxPlayers = Math.max(1,Math.min(200,Number(stSettings.maxPlayers)||50)); maps[stMapId].textureNames = {...stTexNames}; setMaps(maps); if (!silent) showToast((CLOUD_READY && ME && DB.get('token')) ? '💾 Guardado' : '💾 Guardado solo en este navegador: inicia sesión para que el juego publicado use estos cambios y scripts'); if (Object.keys(stTexData).length) setTimeout(stPushTextures, 900); }
 let _stuTestBusy = false;
 async function stuTest() {
   if (_stuTestBusy) return;
@@ -5854,6 +5877,7 @@ function netConnect() {
     clearTimeout(window._crixNetDown);
     window._crixNetDown=setTimeout(()=>{if(socket&&!socket.connected){window._crixNetWarned=true;window.CrixConsole&&CrixConsole.warn('Red','Sin conexión con el servidor ('+reason+'). Reintentando…');}},6000);
   });
+  socket.on('crix_build',d=>{try{crixBuildSeen(d&&d.bid);}catch(_){}});
   socket.on('connect_error',(err)=>{
     netConnected=false;updateNetPill('🟡','Sin servidor');
     if(err&&(err.message==='REGION_BLOCKED'||(err.data&&err.data.code==='REGION_BLOCKED'))){try{crixShowRegionBlocked(err.data);}catch(_){}}
@@ -6484,16 +6508,23 @@ function vidFilter(f, el) {
   if (el) el.classList.add('active');
   renderVideos();
 }
+let _vidQuery = '';
+function vidSearch(v) { _vidQuery = String(v || '').trim(); renderVideos(); }
 function renderVideos() {
   const el = document.getElementById('video-grid'); if (!el) return;
   let vids = offOnly(getVideos(), 'video');
   if (_vidFilter !== 'all') vids = vids.filter(v => v.cat === _vidFilter);
+  if (_vidQuery) vids = vids.filter(v => videoMatches(v, _vidQuery));
   vids = vids.sort((a,b) => new Date(b.created) - new Date(a.created));
+  if (!vids.length && _vidQuery) { el.innerHTML = '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', { query: _vidQuery }) + '</div>'; return; }
   if (!vids.length) {
     el.innerHTML = crixOffline() ? offEmpty('videos') : '<div style="color:var(--text3);font-size:13px;grid-column:1/-1;padding:20px 0;text-align:center">Sin videos todavía. ¡Subí el primero!</div>';
     return;
   }
-  el.innerHTML = vids.map(v => {
+  el.innerHTML = vids.map(videoCardHtml).join('');
+}
+function videoCardHtml(v) {
+  {
     const views = v.views || 0;
     const likes = (v.likes || []).length;
     const canDel = ME && (v.authorId === ME.id || isAdmin());
@@ -6514,7 +6545,7 @@ function renderVideos() {
       (ME && v.authorId === ME.id && !v.classification ? '<button class="btn btn-p" style="font-size:12px;width:100%;margin:6px 0" onclick="event.stopPropagation();clsReclassifyVideo(\'' + v.id + '\')">🏷️ Clasificar (borrador)</button>' : '') +
       '<div class="video-author" style="display:flex;align-items:center;gap:5px" onclick="goTab(\'profile\',\'' + v.authorId + '\')">' + authAv(v.authorId, v.authorName, 18) + '<span>' + esc(v.authorName) + '</span></div>' +
       '</div></div>';
-  }).join('');
+  }
 }
 async function openVideoPlayer(vid) {
   const vids = getVideos();
@@ -7558,11 +7589,68 @@ function notifAfterLogin() {
   setTimeout(notifBannerShow, 4000);
   if (_pendingNotif) setTimeout(() => { const m = _pendingNotif; _pendingNotif = null; handleNotifAction(m); }, 900);
 }
+// ═══ Actualización forzada ═══
+// Cuando sale una versión nueva de Crix, todos los dispositivos se reinician solos (también la app instalada): así nadie se queda con código viejo.
+// La versión llega por Socket.IO ('crix_build', al conectarse o reconectarse tras un deploy) y también se consulta al volver a la pestaña y cada 90 s.
+// Antes de reiniciar, se guarda lo que se estaba editando (juego del editor 3D con sus scripts, o app HTML) y se espera a que suba al servidor.
+async function crixSaveEditsBeforeReload() {
+  try {
+    // Editor de juegos: solo si el editor está a la vista y el juego quedó cargado (si no, se podría pisar con algo vacío).
+    if (document.getElementById('s-studio')?.classList.contains('active') && typeof stMapId !== 'undefined' && stMapId && typeof stParts !== 'undefined') {
+      const m = getMaps()[stMapId];
+      if (m && !m.partial && (stParts.length || !(m.parts || []).length)) stuSave(true);
+    }
+  } catch (e) { console.warn('[AUTOGUARDADO] juego:', e && e.message); }
+  try {
+    // Editor de apps HTML (ventana abierta): se guarda el código tal como está, sin pasar por el formulario de clasificación.
+    if (document.getElementById('mo-app-editor')?.classList.contains('open') && typeof stMapId !== 'undefined' && stMapId) {
+      const maps = getMaps(), app = maps[stMapId], src = document.getElementById('app-source')?.value || '';
+      if (app && teamCanEdit(app) && src.trim()) {
+        app.kind = 'app'; app.isHtmlGame = true; app.htmlContent = src;
+        app.name = (document.getElementById('app-name')?.value || '').trim().slice(0, 80) || app.name || 'Mi App';
+        app.privacy = document.getElementById('app-privacy')?.value === 'private' ? 'private' : 'public';
+        app.updated = new Date().toISOString(); setMaps(maps);
+      }
+    }
+  } catch (e) { console.warn('[AUTOGUARDADO] app:', e && e.message); }
+  // Espera (máx. 8 s) a que terminen las subidas en curso: si se reinicia antes, el servidor se queda con la copia vieja.
+  try {
+    const pend = Object.values(MAP_UPLOADS).slice();
+    if (typeof stTexData !== 'undefined' && Object.keys(stTexData).length && typeof stPushTextures === 'function') pend.push(stPushTextures());
+    if (pend.length) await Promise.race([Promise.allSettled(pend), new Promise(r => setTimeout(r, 8000))]);
+  } catch (_) {}
+}
+async function crixForceUpdate() {
+  if (window.__crixReloading) return;
+  try { const t = Number(sessionStorage.getItem('crix_upd_t') || 0); if (Date.now() - t < 20000) return; sessionStorage.setItem('crix_upd_t', String(Date.now())); } catch (_) {}   // anti-bucle (p. ej. en pleno deploy con dos versiones a la vez)
+  window.__crixReloading = true;
+  try { if (window.CrixVoice && CrixVoice.isActive()) CrixVoice.leave(); } catch (_) {}
+  try {
+    const o = document.createElement('div'); o.id = 'crix-upd';
+    o.style.cssText = 'position:fixed;inset:0;z-index:100001;background:#07112a;color:#e4ecfa;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font:700 18px system-ui,sans-serif;text-align:center;padding:20px';
+    o.innerHTML = '<div style="font-size:40px">🔄</div><div>Crix se actualizó. Guardando lo que editabas y reiniciando…</div>';
+    document.body.appendChild(o);
+  } catch (_) {}
+  await crixSaveEditsBeforeReload();
+  setTimeout(() => { try { navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); } catch (_) {} location.reload(); }, 400);
+}
+function crixBuildSeen(bid) {
+  if (!bid) return;
+  if (!window.__crixBuildId) { window.__crixBuildId = bid; return; }   // la primera que se ve es la de esta carga
+  if (window.__crixBuildId !== bid) crixForceUpdate();
+}
+async function crixCheckBuild() {
+  try { const r = await fetch('/api/instance', { cache: 'no-store' }); const j = await r.json(); if (j && j.bid) crixBuildSeen(j.bid); } catch (_) {}
+}
+crixCheckBuild();
+setInterval(crixCheckBuild, 90000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) crixCheckBuild(); });
+window.addEventListener('online', crixCheckBuild);
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
   const d = e.data || {};
   if (d.crixNotif) handleNotifAction(d);
   if (d.crixResubscribe) pushSync();
-  if (d.crixUpdated && !window.__crixReloading) { window.__crixReloading = true; try { showToast('🔄 Crix se actualizó. Recargando…', 1500); } catch (_) {} setTimeout(() => location.reload(), 1500); }
+  if (d.crixUpdated) crixForceUpdate();
 });
 // ════════════════════════════════════════════════════════════════
 // ════════════════════════════════════════════════════════════════
@@ -11265,6 +11353,8 @@ const ROWS = [
   ["Ese juego no existe o es privado","That game doesn't exist or is private","Esse jogo não existe ou é privado","Ce jeu n'existe pas ou est privé","Dieses Spiel existiert nicht oder ist privat","Quel gioco non esiste o è privato"],
   ["Ese video no existe o es privado","That video doesn't exist or is private","Esse vídeo não existe ou é privado","Cette vidéo n'existe pas ou est privée","Dieses Video existiert nicht oder ist privat","Quel video non esiste o è privato"],
   ["Ese usuario no existe","That user doesn't exist","Esse usuário não existe","Cet utilisateur n'existe pas","Dieser Nutzer existiert nicht","Quell'utente non esiste"],
+  ["Crix se actualizó. Guardando lo que editabas y reiniciando…", "Crix was updated. Saving what you were editing and restarting…", "O Crix foi atualizado. Salvando o que você estava editando e reiniciando…", "Crix a été mis à jour. Enregistrement de ce que tu modifiais et redémarrage…", "Crix wurde aktualisiert. Speichere, was du bearbeitet hast, und starte neu…", "Crix è stato aggiornato. Salvo ciò che stavi modificando e riavvio…"],
+  ["🎬 Medios", "🎬 Media", "🎬 Mídias", "🎬 Médias", "🎬 Medien", "🎬 Media"],
   ["No encontramos eso", "We couldn’t find that", "Não encontramos isso", "Nous n’avons pas trouvé ça", "Das haben wir nicht gefunden", "Non abbiamo trovato questo"],
   ["Volver al inicio", "Back to home", "Voltar ao início", "Retour à l’accueil", "Zurück zur Startseite", "Torna alla home"],
   ["Sin resultados", "No results", "Sem resultados", "Aucun résultat", "Keine Ergebnisse", "Nessun risultato"],

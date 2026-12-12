@@ -18,6 +18,8 @@
   let H = { socket: () => null, me: () => null, token: () => '', toast: m => console.log(m) };
   let S = null;                                      // sesión de voz actual (null = fuera de la voz)
   let room = null, avail = false, ui = null, panelOpen = false;
+  let sharedCtx = null;                              // el AudioContext se reutiliza entre reconexiones (crearlo de nuevo en iOS exige un toque)
+  const JIT_MIN = 0.16, JIT_MAX = 0.5;               // colchón contra el jitter: arranca en 160 ms y crece solo si el audio se corta
   const rx = new Map();                              // uid → [{t,e,q,g,k,n,c,tag}]
   let modKey = null;
 
@@ -49,16 +51,18 @@
   }
 
   // ── conexión a la voz ──
-  async function join() {
+  async function join(opts) {
+    const resumeMic = !!(opts && opts.resumeMic === true);
     const sock = H.socket(), me = H.me();
     if (S || !sock || !me || !room) return;
     if (!window.crypto || !crypto.subtle) return H.toast('Tu navegador no permite audio cifrado en esta página');
     bind(sock);
-    S = { gen: null, rk: null, sid: null, keys: new Map(), members: new Map(), mic: false, status: 'joining', seq: 0, fp: '', ctx: null, heads: new Map(), gains: new Map(), askTimer: null, rxq: Promise.resolve(), txq: Promise.resolve(), selfUntil: 0 };
+    S = { gen: null, rk: null, sid: null, keys: new Map(), members: new Map(), mic: false, status: 'joining', seq: 0, fp: '', ctx: null, heads: new Map(), gains: new Map(), askTimer: null, rxq: Promise.resolve(), txq: Promise.resolve(), selfUntil: 0, jit: JIT_MIN, rxPending: 0, resumeMic };
     const mine = S;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      S.ctx = new AC(); if (S.ctx.state === 'suspended') S.ctx.resume().catch(() => {});
+      if (!sharedCtx || sharedCtx.state === 'closed') sharedCtx = new AC({ latencyHint: 'balanced' });
+      S.ctx = sharedCtx; if (S.ctx.state === 'suspended') S.ctx.resume().catch(() => {});
       S.out = S.ctx.createGain(); S.out.gain.value = 1; S.out.connect(S.ctx.destination);
       S.mykeys = await Core.newMemberKeys();
     } catch (e) { teardown(); return H.toast('No se pudo iniciar el audio'); }
@@ -79,6 +83,7 @@
     S.fp = await Core.fingerprint(S.rk, S.gen); S.status = 'on';
     H.socket().emit('voice_ready');
     render();
+    if (S.resumeMic) { S.resumeMic = false; startMic(); }   // volvió la conexión: el micrófono se vuelve a prender solo
   }
   function askKey(n) {
     if (!S || S.rk) return;
@@ -93,13 +98,14 @@
   function leave(why) {
     const sock = H.socket();
     if (S && sock) { try { sock.emit('voice_leave'); } catch (_) {} }
-    teardown();
+    teardown(true);
     if (why) H.toast(why);
   }
-  function teardown() {
+  function teardown(closeCtx) {
     if (S) {
       clearTimeout(S.askTimer); stopMic();
-      try { S.ctx && S.ctx.close(); } catch (_) {}
+      try { S.out && S.out.disconnect(); } catch (_) {}
+      if (closeCtx) { try { sharedCtx && sharedCtx.close(); } catch (_) {} sharedCtx = null; }
     }
     S = null; rx.clear(); render();
   }
@@ -124,10 +130,16 @@
       const giver = S.members.get(from); if (!giver) return;
       try { S.rk = await Core.unwrapKeyFrom(S.mykeys.priv, giver.pub, wrapped, ctxInfo(), from, S.sid); await gotKey(); } catch (_) { S.rk = null; }
     });
-    sock.on('voice_frame', f => { if (S && S.rk) S.rxq = S.rxq.then(() => receive(f)).catch(() => {}); });
-    sock.on('voice_closed', ({ why }) => { if (S) { teardown(); H.toast(why === 'gone' ? '🎙️ Se borró el juego' : '🎙️ El creador apagó el chat de voz'); } });
+    sock.on('voice_frame', f => {
+      if (!S || !S.rk) return;
+      // Si el dispositivo se trabó y se acumularon paquetes, se descartan los más viejos: mejor un saltito que audio atrasado.
+      if (S.rxPending > 25) return;
+      const mine = S; S.rxPending++;
+      S.rxq = S.rxq.then(() => receive(f)).catch(() => {}).then(() => { mine.rxPending--; });
+    });
+    sock.on('voice_closed', ({ why }) => { if (S) { teardown(true); H.toast(why === 'gone' ? '🎙️ Se borró el juego' : '🎙️ El creador apagó el chat de voz'); } });
     sock.on('voice_available', ({ on }) => { avail = !!on; if (!on && S) teardown(); render(); });
-    sock.on('disconnect', () => { if (S) { const hadMic = S.mic; teardown(); room && (room.rejoin = { hadMic }); } });
+    sock.on('disconnect', () => { if (S) { const hadMic = S.mic; teardown(false); room && (room.rejoin = { hadMic }); } });
   }
   async function receive(f) {
     if (!S || !S.rk || f.g !== S.gen || !f.uid || !f.c) return;
@@ -147,8 +159,11 @@
     const ab = ctx.createBuffer(1, pcm.length, RATE), ch = ab.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) ch[i] = Core.mulawDec(pcm[i]) / 32768;
     const src = ctx.createBufferSource(); src.buffer = ab; src.connect(S.out);
-    const now = ctx.currentTime; let head = S.heads.get(uid) || 0;
-    if (head < now + 0.02 || head > now + 0.8) head = now + 0.14;       // colchón de ~140 ms contra el jitter
+    const now = ctx.currentTime; let head = S.heads.get(uid) || 0, jit = S.jit || JIT_MIN;
+    if (head < now + 0.01) {                                              // se quedó sin audio (o primer paquete): se rearma el colchón
+      if (head) S.jit = jit = Math.min(JIT_MAX, jit + 0.04);                // cada corte lo agranda un poco para que no se repita
+      head = now + jit;
+    } else if (head > now + jit + 0.6) return;                              // demasiado adelantado: se salta este paquete para no acumular retraso
     src.start(head); S.heads.set(uid, head + ab.duration);
   }
 
@@ -160,15 +175,15 @@
       S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     } catch (e) { if (S) S.micPending = false; return H.toast('🎤 Sin acceso al micrófono'); }
     if (!S || S.mic) { stopStream(); return; }
-    S.micPending = false;
     const ctx = S.ctx; if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    const src = ctx.createMediaStreamSource(S.stream), proc = ctx.createScriptProcessor(2048, 1, 1), zero = ctx.createGain(); zero.gain.value = 0;
+    const src = ctx.createMediaStreamSource(S.stream), zero = ctx.createGain(); zero.gain.value = 0;
     const down = ctx.sampleRate === RATE ? null : new Down(ctx.sampleRate, RATE);
     const acc = new Float32Array(FRAME); let n = 0, hang = 0;
     const mine = S;
-    proc.onaudioprocess = e => {
+    // Procesa un bloque de audio del micrófono: lo baja a 12 kHz, detecta si hablás y manda paquetes de 100 ms.
+    const handle = input => {
       if (S !== mine || !mine.mic) { n = 0; return; }
-      const input = e.inputBuffer.getChannelData(0), f = down ? down.push(input) : input;
+      const f = down ? down.push(input) : input;
       for (let i = 0; i < f.length; i++) {
         acc[n++] = f[i];
         if (n === FRAME) {
@@ -181,8 +196,29 @@
         }
       }
     };
-    src.connect(proc); proc.connect(zero); zero.connect(ctx.destination);
-    S.mic = true; S.micNodes = [src, proc, zero]; render(); H.toast('🎙️ Micrófono ACTIVADO');
+    // El micrófono se captura en un AudioWorklet (hilo de audio aparte): así el juego en 3D no lo traba ni le corta paquetes.
+    // Si el navegador no lo soporta, se usa el método viejo (ScriptProcessor, en el hilo principal).
+    let nodes = null;
+    try {
+      if (ctx.audioWorklet && typeof AudioWorkletNode === 'function') {
+        if (!ctx.__crixMicMod) {
+          const code = "class M extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0}process(i){const c=i[0]&&i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===1024){this.port.postMessage(this.b);this.b=new Float32Array(1024);this.n=0}}}return true}}registerProcessor('crix-mic',M)";
+          const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+          try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+          ctx.__crixMicMod = true;
+        }
+        if (S !== mine) return;   // se salió de la voz mientras cargaba (teardown ya apagó el micrófono)
+        const node = new AudioWorkletNode(ctx, 'crix-mic', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+        node.port.onmessage = e => handle(e.data);
+        src.connect(node); node.connect(zero); zero.connect(ctx.destination); nodes = [src, node, zero];
+      }
+    } catch (_) { nodes = null; }
+    if (!nodes) {
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      proc.onaudioprocess = e => handle(e.inputBuffer.getChannelData(0));
+      src.connect(proc); proc.connect(zero); zero.connect(ctx.destination); nodes = [src, proc, zero];
+    }
+    S.micPending = false; S.mic = true; S.micNodes = nodes; render(); H.toast('🎙️ Micrófono ACTIVADO');
   }
   function sendFrame(mine, pcm) {
     mine.selfUntil = Date.now() + 350; speakingTick();
@@ -203,6 +239,8 @@
     if (!S || S.status !== 'on') return;
     if (S.mic) { stopMic(); render(); H.toast('🔇 Micrófono apagado'); } else startMic();
   }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && sharedCtx && sharedCtx.state === 'suspended') sharedCtx.resume().catch(() => {}); });
 
   // Tecla V: prende / apaga el micrófono (no actúa mientras escribís en un campo de texto).
   const typing = () => { const t = document.activeElement; return !!t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable); };
@@ -335,7 +373,7 @@
       room = { mapId: d.mapId, instanceId: d.instanceId }; avail = !!d.voice;
       const sock = H.socket(); if (sock) bind(sock);
       render();
-      if (same && prev && avail && !S) join();                       // volvió la conexión: vuelve a entrar a la voz (con el micrófono apagado)
+      if (same && prev && avail && !S) join({ resumeMic: !!prev.hadMic });   // volvió la conexión: vuelve a entrar a la voz y, si lo tenías prendido, el micrófono se prende solo
     },
     onLeftGame() { if (S) leave(); room = null; avail = false; panelOpen = false; render(); },
     isActive: () => !!S, join, leave, buildClip, openClipLocal, playClip, stopClip,

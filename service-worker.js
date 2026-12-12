@@ -5,7 +5,8 @@ const BUILD = '__CRIX_BUILD__';
 const ICON = '/icons/icon-192.png';
 const BADGE = '/icons/badge-72.png';
 
-self.addEventListener('install', () => { self.skipWaiting(); });
+let REPLACED = false;   // ¿había ya un service worker activo? Entonces esto es una actualización
+self.addEventListener('install', () => { REPLACED = !!(self.registration && self.registration.active); self.skipWaiting(); });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
@@ -17,7 +18,7 @@ self.addEventListener('activate', event => {
     } catch (_) {}
     await self.clients.claim();
     // Si había cachés viejos, las pestañas abiertas se recargan una vez para dejar de usar archivos guardados.
-    if (had) (await self.clients.matchAll({ type: 'window' })).forEach(c => c.postMessage({ crixUpdated: true, build: BUILD }));
+    if (had || REPLACED) (await self.clients.matchAll({ type: 'window' })).forEach(c => c.postMessage({ crixUpdated: true, build: BUILD }));
   })());
 });
 
