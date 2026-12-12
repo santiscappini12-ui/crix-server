@@ -73,6 +73,9 @@ const LIM = {
   rig: envMB('CRIX_MAX_RIG_MB', 40),            // un modelo con huesos (personaje)
   sound: envMB('CRIX_MAX_SOUND_MB', 1048576),      // un audio (música larga incluida)
 };
+// Crix no está disponible en China (configurable con CRIX_BLOCKED_COUNTRIES). Va antes que cualquier otra ruta.
+const geoblock = require('./geoblock');
+app.use(geoblock.middleware((...a) => fetchJson(...a)));
 app.use(express.json({ limit: LIM.json }));
 // Los listados de la API nunca se cachean (ni en el navegador ni en un proxy): cada cliente ve lo último que hay.
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -1251,6 +1254,7 @@ function canReadVideo(video, user) {
   return owner;
 }
 
+io.use(geoblock.socket((...a) => fetchJson(...a)));
 io.use(async (socket, next) => {
   const token = socket.handshake.auth?.token;
   if (!token) { socket.data.user = null; return next(); }

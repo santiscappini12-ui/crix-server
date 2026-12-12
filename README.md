@@ -846,3 +846,15 @@ si está «Quieto» (no pasea) y sus propias animaciones por estado (idle/walk/r
 con ese modelo, que se articula con el Animador (`game.animate(id, { avatar: 'Nombre' })`, pistas de huesos), con scripts (`game.setBone`, `game.playAnimation`) o con clips del `.glb`.
 Scripts: `game.setCharacter(objetivo, 'rg_…'|null)` cambia el modelo y `game.setAnimate(objetivo, { walk: {t:'crix', id:'…'} } | null)` cambia el Animate en vivo.
 Datos del NPC: `rigId`, `rigYaw`, `still`, `anims`.
+
+## Disponibilidad por país
+
+Crix **no está disponible** en los países de `COUNTRY_REASONS` (`geoblock.js`), y cada uno lleva su razón, que también se muestra en la página de bloqueo y en la respuesta de la API:
+
+- **Japón (`JP`)**: el Código Penal (art. 175) exige censurar los genitales en el contenido explícito y Crix no lo censura. No es un bloqueo por falta de libertad de expresión.
+- **Países «No libres» según Freedom House (Freedom in the World 2026)**: China, Rusia, Bielorrusia, Azerbaiyán, Tayikistán, Myanmar, Sudán, República Centroafricana, Siria, Gabón, Nicaragua, Venezuela, Mali, Burkina Faso, Turquía e Irán. **La lista es parcial**: Freedom House clasifica 59 países como «No libres» y aquí solo están los que se pudieron verificar; para completarla, agregá los códigos a `COUNTRY_REASONS`.
+- **Prohibición o bloqueo nacional de pornografía** (choca con el contenido +18): Irán, Arabia Saudita, Iraq, Indonesia, Bangladesh, Uganda y Nauru.
+
+Detección: cabeceras del CDN/hosting (`cf-ipcountry`, etc.) o geolocalización por IP. Responde `451` (página en chino, japonés, inglés y español; en la API `{code:'REGION_BLOCKED', country, reasons}`) y rechaza Socket.IO. `/healthz` queda exento. Si no se puede determinar el país, se deja pasar.
+
+`CRIX_BLOCKED_COUNTRIES` **reemplaza** la lista (códigos ISO separados por comas; vacío = no bloquear a nadie). Para que sea fiable, poné el servidor detrás de un CDN que ponga la cabecera de país (p. ej. Cloudflare): las cabeceras enviadas directamente por el cliente se pueden falsear.

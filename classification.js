@@ -307,9 +307,11 @@ const GEO_APIS = [
   { url: ip => `https://ipapi.co/${encodeURIComponent(ip)}/json/`, read: j => j && !j.error && j.country_code },
   { url: ip => `https://api.country.is/${encodeURIComponent(ip)}`, read: j => j && j.country },
 ];
-async function detectCountry(req, fetchJson) {
+// `anyIso`: acepta cualquier código ISO de 2 letras (lo usa el bloqueo por país); por defecto solo los países con clasificación propia.
+async function detectCountry(req, fetchJson, anyIso = false) {
+  const valid = anyIso ? (c => /^[A-Za-z]{2}$/.test(String(c || '').trim()) ? String(c).trim().toUpperCase() : null) : countryOf;
   for (const h of GEO_HEADERS) {
-    const v = countryOf(req.headers[h]);
+    const v = valid(req.headers[h]);
     if (v && v !== 'XX') return { country: v, source: h };
   }
   const ip = clientIp(req);
@@ -318,7 +320,7 @@ async function detectCountry(req, fetchJson) {
   if (hit && Date.now() - hit.at < GEO_TTL) return { country: hit.country, source: 'cache' };
   for (const api of GEO_APIS) {
     try {
-      const code = countryOf(api.read(await fetchJson(api.url(ip), {}, 2500)));
+      const code = valid(api.read(await fetchJson(api.url(ip), {}, 2500)));
       if (code) {
         if (geoCache.size > 5000) geoCache.clear();
         geoCache.set(ip, { country: code, at: Date.now() });
