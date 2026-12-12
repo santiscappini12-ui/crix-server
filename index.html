@@ -889,6 +889,7 @@ const CrixLoading = (() => {
 <div class="page"><div class="page-inner">
   <div class="discover-banner"><img src="/discover-banner.jpg" width="836" height="465" alt="Editá tus juegos en Crix y Crix Hub" decoding="async"></div>
   <div class="section-hd"><div class="section-hd-accent" style="background:var(--yellow)"></div>Descubrir</div>
+  <div style="display:flex;gap:8px;margin-bottom:10px"><input id="disc-search" type="search" placeholder="🔎 Buscar juegos…" oninput="discSearch(this.value)" style="flex:1;min-width:0;padding:9px 12px;background:var(--bg3);border:1px solid var(--bg5);color:var(--text);font-size:14px;outline:none"></div>
   <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
     <button class="filter-btn active" onclick="discFilter('all',this)">Todos</button>
     <button class="filter-btn" onclick="discFilter('popular',this)">🔥 Populares</button>
@@ -900,6 +901,7 @@ const CrixLoading = (() => {
   <div class="games-grid" id="grid-discover"></div>
   <div style="display:flex;justify-content:center;margin:14px 0 24px"><button class="btn btn-g" id="discover-load-more" onclick="loadMoreDiscover()" style="display:none">Mostrar más creaciones</button></div>
   <div class="section-hd" style="margin-top:8px"><div class="section-hd-accent" style="background:var(--acc3)"></div>Creadores<span class="section-sub">Usuarios activos</span></div>
+  <div style="display:flex;gap:8px;margin-bottom:10px"><input id="creator-search" type="search" placeholder="🔎 Buscar cuentas…" oninput="creatorSearch(this.value)" style="flex:1;min-width:0;padding:9px 12px;background:var(--bg3);border:1px solid var(--bg5);color:var(--text);font-size:14px;outline:none"></div>
   <div class="friends-grid" id="grid-creators"></div>
 </div></div>
 </div>
@@ -3480,25 +3482,43 @@ function exitIframe() {
   document.getElementById('s-home').classList.add('active');
   document.getElementById('nav').style.display = 'flex';
 }
-let discCurrentFilter = 'all', discPage = 1;
+let discCurrentFilter = 'all', discPage = 1, discQuery = '', creatorQuery = '';
 function renderDiscover(filter) {
   if(filter){discCurrentFilter=filter;discPage=1;}
   const allMaps=offOnly(Object.values(getMaps()));let filtered=allMaps;
   if(discCurrentFilter==='popular')filtered=[...allMaps].sort((a,b)=>(b.plays||0)-(a.plays||0));
   else if(discCurrentFilter==='new')filtered=[...allMaps].sort((a,b)=>new Date(b.created)-new Date(a.created));
   else if(discCurrentFilter!=='all')filtered=allMaps.filter(map=>map.genre===discCurrentFilter);
-  const pageSize=24;renderGrid('grid-discover',filtered.slice(0,discPage*pageSize),'hot');
+  if(discQuery)filtered=filtered.filter(map=>gameMatches(map,discQuery));
+  const pageSize=24;
+  if(!filtered.length&&(discQuery||discCurrentFilter!=='all')&&!crixOffline()){
+    const g=document.getElementById('grid-discover');
+    if(g)g.innerHTML='<div style="grid-column:1/-1">'+crixNotFoundHtml('Sin resultados','No se encontró nada para tu búsqueda.',discQuery?{query:discQuery}:{})+'</div>';
+  }else renderGrid('grid-discover',filtered.slice(0,discPage*pageSize),'hot');
   const more=document.getElementById('discover-load-more');if(more)more.style.display=filtered.length>discPage*pageSize?'':'none';
-  const users=getUsers(),active=crixOffline()?[]:Object.values(users).filter(user=>user.id!==ME.id&&!user.banned);
+  const users=getUsers(),allActive=crixOffline()?[]:Object.values(users).filter(user=>user.id!==ME.id&&!user.banned);
+  const active=creatorQuery?allActive.filter(user=>userMatches(user,creatorQuery)):allActive;
   const el=document.getElementById('grid-creators');if(el){
+    if(!active.length&&creatorQuery){el.innerHTML='<div style="grid-column:1/-1">'+crixNotFoundHtml('Sin resultados','No se encontró nada para tu búsqueda.',{query:creatorQuery})+'</div>';return;}
     if(!active.length){el.innerHTML='<div style="color:var(--text3);font-size:12px">Todavía no hay otros creadores.</div>';return;}
     el.innerHTML=active.map(user=>`<div class="friend-card" onclick="renderProfile('${user.id}');goTab('profile','${user.id}')"><div class="friend-av" style="background:${profileAvatarSrc(user)?'transparent':(user.color||'#2f80ff')}">${avatarInnerHtml(user)}</div><div style="font-size:12px;font-weight:700">${esc(user.username)}</div><div style="font-size:9px;color:var(--text3)">#${user.id}</div></div>`).join('');
   }
 }
 function loadMoreDiscover(){discPage++;renderDiscover();}
+function userMatches(u,q){
+  const hay=[u.username,u.id].map(x=>String(x||'').toLowerCase().replace(/^#/,'')).join(' \n ');
+  return q.toLowerCase().replace(/^#/,'').split(/\s+/).filter(Boolean).every(w=>hay.includes(w));
+}
+function creatorSearch(v){creatorQuery=String(v||'').trim();renderDiscover();}
+function discSearch(v){discQuery=String(v||'').trim();discPage=1;renderDiscover();}
 function discFilter(f, el) { document.querySelectorAll('#s-discover .filter-btn').forEach(button=>button.classList.remove('active'));if(el)el.classList.add('active');renderDiscover(f); }
 let searchQuery = ''; let searchTab = 'games';
 function doSearch(q) { q = (q || '').trim(); if (!q) return; searchQuery = q; document.getElementById('search-query-lbl').textContent = q; goTab('search'); runSearch(); }
+function gameMatches(m, q) {
+  if (!q) return true;
+  const hay = [m.name, m.desc, m.authorName, m.genre].concat(Array.isArray(m.tags) ? m.tags : []).map(x => String(x || '').toLowerCase()).join(' \n ');
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
 function videoMatches(v, q) {
   if (!q) return true;
   const hay = [v.title, v.desc, v.authorName, v.cat].concat(Array.isArray(v.tags) ? v.tags : []).map(x => String(x || '').toLowerCase()).join(' \n ');
@@ -3507,7 +3527,7 @@ function videoMatches(v, q) {
 function runSearch() {
   const q = searchQuery.toLowerCase();
   const allMaps = offOnly(Object.values(getMaps())), allUsers = Object.values(getUsers()), allVids = offOnly(getVideos(), 'video');
-  const gResults = allMaps.filter(m => m.name.toLowerCase().includes(q) || (m.desc||'').toLowerCase().includes(q));
+  const gResults = allMaps.filter(m => gameMatches(m, searchQuery));
   const uResults = allUsers.filter(u => (u.username||'').toLowerCase().includes(q));
   const mResults = allVids.filter(v => videoMatches(v, searchQuery)).sort((x, y) => new Date(y.created) - new Date(x.created));
   const none = () => '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', { query: searchQuery }) + '</div>';
@@ -6516,7 +6536,7 @@ function renderVideos() {
   if (_vidFilter !== 'all') vids = vids.filter(v => v.cat === _vidFilter);
   if (_vidQuery) vids = vids.filter(v => videoMatches(v, _vidQuery));
   vids = vids.sort((a,b) => new Date(b.created) - new Date(a.created));
-  if (!vids.length && _vidQuery) { el.innerHTML = '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', { query: _vidQuery }) + '</div>'; return; }
+  if (!vids.length && (_vidQuery || _vidFilter !== 'all') && !crixOffline()) { el.innerHTML = '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', _vidQuery ? { query: _vidQuery } : {}) + '</div>'; return; }
   if (!vids.length) {
     el.innerHTML = crixOffline() ? offEmpty('videos') : '<div style="color:var(--text3);font-size:13px;grid-column:1/-1;padding:20px 0;text-align:center">Sin videos todavía. ¡Subí el primero!</div>';
     return;
@@ -11323,6 +11343,7 @@ const ROWS = [
   ["🎬 Videos","🎬 Videos","🎬 Vídeos","🎬 Vidéos","🎬 Videos","🎬 Video"],
   ["💬 Foros","💬 Forums","💬 Fóruns","💬 Forums","💬 Foren","💬 Forum"],
   ["👤 Perfil","👤 Profile","👤 Perfil","👤 Profil","👤 Profil","👤 Profilo"],
+  ["🔎 Buscar juegos…","🔎 Search games…","🔎 Buscar jogos…","🔎 Rechercher des jeux…","🔎 Spiele suchen…","🔎 Cerca giochi…"],
   ["Buscar juegos, usuarios...","Search games, users...","Buscar jogos, usuários...","Rechercher jeux, utilisateurs...","Spiele, Nutzer suchen...","Cerca giochi, utenti..."],
   ["Configuración","Settings","Configurações","Paramètres","Einstellungen","Impostazioni"],
   ["⚙️ Configuración","⚙️ Settings","⚙️ Configurações","⚙️ Paramètres","⚙️ Einstellungen","⚙️ Impostazioni"],
