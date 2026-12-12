@@ -198,6 +198,7 @@ function multiDriver(backends, quotaBytes) {
   const warn = (i, msg) => { if (Date.now() - warnAt[i] > 60000) { warnAt[i] = Date.now(); console.warn(`[PERSIST] ${backends[i].id}: ${msg}`); } };
   const markBad = (i, e) => { if (isCapError(e)) { badUntil[i] = Date.now() + BACKEND_PAUSE_MS; warn(i, `rechazó la operación (http ${e.$metadata?.httpStatusCode ?? '?'}); se usan los otros destinos ${BACKEND_PAUSE_MS / 60000} min`); } };
   const mb = b => (b / 1048576).toFixed(1) + ' MB';
+  const tag = (i, e) => { if (e && typeof e === 'object' && !e._tagged) { try { e.message = `${backends[i].id}: ${e.message}`; e._tagged = true; } catch {} } return e; };   // el error dice de qué destino viene
 
   // Lee los listados completos: calcula el espacio usado y dónde vive cada archivo. Nunca lanza.
   async function loadIndex() {
@@ -263,7 +264,7 @@ function multiDriver(backends, quotaBytes) {
   }
   // Copia más nueva de una clave de la base entre todos los destinos.
   async function newest(key) {
-    const rs = await Promise.all(backends.map(async (b, i) => { try { return { i, h: await b.drv.head(key) }; } catch (e) { return { i, err: e }; } }));
+    const rs = await Promise.all(backends.map(async (b, i) => { try { return { i, h: await b.drv.head(key) }; } catch (e) { return { i, err: tag(i, e) }; } }));
     const have = rs.filter(r => r.h);
     if (!have.length) { const bad = rs.find(r => r.err); if (bad) throw bad.err; return null; }   // si un destino no respondió no se puede afirmar que no exista
     have.sort((a, b) => (normTag(a.h.etag) === normTag(b.h.etag) ? 0 : (b.h.mtime || 0) - (a.h.mtime || 0)) || a.i - b.i);
@@ -274,7 +275,7 @@ function multiDriver(backends, quotaBytes) {
     idx().catch(() => {});
     let err;
     for (const i of readOrder(key)) {
-      try { const r = await fn(backends[i].drv); if (r) return r; } catch (e) { err = err || e; }
+      try { const r = await fn(backends[i].drv); if (r) return r; } catch (e) { err = err || tag(i, e); }
     }
     if (err) throw err;
     return null;
@@ -303,15 +304,15 @@ function multiDriver(backends, quotaBytes) {
     async del(key) {
       const res = await Promise.allSettled(backends.map(b => b.drv.del(key)));
       const p = where.get(key); if (p) { used[p.i] = Math.max(0, used[p.i] - p.size); where.delete(key); }
-      const bad = res.find(r => r.status === 'rejected'); if (bad) throw bad.reason;
+      const bad = res.findIndex(r => r.status === 'rejected'); if (bad >= 0) throw tag(bad, res[bad].reason);
     },
     async list(pfx) {
       idx().catch(() => {});
       const res = await Promise.allSettled(backends.map(b => b.drv.list(pfx)));
       const out = new Map();
       for (const r of res) if (r.status === 'fulfilled') for (const o of r.value) { const c = out.get(o.key); if (!c || (o.mtime || 0) > (c.mtime || 0)) out.set(o.key, o); }
-      const bad = res.find(r => r.status === 'rejected');
-      if (bad && !out.size) throw bad.reason;   // con listado parcial solo se acepta si encontró algo
+      const bad = res.findIndex(r => r.status === 'rejected');
+      if (bad >= 0 && !out.size) throw tag(bad, res[bad].reason);   // con listado parcial solo se acepta si encontró algo
       return [...out.values()];
     },
   };
@@ -335,6 +336,41 @@ const backendList = [];   // destinos conectados: { id, drv, quota } (el panel d
   }
   if (backendList.length === 1) driver = backendList[0].drv;
   else if (backendList.length > 1) driver = multiDriver(backendList, backendList[0].quota);
+}
+
+// Diagnóstico: prueba CADA destino por separado y explica en español qué variable está mal (se muestra en la pantalla de arranque).
+async function diagnose() {
+  const lines = [];
+  const prefixOf = id => (id === 'Storj' ? 'CRIX_STORJ' : 'CRIX_S3');
+  for (const b of backendList) {
+    const P = prefixOf(b.id), v = n => env[`${P}_${n}`];
+    const problems = [];
+    for (const n of ['BUCKET', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'ENDPOINT', 'REGION']) {
+      const x = v(n);
+      if (x === undefined || x === '') continue;
+      if (x !== x.trim()) problems.push(`${P}_${n} tiene un espacio o salto de línea al principio o al final`);
+      if (/^["'“”‘’]|["'“”‘’]$/.test(x.trim())) problems.push(`${P}_${n} tiene comillas`);
+      if (/[^\x21-\x7e]/.test(x.trim())) problems.push(`${P}_${n} tiene un carácter raro (acento, guion largo o similar)`);
+    }
+    const ep = v('ENDPOINT') || (P === 'CRIX_STORJ' ? 'https://gateway.storjshare.io' : '(por defecto de AWS)');
+    if (P === 'CRIX_STORJ' && /storj\.io\/?$/.test(ep) && !/storjshare/.test(ep)) problems.push(`${P}_ENDPOINT es la página web de Storj; tiene que ser https://gateway.storjshare.io`);
+    if (/\/$/.test(ep)) problems.push(`${P}_ENDPOINT termina en "/": sacala`);
+    if (P === 'CRIX_STORJ' && v('BUCKET') && /[A-Z_ ]|^.{0,2}$/.test(v('BUCKET'))) problems.push(`${P}_BUCKET ("${v('BUCKET')}") no es un nombre válido: minúsculas, números y guiones, de 3 a 63 caracteres`);
+    let status;
+    try { await b.drv.head('db/crix_data.json.gz'); status = 'OK: conecta bien'; }
+    catch (e) {
+      const m = `${e.name || ''} ${e.Code || ''} ${e.message || ''}`;
+      if (/SignatureDoesNotMatch|signature we calculated/i.test(m)) status = `ERROR: el Secret Key no corresponde a ese Access Key (o el endpoint/región es otro). Revisá ${P}_SECRET_ACCESS_KEY, ${P}_ACCESS_KEY_ID y ${P}_ENDPOINT`;
+      else if (/InvalidAccessKeyId|access key.*(not|does)/i.test(m)) status = `ERROR: ese Access Key ID no existe en ese servicio. Revisá ${P}_ACCESS_KEY_ID y ${P}_ENDPOINT`;
+      else if (/InvalidBucketName|bucket is not valid/i.test(m)) status = `ERROR: el nombre del bucket no es válido. Revisá ${P}_BUCKET`;
+      else if (/NoSuchBucket/i.test(m)) status = `ERROR: el bucket "${v('BUCKET')}" no existe en ese servicio. Revisá ${P}_BUCKET`;
+      else if (/AccessDenied|403/i.test(m)) status = `ERROR: acceso denegado: la credencial no tiene permiso sobre el bucket "${v('BUCKET')}" (creala con permisos completos y "All buckets")`;
+      else status = `ERROR: ${String(e.message || e).slice(0, 200)}`;
+    }
+    lines.push(`${b.id}: ${status}\n  bucket="${v('BUCKET')}" endpoint=${ep} región=${v('REGION') || '(por defecto)'} accessKey=${(v('ACCESS_KEY_ID') || '').trim().slice(0, 4)}… (${(v('ACCESS_KEY_ID') || '').length} caracteres) secret=${(v('SECRET_ACCESS_KEY') || '').length} caracteres`);
+    for (const pr of problems) lines.push(`  ⚠ ${pr}`);
+  }
+  return lines.join('\n');
 }
 
 // Uso de cada destino conectado, para la barra del panel de Admin (se cachea 30 s: listar el bucket cuesta una consulta por cada 1000 objetos).
@@ -679,5 +715,5 @@ module.exports = {
   get enabled() { return !!driver; },
   get restored() { return restored; },
   loadRoomSnapshots, saveRoomSnapshots, takeLoadedRoomSnapshots: () => roomSnapsLoaded,
-  restore, usage, saveDb, setSync, startSync, pullRemote, pullFresh, putFile, delKey, delPrefix, ensureLocal, fetchTexture, fetchSound, fetchRig, fetchAccModel, flush,
+  restore, usage, diagnose, saveDb, setSync, startSync, pullRemote, pullFresh, putFile, delKey, delPrefix, ensureLocal, fetchTexture, fetchSound, fetchRig, fetchAccModel, flush,
 };

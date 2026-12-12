@@ -16,6 +16,7 @@ const persist = require('./persist');
 
 const PORT = process.env.PORT || 3000;
 let lastError = null;
+let lastDiag = '';
 let attempt = 0;
 
 let restoring = true;
@@ -27,7 +28,7 @@ const placeholder = http.createServer((req, res) => {
     'Crix está iniciando…\n\n' +
     `Intento de restauración #${attempt}\n` +
     (lastError
-      ? `Último error: ${lastError}\n\n` + (/cap exceeded|Caps & Alerts|403|429/i.test(lastError)
+      ? `Último error: ${lastError}\n\n` + (lastDiag ? `Diagnóstico por destino:\n${lastDiag}\n\n` : '') + (/cap exceeded|Caps & Alerts|403|429/i.test(lastError)
           ? 'Supabase rechazó la conexión (403/429). Revisá en Supabase → Storage → S3 Connection que endpoint, región y claves coincidan con CRIX_S3_*, y que el bucket exista (si usás Storj, también CRIX_STORJ_*). Se reintenta solo.'
           : 'Revisá las variables CRIX_S3_* (y CRIX_STORJ_* si usás Storj): bucket, claves, endpoint, región.')
       : 'Restaurando datos desde el almacenamiento externo.')
@@ -47,10 +48,11 @@ async function boot() {
     attempt++;
     try {
       await persist.restore();
-      lastError = null;
+      lastError = null; lastDiag = '';
       break;
     } catch (err) {
       lastError = err.message;
+      try { lastDiag = await persist.diagnose(); if (lastDiag) console.error('[PERSIST] Diagnóstico:\n' + lastDiag); } catch { lastDiag = ''; }
       console.error(`[PERSIST] No se pudieron restaurar los datos (intento ${attempt}):`, err.message);
       console.error('[PERSIST] No arranco con base vacía para no reemplazar la copia del bucket. Reintento con espera creciente (hasta 10 min). Revisá las variables CRIX_S3_*.');
       await sleep(Math.min(15000 * 2 ** (attempt - 1), 600000));
