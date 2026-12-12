@@ -14,6 +14,14 @@
 //   CRIX_S3_REGION     Supabase: la región del proyecto, p. ej. us-east-1 (por defecto "us-east-1")
 //   CRIX_S3_PREFIX     carpeta dentro del bucket (opcional)
 //   CRIX_PERSIST_DIR   alternativa para pruebas: usa una carpeta local como "bucket"
+//
+// Segundo destino opcional (Storj, vía su gateway S3). Con los dos configurados, Supabase es el principal y Storj recibe lo que
+// no entra (cuota llena, error, archivo demasiado grande); las lecturas buscan en ambos. La base (db/) se escribe en los dos.
+//   CRIX_STORJ_BUCKET, CRIX_STORJ_ACCESS_KEY_ID, CRIX_STORJ_SECRET_ACCESS_KEY  (obligatorias)
+//   CRIX_STORJ_ENDPOINT  por defecto https://gateway.storjshare.io
+//   CRIX_STORJ_REGION    por defecto us-1
+//   CRIX_STORJ_PREFIX    carpeta dentro del bucket (opcional)
+//   CRIX_S3_QUOTA_MB     cuota del principal antes de desbordar a Storj (por defecto 900; 0 = sin tope, solo desborda por error)
 // Sin ninguna de ellas, todo funciona como antes (solo disco local).
 // ══════════════════════════════════════════════════════════════════
 const fs = require('fs');
@@ -68,24 +76,35 @@ async function pool(items, size, fn) {
   }));
 }
 
+function s3Cfg(P, label) {   // lee CRIX_S3_* (principal) o CRIX_STORJ_* (segundo destino)
+  const storj = P === 'CRIX_STORJ';
+  return {
+    label, bucket: env[P + '_BUCKET'], prefix: env[P + '_PREFIX'] || '',
+    region: env[P + '_REGION'] || (storj ? 'us-1' : 'us-east-1'),
+    endpoint: env[P + '_ENDPOINT'] || (storj ? 'https://gateway.storjshare.io' : undefined),
+    forcePathStyle: env[P + '_FORCE_PATH_STYLE'] !== '0',
+    accessKeyId: env[P + '_ACCESS_KEY_ID'], secretAccessKey: env[P + '_SECRET_ACCESS_KEY'],
+  };
+}
+
 // ── Drivers: get → Buffer|null · getToFile → bool · put · del · list → [{key,size}] ──
-function s3Driver() {
+function s3Driver(cfg = s3Cfg('CRIX_S3', 'S3')) {
   const S3 = require('@aws-sdk/client-s3');
-  const bucket = env.CRIX_S3_BUCKET;
-  const prefix = (env.CRIX_S3_PREFIX || '').replace(/^\/+|\/+$/g, '');
+  const bucket = cfg.bucket;
+  const prefix = (cfg.prefix || '').replace(/^\/+|\/+$/g, '');
   const K = key => prefix ? `${prefix}/${key}` : key;
   const unK = key => prefix ? key.slice(prefix.length + 1) : key;
   const client = new S3.S3Client({
-    region: env.CRIX_S3_REGION || 'us-east-1',   // Supabase firma con la región del proyecto; 'auto' solo sirve en R2
-    endpoint: env.CRIX_S3_ENDPOINT || undefined,
-    forcePathStyle: env.CRIX_S3_FORCE_PATH_STYLE !== '0',   // Supabase Storage requiere path-style
-    credentials: { accessKeyId: env.CRIX_S3_ACCESS_KEY_ID, secretAccessKey: env.CRIX_S3_SECRET_ACCESS_KEY },
+    region: cfg.region,   // Supabase firma con la región del proyecto; 'auto' solo sirve en R2
+    endpoint: cfg.endpoint || undefined,
+    forcePathStyle: cfg.forcePathStyle,   // Supabase Storage requiere path-style
+    credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
     // Evita checksums extra que algunos servicios compatibles con S3 no aceptan.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
   return {
-    name: `S3 (${bucket}${prefix ? '/' + prefix : ''})`,
+    name: `${cfg.label} (${bucket}${prefix ? '/' + prefix : ''})`,
     async get(key) {
       try { const r = await client.send(new S3.GetObjectCommand({ Bucket: bucket, Key: K(key) })); return Buffer.from(await r.Body.transformToByteArray()); }
       catch (e) { if (isNotFound(e)) return null; throw e; }
@@ -101,9 +120,10 @@ function s3Driver() {
       const r = await client.send(new S3.PutObjectCommand({ Bucket: bucket, Key: K(key), Body: body, ContentLength: body.length, ContentType: contentType || 'application/octet-stream' }));
       return r.ETag || null;
     },
-    // Identificador de versión del objeto (null si no existe): sirve para saber si otra instancia lo cambió.
-    async etag(key) {
-      try { const r = await client.send(new S3.HeadObjectCommand({ Bucket: bucket, Key: K(key) })); return r.ETag || null; }
+    // Metadatos del objeto ({etag, mtime, size}; null si no existe): sirve para saber si otra instancia lo cambió.
+    async head(key) {
+      const meta = o => ({ etag: o.ETag || null, mtime: o.LastModified ? +new Date(o.LastModified) : 0, size: o.ContentLength ?? o.Size ?? 0 });
+      try { return meta(await client.send(new S3.HeadObjectCommand({ Bucket: bucket, Key: K(key) }))); }
       catch (e) {
         if (isNotFound(e)) return null;
         if (isCapError(e)) throw e;   // el listado también fallaría (y gastaría otra transacción)
@@ -111,9 +131,10 @@ function s3Driver() {
         // mismo dato por listado, que sí funciona. Sin esto la base remota nunca se comparaba ni se fusionaba entre instancias.
         const r = await client.send(new S3.ListObjectsV2Command({ Bucket: bucket, Prefix: K(key), MaxKeys: 5 }));
         const hit = (r.Contents || []).find(o => o.Key === K(key));
-        return hit ? (hit.ETag || null) : null;
+        return hit ? meta(hit) : null;
       }
     },
+    async etag(key) { const h = await this.head(key); return h ? h.etag : null; },
     // Sube desde el disco como stream (sin cargar el archivo entero en memoria: sirve para videos/audios enormes).
     async putStream(key, file, contentType) {
       const size = (await fsp.stat(file)).size;
@@ -124,7 +145,7 @@ function s3Driver() {
       const out = []; let token;
       do {
         const r = await client.send(new S3.ListObjectsV2Command({ Bucket: bucket, Prefix: K(pfx), ContinuationToken: token }));
-        for (const o of r.Contents || []) out.push({ key: unK(o.Key), size: o.Size });
+        for (const o of r.Contents || []) out.push({ key: unK(o.Key), size: o.Size, mtime: o.LastModified ? +new Date(o.LastModified) : 0 });
         token = r.IsTruncated ? r.NextContinuationToken : undefined;
       } while (token);
       return out;
@@ -144,20 +165,177 @@ function dirDriver(root) {   // pruebas locales: una carpeta hace de bucket
     async get(key) { try { return await fsp.readFile(P(key)); } catch (e) { if (isNotFound(e)) return null; throw e; } },
     async getToFile(key, dest) { try { await fsp.copyFile(P(key), dest); return true; } catch (e) { if (isNotFound(e)) return false; throw e; } },
     async put(key, body) { await fsp.mkdir(path.dirname(P(key)), { recursive: true }); await fsp.writeFile(P(key), body); return require('crypto').createHash('md5').update(body).digest('hex'); },
-    async etag(key) { try { return require('crypto').createHash('md5').update(await fsp.readFile(P(key))).digest('hex'); } catch (e) { if (isNotFound(e)) return null; throw e; } },
+    async head(key) { try { const b = await fsp.readFile(P(key)); return { etag: require('crypto').createHash('md5').update(b).digest('hex'), mtime: (await fsp.stat(P(key))).mtimeMs, size: b.length }; } catch (e) { if (isNotFound(e)) return null; throw e; } },
+    async etag(key) { const h = await this.head(key); return h ? h.etag : null; },
     async putStream(key, file) { await fsp.mkdir(path.dirname(P(key)), { recursive: true }); await fsp.copyFile(file, P(key)); },
     async del(key) { await fsp.rm(P(key), { force: true }); },
     async list(pfx) {
-      return walk(root).map(f => path.relative(root, f).split(path.sep).join('/')).filter(k => k.startsWith(pfx)).map(k => ({ key: k, size: fs.statSync(path.join(root, k)).size }));
+      return walk(root).map(f => path.relative(root, f).split(path.sep).join('/')).filter(k => k.startsWith(pfx)).map(k => { const st = fs.statSync(path.join(root, k)); return { key: k, size: st.size, mtime: st.mtimeMs }; });
+    },
+  };
+}
+
+// ── Varios destinos: el primero es el principal (con cuota), los demás reciben el desborde ──
+// · Archivos (videos, texturas, sonidos…): viven en UN destino. Se elige el principal mientras haya cuota; si está lleno, si falla o si
+//   el archivo supera su límite por archivo (413), se guarda en el siguiente. Al leer se busca en todos.
+// · La base (db/ y sus respaldos) es chica y crítica: se escribe en todos y al leer gana la copia más nueva.
+const MIRROR_PREFIXES = ['db/'];
+const isMirrored = key => MIRROR_PREFIXES.some(p => key.startsWith(p));
+const isSizeErr = e => !!e && (e.$metadata?.httpStatusCode === 413 || /EntityTooLarge|too large|exceeded the maximum/i.test(`${e.name || ''} ${e.Code || ''} ${e.message || ''}`));
+const normTag = t => String(t || '').replace(/"/g, '');
+const BACKEND_PAUSE_MS = Math.max(10000, Number(env.CRIX_BACKEND_PAUSE_MS) || 5 * 60000);   // un destino que rechazó (403/429) no recibe escrituras durante este tiempo
+const INDEX_REFRESH_MS = Math.max(60000, Number(env.CRIX_QUOTA_REFRESH_MS) || 10 * 60000);
+
+function multiDriver(backends, quotaBytes) {
+  const n = backends.length;
+  const used = backends.map(() => 0);          // bytes guardados en cada destino (se corrige al releer el listado)
+  const badUntil = backends.map(() => 0);
+  const where = new Map();                     // clave → { i, size } (solo archivos, no la base)
+  const warnAt = backends.map(() => 0);
+  let indexP = null, timer = null;
+  const warn = (i, msg) => { if (Date.now() - warnAt[i] > 60000) { warnAt[i] = Date.now(); console.warn(`[PERSIST] ${backends[i].id}: ${msg}`); } };
+  const markBad = (i, e) => { if (isCapError(e)) { badUntil[i] = Date.now() + BACKEND_PAUSE_MS; warn(i, `rechazó la operación (http ${e.$metadata?.httpStatusCode ?? '?'}); se usan los otros destinos ${BACKEND_PAUSE_MS / 60000} min`); } };
+  const mb = b => (b / 1048576).toFixed(1) + ' MB';
+
+  // Lee los listados completos: calcula el espacio usado y dónde vive cada archivo. Nunca lanza.
+  async function loadIndex() {
+    const next = new Map(), sums = backends.map(() => 0), failed = backends.map(() => false);
+    await Promise.all(backends.map(async (b, i) => {
+      try {
+        for (const o of await retry(() => b.drv.list(''), 2, 800)) {
+          sums[i] += o.size || 0;
+          if (isMirrored(o.key)) continue;
+          const cur = next.get(o.key);   // si una copia quedó duplicada (borrado fallido) gana la más nueva
+          if (!cur || (o.mtime || 0) > cur.mtime) next.set(o.key, { i, size: o.size || 0, mtime: o.mtime || 0 });
+        }
+      } catch (e) { failed[i] = true; markBad(i, e); warn(i, `no se pudo leer el listado (${e.message})`); }
+    }));
+    for (const [k, v] of where) if (failed[v.i] && !next.has(k)) next.set(k, v);   // lo que ya se sabía de un destino caído se conserva
+    where.clear(); for (const [k, v] of next) where.set(k, { i: v.i, size: v.size });
+    sums.forEach((s, i) => { if (!failed[i]) used[i] = s; });
+    console.log(`[PERSIST] Uso: ${backends.map((b, i) => `${b.id} ${mb(used[i])}${i === 0 && quotaBytes ? ' / ' + mb(quotaBytes) : ''}${failed[i] ? ' (sin datos)' : ''}`).join(' · ')}`);
+  }
+  function idx() {
+    if (!indexP) { indexP = loadIndex(); timer = setInterval(() => { indexP = loadIndex(); }, INDEX_REFRESH_MS); timer.unref(); }
+    return indexP;
+  }
+  function account(key, i, size) {
+    const prev = where.get(key);
+    if (prev) used[prev.i] = Math.max(0, used[prev.i] - prev.size);
+    used[i] += size; where.set(key, { i, size });
+    if (prev && prev.i !== i) backends[prev.i].drv.del(key).catch(e => warn(prev.i, `copia vieja de ${key} sin borrar (${e.message})`));   // que no queden dos copias
+  }
+  // Orden en que se prueban los destinos para guardar un archivo de `size` bytes.
+  function order(key, size) {
+    const now = Date.now(), prev = where.get(key);
+    const live = backends.map((_, i) => i).filter(i => now >= badUntil[i]);
+    const fits = i => i > 0 || !quotaBytes || used[i] - (prev && prev.i === i ? prev.size : 0) + size <= quotaBytes;
+    let o = live.filter(fits);
+    if (!o.length) o = live.length ? live : backends.map((_, i) => i);
+    if (prev && o.includes(prev.i)) o = [prev.i, ...o.filter(i => i !== prev.i)];   // al reemplazar un archivo se queda donde estaba
+    return o;
+  }
+  async function writeFile(key, size, doPut) {
+    await idx();
+    let last;
+    const o = order(key, size);
+    for (let k = 0; k < o.length; k++) {
+      const i = o[k];
+      try { const r = await doPut(backends[i].drv); account(key, i, size); return r; }
+      catch (e) {
+        last = e; markBad(i, e);
+        if (k < o.length - 1) console.warn(`[PERSIST] ${backends[i].id}: no se pudo guardar ${key} (${e.message}); se prueba en ${backends[o[k + 1]].id}`);
+      }
+    }
+    throw last;
+  }
+  async function writeMirrored(key, doPut) {
+    const now = Date.now();
+    let targets = backends.map((_, i) => i).filter(i => now >= badUntil[i]);
+    if (!targets.length) targets = backends.map((_, i) => i);
+    const res = await Promise.allSettled(targets.map(i => doPut(backends[i].drv)));
+    res.forEach((r, k) => { if (r.status === 'rejected') { markBad(targets[k], r.reason); warn(targets[k], `no se pudo guardar ${key} (${r.reason?.message})`); } });
+    const ok = res.find(r => r.status === 'fulfilled');
+    if (!ok) throw res[0].reason;
+    return ok.value;
+  }
+  // Copia más nueva de una clave de la base entre todos los destinos.
+  async function newest(key) {
+    const rs = await Promise.all(backends.map(async (b, i) => { try { return { i, h: await b.drv.head(key) }; } catch (e) { return { i, err: e }; } }));
+    const have = rs.filter(r => r.h);
+    if (!have.length) { const bad = rs.find(r => r.err); if (bad) throw bad.err; return null; }   // si un destino no respondió no se puede afirmar que no exista
+    have.sort((a, b) => (normTag(a.h.etag) === normTag(b.h.etag) ? 0 : (b.h.mtime || 0) - (a.h.mtime || 0)) || a.i - b.i);
+    return { best: have[0], all: have };
+  }
+  const readOrder = key => { const p = where.get(key); return p ? [p.i, ...backends.map((_, i) => i).filter(i => i !== p.i)] : backends.map((_, i) => i); };
+  async function readAny(key, fn) {   // prueba en cada destino hasta encontrarlo; un error solo cuenta si nadie lo tiene
+    idx().catch(() => {});
+    let err;
+    for (const i of readOrder(key)) {
+      try { const r = await fn(backends[i].drv); if (r) return r; } catch (e) { err = err || e; }
+    }
+    if (err) throw err;
+    return null;
+  }
+
+  return {
+    name: backends.map(b => b.drv.name).join(' + '),
+    async get(key) {
+      if (!isMirrored(key)) return readAny(key, d => d.get(key));
+      const r = await newest(key); if (!r) return null;
+      for (const c of r.all) { try { const buf = await backends[c.i].drv.get(key); if (buf) return buf; } catch (e) { if (c === r.all[r.all.length - 1]) throw e; } }
+      return null;
+    },
+    getToFile: (key, dest) => readAny(key, d => d.getToFile(key, dest)).then(Boolean),
+    async put(key, body, contentType) {
+      const doPut = d => d.put(key, body, contentType);
+      return isMirrored(key) ? writeMirrored(key, doPut) : writeFile(key, body.length, doPut);
+    },
+    async putStream(key, file, contentType) {
+      const doPut = d => d.putStream ? d.putStream(key, file, contentType) : fsp.readFile(file).then(b => d.put(key, b, contentType));
+      if (isMirrored(key)) return writeMirrored(key, doPut);
+      return writeFile(key, (await fsp.stat(file)).size, doPut);
+    },
+    async head(key) { const r = await newest(key); return r ? r.best.h : null; },
+    async etag(key) { const r = await newest(key); return r ? r.best.h.etag : null; },
+    async del(key) {
+      const res = await Promise.allSettled(backends.map(b => b.drv.del(key)));
+      const p = where.get(key); if (p) { used[p.i] = Math.max(0, used[p.i] - p.size); where.delete(key); }
+      const bad = res.find(r => r.status === 'rejected'); if (bad) throw bad.reason;
+    },
+    async list(pfx) {
+      idx().catch(() => {});
+      const res = await Promise.allSettled(backends.map(b => b.drv.list(pfx)));
+      const out = new Map();
+      for (const r of res) if (r.status === 'fulfilled') for (const o of r.value) { const c = out.get(o.key); if (!c || (o.mtime || 0) > (c.mtime || 0)) out.set(o.key, o); }
+      const bad = res.find(r => r.status === 'rejected');
+      if (bad && !out.size) throw bad.reason;   // con listado parcial solo se acepta si encontró algo
+      return [...out.values()];
     },
   };
 }
 
 let driver = null;
-if (env.CRIX_S3_BUCKET) {
-  if (env.CRIX_S3_ACCESS_KEY_ID && env.CRIX_S3_SECRET_ACCESS_KEY) driver = s3Driver();
-  else console.warn('[PERSIST] Falta CRIX_S3_ACCESS_KEY_ID o CRIX_S3_SECRET_ACCESS_KEY: el almacenamiento externo queda desactivado');
-} else if (env.CRIX_PERSIST_DIR) driver = dirDriver(path.resolve(env.CRIX_PERSIST_DIR));
+{
+  const backends = [];
+  if (env.CRIX_S3_BUCKET) {
+    if (env.CRIX_S3_ACCESS_KEY_ID && env.CRIX_S3_SECRET_ACCESS_KEY) backends.push({ id: 'S3', drv: s3Driver(s3Cfg('CRIX_S3', 'S3')) });
+    else console.warn('[PERSIST] Falta CRIX_S3_ACCESS_KEY_ID o CRIX_S3_SECRET_ACCESS_KEY: el almacenamiento externo queda desactivado');
+  }
+  if (env.CRIX_STORJ_BUCKET) {
+    if (env.CRIX_STORJ_ACCESS_KEY_ID && env.CRIX_STORJ_SECRET_ACCESS_KEY) backends.push({ id: 'Storj', drv: s3Driver(s3Cfg('CRIX_STORJ', 'Storj')) });
+    else console.warn('[PERSIST] Falta CRIX_STORJ_ACCESS_KEY_ID o CRIX_STORJ_SECRET_ACCESS_KEY: Storj queda desactivado');
+  }
+  if (!backends.length && env.CRIX_PERSIST_DIR) {   // pruebas: carpetas locales (CRIX_PERSIST_DIR_2 hace de segundo destino)
+    backends.push({ id: 'Carpeta 1', drv: dirDriver(path.resolve(env.CRIX_PERSIST_DIR)) });
+    if (env.CRIX_PERSIST_DIR_2) backends.push({ id: 'Carpeta 2', drv: dirDriver(path.resolve(env.CRIX_PERSIST_DIR_2)) });
+  }
+  if (backends.length === 1) driver = backends[0].drv;
+  else if (backends.length > 1) {
+    const q = env.CRIX_S3_QUOTA_MB === undefined || env.CRIX_S3_QUOTA_MB === '' ? 900 : Number(env.CRIX_S3_QUOTA_MB);
+    driver = multiDriver(backends, q > 0 ? q * 1048576 : 0);
+  }
+}
 
 let restored = false;
 const inflight = new Set();          // subidas/borrados de archivos en curso

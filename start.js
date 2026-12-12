@@ -28,8 +28,8 @@ const placeholder = http.createServer((req, res) => {
     `Intento de restauración #${attempt}\n` +
     (lastError
       ? `Último error: ${lastError}\n\n` + (/cap exceeded|Caps & Alerts|403|429/i.test(lastError)
-          ? 'Supabase rechazó la conexión (403/429). Revisá en Supabase → Storage → S3 Connection que endpoint, región y claves coincidan con CRIX_S3_*, y que el bucket exista. Se reintenta solo.'
-          : 'Revisá las variables CRIX_S3_* (bucket, claves, endpoint, región).')
+          ? 'Supabase rechazó la conexión (403/429). Revisá en Supabase → Storage → S3 Connection que endpoint, región y claves coincidan con CRIX_S3_*, y que el bucket exista (si usás Storj, también CRIX_STORJ_*). Se reintenta solo.'
+          : 'Revisá las variables CRIX_S3_* (y CRIX_STORJ_* si usás Storj): bucket, claves, endpoint, región.')
       : 'Restaurando datos desde el almacenamiento externo.')
   );
 });

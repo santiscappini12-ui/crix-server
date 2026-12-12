@@ -11,7 +11,8 @@
     "dev": "node --no-node-snapshot --watch start.js",
     "test": "node --test tests/engine.test.js",
     "test:gl": "node tests/gl/run-post.js",
-    "test:voice": "node --test tests/voice.test.js"
+    "test:voice": "node --test tests/voice.test.js",
+    "test:persist": "node --test tests/persist-multi.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1156.0",

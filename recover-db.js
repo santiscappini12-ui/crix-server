@@ -12,15 +12,17 @@
 const zlib = require('zlib');
 const S3 = require('@aws-sdk/client-s3');
 const env = process.env;
-const bucket = env.CRIX_S3_BUCKET;
-const prefix = (env.CRIX_S3_PREFIX || '').replace(/^\/+|\/+$/g, '');
+// CRIX_RECOVER_FROM=storj → lee/escribe en el bucket de Storj (CRIX_STORJ_*) en vez del principal (CRIX_S3_*).
+const storj = String(env.CRIX_RECOVER_FROM || '').toLowerCase() === 'storj', P = storj ? 'CRIX_STORJ' : 'CRIX_S3';
+const bucket = env[P + '_BUCKET'];
+const prefix = (env[P + '_PREFIX'] || '').replace(/^\/+|\/+$/g, '');
 const K = k => prefix ? `${prefix}/${k}` : k;
 const unK = k => prefix ? k.slice(prefix.length + 1) : k;
 const DB_KEY = 'db/crix_data.json.gz';
-if (!bucket || !env.CRIX_S3_ACCESS_KEY_ID || !env.CRIX_S3_SECRET_ACCESS_KEY) { console.error('Faltan variables CRIX_S3_BUCKET / CRIX_S3_ACCESS_KEY_ID / CRIX_S3_SECRET_ACCESS_KEY'); process.exit(1); }
+if (!bucket || !env[P + '_ACCESS_KEY_ID'] || !env[P + '_SECRET_ACCESS_KEY']) { console.error(`Faltan variables ${P}_BUCKET / ${P}_ACCESS_KEY_ID / ${P}_SECRET_ACCESS_KEY`); process.exit(1); }
 const client = new S3.S3Client({
-  region: env.CRIX_S3_REGION || 'us-east-1', endpoint: env.CRIX_S3_ENDPOINT || undefined, forcePathStyle: true,
-  credentials: { accessKeyId: env.CRIX_S3_ACCESS_KEY_ID, secretAccessKey: env.CRIX_S3_SECRET_ACCESS_KEY },
+  region: env[P + '_REGION'] || (storj ? 'us-1' : 'us-east-1'), endpoint: env[P + '_ENDPOINT'] || (storj ? 'https://gateway.storjshare.io' : undefined), forcePathStyle: true,
+  credentials: { accessKeyId: env[P + '_ACCESS_KEY_ID'], secretAccessKey: env[P + '_SECRET_ACCESS_KEY'] },
   requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
 });
 const fmt = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';

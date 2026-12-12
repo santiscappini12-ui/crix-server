@@ -157,6 +157,35 @@ Cosas a tener en cuenta con Supabase:
 - **Sin versionado de objetos:** Supabase no guarda versiones anteriores. La protección son los respaldos diarios `db/backup-AAAA-MM-DD.json.gz` (últimos 7). `node recover-db.js list` los lista.
 - **Error 403 al arrancar:** casi siempre es endpoint, región o claves que no coinciden, o un bucket que no existe.
 
+
+### Segundo bucket: Storj como desborde de Supabase
+
+Con el plan gratis de Supabase (1 GB) el espacio se acaba rápido. Podés sumar **Storj** (gateway compatible con S3) como segundo destino: Crix usa Supabase mientras haya lugar y manda el resto a Storj, y al leer busca en los dos.
+
+1. En Storj creá un bucket y, en *Access → S3 Credentials*, generá un *Access key* y un *Secret key* con permiso de lectura y escritura sobre ese bucket.
+2. Cargá estas variables **además** de las `CRIX_S3_*` de Supabase:
+
+| Variable | Valor |
+| --- | --- |
+| `CRIX_STORJ_BUCKET` | nombre del bucket en Storj |
+| `CRIX_STORJ_ACCESS_KEY_ID` | Access key de las credenciales S3 de Storj |
+| `CRIX_STORJ_SECRET_ACCESS_KEY` | Secret key |
+| `CRIX_STORJ_ENDPOINT` | (opcional) por defecto `https://gateway.storjshare.io` |
+| `CRIX_STORJ_REGION` | (opcional) por defecto `us-1` |
+| `CRIX_STORJ_PREFIX` | (opcional) carpeta dentro del bucket |
+| `CRIX_S3_QUOTA_MB` | (opcional) cuánto usar de Supabase antes de pasar a Storj. Por defecto `900`. `0` = sin tope: solo se desborda si Supabase falla o rechaza el archivo |
+
+Cómo se reparte:
+
+- **Videos, texturas, sonidos, modelos:** cada archivo vive en **un** destino. Va a Supabase hasta llegar a la cuota; después a Storj. Si Supabase da error (403/429, sin espacio) o rechaza el archivo por tamaño (50 MB en el plan gratis), ese archivo se guarda en Storj. Al reemplazar un archivo que ya no cabe, se mueve y se borra la copia vieja.
+- **Base de datos y respaldos diarios (`db/`):** se escriben en **los dos** (copia redundante). Al leer gana la copia más nueva.
+- **Lectura:** se busca primero donde se sabe que está y, si no, en el otro. Borrar un archivo lo borra de ambos.
+- Al arrancar y cada 10 min (`CRIX_QUOTA_REFRESH_MS`) se lee el listado de los dos para recalcular el espacio usado; se ve en el log como `[PERSIST] Uso: …`. Si un destino rechaza escrituras se lo saltea 5 min (`CRIX_BACKEND_PAUSE_MS`).
+- La cuenta de espacio cuenta solo lo que hay en el bucket/carpeta configurado; si el proyecto de Supabase tiene otros buckets, bajá `CRIX_S3_QUOTA_MB` en consecuencia.
+- Si configurás **solo** Storj (sin `CRIX_S3_*`), funciona como único destino.
+- `node recover-db.js` usa Supabase; para recuperar desde Storj ejecutalo con `CRIX_RECOVER_FROM=storj` (usa las variables `CRIX_STORJ_*`).
+- Prueba: `npm run test:persist`.
+
 Sin estas variables Crix funciona como antes, solo con disco local.
 
 ## Sin moderación automática
