@@ -17,7 +17,7 @@
   const RX_KEEP_MS = 35000, RX_MAX_PER_USER = 340;   // lo último recibido (cifrado) para poder denunciar
   let H = { socket: () => null, me: () => null, token: () => '', toast: m => console.log(m) };
   let S = null;                                      // sesión de voz actual (null = fuera de la voz)
-  let room = null, avail = false, ui = null, ptt = false, panelOpen = false;
+  let room = null, avail = false, ui = null, panelOpen = false;
   const rx = new Map();                              // uid → [{t,e,q,g,k,n,c,tag}]
   let modKey = null;
 
@@ -153,20 +153,21 @@
   }
 
   // ── micrófono ──
-  async function startMic(viaPtt) {
-    if (!S || S.mic || S.status !== 'on') return;
+  async function startMic() {
+    if (!S || S.mic || S.micPending || S.status !== 'on') return;
+    S.micPending = true;
     try {
       S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    } catch (e) { return H.toast('🎤 Sin acceso al micrófono'); }
-    if (!S || S.mic || (viaPtt && !ptt)) { stopStream(); return; }   // se soltó la V (o ya se prendió) mientras se pedía el permiso
-    S.pttStarted = !!viaPtt;
+    } catch (e) { if (S) S.micPending = false; return H.toast('🎤 Sin acceso al micrófono'); }
+    if (!S || S.mic) { stopStream(); return; }
+    S.micPending = false;
     const ctx = S.ctx; if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(S.stream), proc = ctx.createScriptProcessor(2048, 1, 1), zero = ctx.createGain(); zero.gain.value = 0;
     const down = ctx.sampleRate === RATE ? null : new Down(ctx.sampleRate, RATE);
     const acc = new Float32Array(FRAME); let n = 0, hang = 0;
     const mine = S;
     proc.onaudioprocess = e => {
-      if (S !== mine || !(mine.mic || ptt)) { n = 0; return; }
+      if (S !== mine || !mine.mic) { n = 0; return; }
       const input = e.inputBuffer.getChannelData(0), f = down ? down.push(input) : input;
       for (let i = 0; i < f.length; i++) {
         acc[n++] = f[i];
@@ -181,7 +182,7 @@
       }
     };
     src.connect(proc); proc.connect(zero); zero.connect(ctx.destination);
-    S.mic = true; S.micNodes = [src, proc, zero]; render();
+    S.mic = true; S.micNodes = [src, proc, zero]; render(); H.toast('🎙️ Micrófono ACTIVADO');
   }
   function sendFrame(mine, pcm) {
     mine.selfUntil = Date.now() + 350; speakingTick();
@@ -196,14 +197,19 @@
   function stopMic() {
     if (!S) return;
     (S.micNodes || []).forEach(n => { try { n.disconnect(); } catch (_) {} }); S.micNodes = null;
-    stopStream(); S.mic = false;
+    stopStream(); S.mic = false; S.micPending = false;
   }
-  function toggleMic() { if (!S) return; S.pttStarted = false; if (S.mic) { stopMic(); render(); } else startMic(false); }
+  function toggleMic() {
+    if (!S || S.status !== 'on') return;
+    if (S.mic) { stopMic(); render(); H.toast('🔇 Micrófono apagado'); } else startMic();
+  }
 
-  // Mantener V para hablar (con el micrófono abierto, solo cuando no estás escribiendo).
-  const typing = () => { const t = document.activeElement; return !!t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName); };
-  window.addEventListener('keydown', e => { if (e.repeat || !S || S.status !== 'on' || typing() || String(e.key).toLowerCase() !== 'v') return; ptt = true; if (!S.mic) startMic(true); });
-  window.addEventListener('keyup', e => { if (String(e.key).toLowerCase() !== 'v') return; ptt = false; if (S && S.pttStarted) { S.pttStarted = false; stopMic(); render(); } });
+  // Tecla V: prende / apaga el micrófono (no actúa mientras escribís en un campo de texto).
+  const typing = () => { const t = document.activeElement; return !!t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable); };
+  window.addEventListener('keydown', e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !S || S.status !== 'on' || typing() || String(e.key).toLowerCase() !== 'v') return;
+    toggleMic();
+  });
 
   // ── denuncia ──
   async function modPublicKey() {
@@ -258,8 +264,15 @@
     const btn = el('button', 'background:rgba(15,18,30,.82);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)');
     btn.onclick = () => { panelOpen = !panelOpen; render(); };
     const panel = el('div', 'display:none;width:min(290px,86vw);max-height:60vh;overflow:auto;background:rgba(15,18,30,.94);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:12px;font-size:13px;line-height:1.45;box-shadow:0 8px 30px rgba(0,0,0,.5)');
-    root.append(btn, panel); document.body.appendChild(root);
-    return { root, btn, panel };
+    const mic = el('button', 'display:none;align-items:center;gap:6px;border:2px solid transparent;border-radius:20px;padding:7px 12px;font-size:13px;font-weight:800;cursor:pointer;color:#fff;touch-action:manipulation');
+    mic.onclick = toggleMic; mic.title = 'Prender / apagar micrófono (tecla V)';
+    if (!document.getElementById('crix-voice-css')) {
+      const st = document.createElement('style'); st.id = 'crix-voice-css';
+      st.textContent = '@keyframes crixMicPulse{0%{box-shadow:0 0 0 0 rgba(229,72,77,.75)}70%{box-shadow:0 0 0 10px rgba(229,72,77,0)}100%{box-shadow:0 0 0 0 rgba(229,72,77,0)}}@keyframes crixMicDot{0%,100%{opacity:1}50%{opacity:.25}}';
+      document.head.appendChild(st);
+    }
+    root.append(mic, btn, panel); document.body.appendChild(root);
+    return { root, btn, mic, panel };
   }
   const bt = (text, css, fn) => { const b = el('button', 'border:0;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;' + css, text); b.onclick = fn; return b; };
   function render(light) {
@@ -268,7 +281,20 @@
     ui.root.style.display = show ? 'flex' : 'none';
     if (!show) { panelOpen = false; return; }
     const talking = !!(S && S.members && (S.selfUntil > Date.now() || [...S.members.values()].some(m => m.speakingUntil > Date.now())));
-    ui.btn.textContent = S ? (S.status === 'on' ? (S.mic ? '🎙️ Hablando' : '🎧 Voz') : '🎙️ Conectando…') + (talking ? ' 🔊' : '') : '🎙️ Voz';
+    ui.btn.textContent = S ? (S.status === 'on' ? (S.mic ? '🎙️ Voz' : '🎧 Voz') : '🎙️ Conectando…') + (talking ? ' 🔊' : '') : '🎙️ Voz';
+    // Botón de micrófono: solo cuando ya estás dentro de la voz. Rojo y parpadeando = el micrófono está ACTIVO.
+    const inVoice = !!(S && S.status === 'on'), sending = !!(S && S.selfUntil > Date.now());
+    ui.mic.style.display = inVoice ? 'flex' : 'none';
+    if (inVoice) {
+      if (S.mic) {
+        ui.mic.style.background = '#e5484d'; ui.mic.style.borderColor = sending ? '#7CFC9A' : '#ffb4b6'; ui.mic.style.animation = 'crixMicPulse 1.4s infinite';
+        ui.mic.innerHTML = '<span style="animation:crixMicDot 1s infinite">🔴</span> MIC ACTIVO' + (sending ? ' 🔊' : '');
+      } else if (S.micPending) {
+        ui.mic.style.background = '#a16207'; ui.mic.style.borderColor = 'transparent'; ui.mic.style.animation = 'none'; ui.mic.textContent = '⏳ Pidiendo permiso…';
+      } else {
+        ui.mic.style.background = 'rgba(15,18,30,.82)'; ui.mic.style.borderColor = 'rgba(255,255,255,.22)'; ui.mic.style.animation = 'none'; ui.mic.textContent = '🎤 Mic apagado';
+      }
+    }
     ui.panel.style.display = panelOpen ? 'block' : 'none';
     if (!panelOpen) return;
     const p = ui.panel; p.textContent = '';
@@ -280,8 +306,8 @@
       return;
     }
     if (S.status !== 'on') { p.append(el('div', 'margin:6px 0', '⏳ Obteniendo la clave de la partida…')); p.append(bt('Cancelar', 'background:#3a4668;color:#fff;width:100%;margin-top:6px', () => leave())); return; }
-    p.append(bt(S.mic ? '🎙️ Micrófono encendido (tocá para apagar)' : '🎤 Micrófono apagado (tocá para hablar)', (S.mic ? 'background:#e5484d' : 'background:#2f80ff') + ';color:#fff;width:100%', toggleMic));
-    p.append(el('div', 'font-size:11px;color:#7f8fb0;margin:4px 0 8px', 'Tip: mantené la tecla V para hablar. El micrófono solo manda cuando hablás.'));
+    p.append(bt(S.mic ? '🔴 Micrófono ACTIVO (tocá para apagar)' : '🎤 Micrófono apagado (tocá para prender)', (S.mic ? 'background:#e5484d' : 'background:#2f80ff') + ';color:#fff;width:100%', toggleMic));
+    p.append(el('div', 'font-size:11px;color:#7f8fb0;margin:4px 0 8px', 'Tip: apretá la tecla V una vez para prender el micrófono y otra para apagarlo. Mientras está prendido, solo se manda audio cuando hablás.'));
     p.append(el('div', 'font-size:11px;color:#9fb0d0;margin-bottom:8px', '🔑 Código de seguridad: ' + S.fp + ' · tiene que ser igual para todos (comparalo hablando).'));
     const me = H.me();
     const list = el('div', 'display:flex;flex-direction:column;gap:4px');

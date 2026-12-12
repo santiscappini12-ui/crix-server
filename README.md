@@ -33,7 +33,7 @@ Se configuran **por juego, desde el Hub**: *Configuración del juego → 🦶 Pi
 
 Los juegos y apps con sala pueden tener chat de voz. **Lo activa o desactiva el creador** (casilla «🎙️ Activar el chat de voz en las partidas» al publicar; se guarda como `voiceChat` en el juego, por defecto apagado). Solo lo cambia el dueño o un admin: quien colabora no. Si lo apaga, la voz se corta en las partidas en curso; si lo enciende, el botón 🎙️ aparece al momento. Los juegos clasificados «Para niños» no pueden tenerlo.
 
-**Cómo se usa:** dentro de la partida aparece el botón 🎙️ Voz → «Unirme a la voz» (entrás solo escuchando) → el micrófono lo prendés vos, o mantenés **V** para hablar. Solo se manda audio cuando hablás. Hace falta tener cuenta; hasta 16 personas por sala; quien bloqueaste (o te bloqueó) no te oye ni lo oís. Podés silenciar a alguien solo para vos (🔈/🔇) y denunciar su voz (🚩).
+**Cómo se usa:** dentro de la partida aparece el botón 🎙️ Voz → «Unirme a la voz» (entrás solo escuchando) → el micrófono lo prendés y apagás vos con el botón 🎤 (o apretando **V** una vez para prender y otra para apagar); mientras está prendido el botón se pone rojo y dice **MIC ACTIVO**. Solo se manda audio cuando hablás. Hace falta tener cuenta; hasta 16 personas por sala; quien bloqueaste (o te bloqueó) no te oye ni lo oís. Podés silenciar a alguien solo para vos (🔈/🔇) y denunciar su voz (🚩).
 
 **Cifrado (de punta a punta)** — `crix-voice-core.js` (el mismo archivo corre en el navegador y en Node):
 - Cada sesión de voz de una partida tiene una clave aleatoria que genera quien entra primero y se reparte entre los miembros cifrada con ECDH P-256 efímero + AES-GCM. **El servidor nunca la ve**: solo retransmite sobres cifrados y reparte claves públicas.

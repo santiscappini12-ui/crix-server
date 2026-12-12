@@ -85,6 +85,16 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 .section-hd{font-family:var(--display);font-size:15px;font-weight:800;margin-bottom:14px;display:flex;align-items:center;gap:8px;letter-spacing:-.5px;}
 .section-hd-accent{width:3px;height:16px;border-radius:2px;background:var(--acc);}
 .section-sub{font-size:12px;color:var(--text2);font-weight:400;margin-left:auto;}
+.cont-row{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding:2px 2px 10px;margin-bottom:22px;scrollbar-width:thin;}
+.cont-row>.game-card{flex:0 0 190px;scroll-snap-align:start;}
+.cont-row>.video-card{flex:0 0 250px;scroll-snap-align:start;}
+.cont-when{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px;}
+.cont-x{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:11px;cursor:pointer;display:none;z-index:3;line-height:22px;padding:0;}
+.game-card:hover .cont-x,.video-card:hover .cont-x{display:block;}
+@media(hover:none){.cont-x{display:block;}}
+.cont-prog{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.25);}
+.cont-prog>i{display:block;height:100%;background:var(--acc,#2f80ff);}
+.cont-row .video-thumb{position:relative;}
 .games-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:32px;}
 .game-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;transition:all .2s;position:relative;}
 .game-card:hover{border-color:var(--acc);transform:translateY(-3px);box-shadow:0 12px 32px rgba(0,0,0,.5);}
@@ -753,6 +763,10 @@ window.CrixSplash = (() => {
 </div>
 <div id="s-home" class="screen">
 <div class="page"><div class="page-inner">
+  <div id="cont-games-wrap" style="display:none"><div class="section-hd"><div class="section-hd-accent" style="background:var(--acc)"></div>▶ Continuar jugando<span class="section-sub">Deslizá para ver todo lo que jugaste →</span></div>
+  <div class="cont-row" id="cont-games"></div></div>
+  <div id="cont-videos-wrap" style="display:none"><div class="section-hd"><div class="section-hd-accent" style="background:#ef4444"></div>🎬 Continuar viendo<span class="section-sub">Videos sin terminar</span></div>
+  <div class="cont-row" id="cont-videos"></div></div>
   <div class="section-hd"><div class="section-hd-accent" style="background:var(--green)"></div>🟢 En línea ahora<span class="section-sub">Tocá "Unirme" para entrar al servidor de quien quieras</span></div>
   <div class="friends-grid" id="home-online" style="margin-bottom:22px"></div>
   <div class="section-hd"><div class="section-hd-accent"></div>Juegos Destacados<span class="section-sub">Los más jugados</span></div>
@@ -3214,8 +3228,95 @@ function crixOffline() { return !navigator.onLine || window.CRIX_SERVER_DOWN ===
 function offOnly(arr, kind) { return (crixOffline() && window.CrixOffline) ? arr.filter(x => x && CrixOffline.has(kind || 'map', x.id)) : arr; }
 function offBadge(kind, id) { return (window.CrixOffline && CrixOffline.has(kind, id)) ? '<div class="game-badge" style="position:absolute;top:6px;right:6px;left:auto;bottom:auto;background:#16a34a;color:#fff">📥 DESCARGADO</div>' : ''; }
 function offEmpty(what) { return '<div style="color:var(--text3);font-size:12px;grid-column:1/-1;padding:8px 0">📴 Sin conexión: no hay ' + what + ' descargados en esta sección.</div>'; }
-function renderHome() { const allMaps = offOnly(Object.values(getMaps())); const featured = [...allMaps].sort((a,b) => (b.plays||0)-(a.plays||0)).slice(0,8); const recent = [...allMaps].sort((a,b) => new Date(b.created)-new Date(a.created)).slice(0,6); const mine = allMaps.filter(m => m.authorId === ME.id); renderGrid('grid-featured', featured, 'hot'); renderGrid('grid-recent', recent, 'new'); renderGrid('grid-mine', mine, 'mine');   renderOnlineNow(); }
+function renderHome() { const allMaps = offOnly(Object.values(getMaps())); const featured = [...allMaps].sort((a,b) => (b.plays||0)-(a.plays||0)).slice(0,8); const recent = [...allMaps].sort((a,b) => new Date(b.created)-new Date(a.created)).slice(0,6); const mine = allMaps.filter(m => m.authorId === ME.id); renderGrid('grid-featured', featured, 'hot'); renderGrid('grid-recent', recent, 'new'); renderGrid('grid-mine', mine, 'mine');   renderOnlineNow(); renderContinue(); }
 function renderGrid(id, arr, badge = '') { const el = document.getElementById(id); if (!el) return; if (!arr.length) { el.innerHTML = crixOffline() ? offEmpty('juegos') : '<div style="color:var(--text3);font-size:12px;grid-column:1/-1;padding:8px 0">Todavía no hay juegos aquí.</div>'; return; } el.innerHTML = arr.map((m, i) => { const badgeHtml = badge === 'hot' ? `<div class="game-badge b-hot">🔥 POPULAR</div>` : badge === 'new' ? `<div class="game-badge b-new">✨ NUEVO</div>` : m.authorId === ME.id ? `<div class="game-badge b-top">✏️ MIO</div>` : ''; const isOwner = m.authorId === ME.id; return `<div class="game-card" onclick="openGamePage('${m.id}')"><div class="game-thumb ${THUMB_CLASSES[i%THUMB_CLASSES.length]}">${gameThumbHtml(m, i)}${badgeHtml}${offBadge(m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', m.id)}<div class="game-actions" onclick="event.stopPropagation()">${isOwner ? `<button class="game-act-btn" onclick="clsReclassify('${m.id}')" title="${clsT('classify')}">🏷️</button>` : ''}${isOwner ? `<button class="game-act-btn" onclick="editUploadData('${m.id}')" title="Datos de subida">⚙️</button>` : ''}${isOwner ? `<button class="game-act-btn" onclick="editMap('${m.id}')">✏️ Editar</button>` : ''}${isOwner ? `<button class="game-act-btn" onclick="deleteMap('${m.id}')" style="color:var(--red)">🗑️</button>` : ''}</div></div><div class="game-info"><div class="game-name" title="${esc(m.name)}">${esc(m.name)}${clsBadge(m, isOwner)}</div><div class="game-meta"><span>👁 ${m.plays||0}</span><span>❤️ ${m.likes||0}</span>${!isOwner ? `<button style="margin-left:auto;background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;padding:0 2px" onclick="event.stopPropagation();crixReport('map','${m.id}')" title="Denunciar">🚩</button>` : ''}</div><div class="game-author" style="display:flex;align-items:center;gap:5px">${authAv(m.authorId, m.authorName, 18)}<span>por ${esc(m.authorName)}</span></div></div></div>`; }).join(''); }
+
+// ══════════════════════════════════════════════════
+// CONTINUAR JUGANDO / CONTINUAR VIENDO
+// Historial por cuenta, guardado en este dispositivo (localStorage). Juegos: del último jugado al primero.
+// Videos: solo los que dejaste a medias (con la posición donde quedaste).
+// ══════════════════════════════════════════════════
+const CONT_MAX_GAMES = 60;
+function contKey(kind) { return (kind === 'v' ? 'cont_videos_' : 'cont_games_') + (ME && ME.id ? ME.id : 'anon'); }
+function contGames() { const a = DB.get(contKey('g')); return Array.isArray(a) ? a : []; }
+function contVideos() { const o = DB.get(contKey('v')); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+function contRecordGame(id) {
+  try {
+    id = String(id);
+    const list = contGames().filter(x => x && x.id !== id);
+    list.unshift({ id, ts: Date.now() });
+    DB.set(contKey('g'), list.slice(0, CONT_MAX_GAMES));
+  } catch (e) { console.warn('[continuar]', e); }
+}
+function contRemoveGame(id) { DB.set(contKey('g'), contGames().filter(x => x.id !== id)); renderContinue(); }
+function contRemoveVideo(id) { const o = contVideos(); delete o[id]; DB.set(contKey('v'), o); renderContinue(); }
+function contSaveVideo(id, el, force) {
+  try {
+    const dur = el.duration, pos = el.currentTime;
+    if (!isFinite(dur) || dur <= 0 || !isFinite(pos)) return;
+    const o = contVideos();
+    if (el.ended || pos >= dur - 3 || pos / dur >= 0.95) delete o[id];          // terminado
+    else if (pos >= 5) o[id] = { pos: Math.floor(pos), dur: Math.floor(dur), ts: Date.now() };
+    else if (force && !o[id]) return;                                            // casi no empezó
+    DB.set(contKey('v'), o);
+  } catch (e) {}
+}
+function contTrackVideo(id) {
+  const el = document.getElementById('vp-video'); if (!el) return;
+  const saved = contVideos()[id];
+  if (saved && saved.pos > 0) {
+    const seek = () => { try { if (el.duration && saved.pos < el.duration - 3) el.currentTime = saved.pos; } catch (e) {} };
+    if (el.readyState >= 1) seek(); else el.addEventListener('loadedmetadata', seek, { once: true });
+  }
+  let last = 0;
+  el.addEventListener('timeupdate', () => { const n = Date.now(); if (n - last > 3000) { last = n; contSaveVideo(id, el); } });
+  ['pause', 'ended'].forEach(ev => el.addEventListener(ev, () => contSaveVideo(id, el, true)));
+  window.addEventListener('pagehide', () => contSaveVideo(id, el, true), { once: true });
+}
+function contWhen(ts) {
+  const m = Math.floor((Date.now() - ts) / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d > 0 ? 'hace ' + d + ' d' : h > 0 ? 'hace ' + h + ' h' : m > 0 ? 'hace ' + m + ' min' : 'ahora';
+}
+function contFmt(sec) { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); }
+function renderContinue() {
+  const gw = document.getElementById('cont-games-wrap'), vw = document.getElementById('cont-videos-wrap');
+  if (!gw || !vw || !ME) return;
+  // Juegos
+  const maps = getMaps();
+  let games = contGames().map(h => ({ h, m: maps[h.id] })).filter(x => x.m && canPlayMap(x.m));
+  if (crixOffline() && window.CrixOffline) games = games.filter(x => CrixOffline.has(x.m.kind === 'app' || x.m.isHtmlGame ? 'app' : 'map', x.m.id));
+  const ge = document.getElementById('cont-games');
+  if (!games.length) { gw.style.display = 'none'; ge.innerHTML = ''; }
+  else {
+    gw.style.display = '';
+    ge.innerHTML = games.map((x, i) => { const m = x.m;
+      return '<div class="game-card" onclick="openGamePage(\'' + m.id + '\')">' +
+        '<div class="game-thumb ' + THUMB_CLASSES[i % THUMB_CLASSES.length] + '">' + gameThumbHtml(m, i) +
+        '<div class="cont-when">' + contWhen(x.h.ts) + '</div>' +
+        '<button class="cont-x" title="Quitar de la lista" onclick="event.stopPropagation();contRemoveGame(\'' + m.id + '\')">✕</button></div>' +
+        '<div class="game-info"><div class="game-name" title="' + esc(m.name) + '">' + esc(m.name) + '</div>' +
+        '<div style="margin-top:6px"><button class="btn btn-p" style="font-size:11px;padding:4px 12px;width:100%" onclick="event.stopPropagation();playMap(\'' + m.id + '\')">▶ Continuar</button></div></div></div>';
+    }).join('');
+  }
+  // Videos sin terminar
+  const wt = contVideos(), vids = getVideos();
+  let list = Object.keys(wt).map(id => ({ id, w: wt[id], v: vids.find(v => v.id === id) })).filter(x => x.v && x.v.ready !== false && x.w && x.w.dur > 0);
+  if (crixOffline() && window.CrixOffline) list = list.filter(x => CrixOffline.has('video', x.id));
+  list.sort((a, b) => b.w.ts - a.w.ts);
+  const ve = document.getElementById('cont-videos');
+  if (!list.length) { vw.style.display = 'none'; ve.innerHTML = ''; return; }
+  vw.style.display = '';
+  ve.innerHTML = list.map(x => { const v = x.v, pct = Math.min(100, Math.round(x.w.pos / x.w.dur * 100));
+    return '<div class="video-card" onclick="openVideoPlayer(\'' + v.id + '\')">' +
+      '<div class="video-thumb">' + videoThumbHtml(v) +
+      '<div class="video-play-ov"><div class="video-play-btn">▶</div></div>' +
+      '<div class="cont-when">' + contFmt(x.w.pos) + ' / ' + contFmt(x.w.dur) + '</div>' +
+      '<button class="cont-x" title="Quitar de la lista" onclick="event.stopPropagation();contRemoveVideo(\'' + v.id + '\')">✕</button>' +
+      '<div class="cont-prog"><i style="width:' + pct + '%"></i></div></div>' +
+      '<div class="video-info"><div class="video-title">' + esc(v.title) + '</div>' +
+      '<div class="video-meta"><span>' + contWhen(x.w.ts) + '</span><span>' + pct + '% visto</span></div></div></div>';
+  }).join('');
+}
 function deleteMap(id) { const maps = getMaps(); if (!maps[id] || maps[id].authorId !== ME.id) { showToast('No podés borrar este mapa'); return; } if (!confirm(`¿Borrar "${maps[id].name}"?`)) return; delete maps[id]; ME.games = (ME.games||[]).filter(g => g !== id); saveMe(); setMaps(maps); showToast('🗑️ Mapa eliminado'); renderHome(); }
 // Editar los datos de subida (nombre, descripción, género, privacidad, miniatura, ícono, clasificación) de un juego/app YA subido,
 // sin abrir el estudio. Usa pubMapId para no tocar stMapId (si el estudio tiene otro juego abierto, no se mezcla).
@@ -5213,7 +5314,7 @@ function playMap(mapId) {
   if (!canPlayMap(m)) { showToast('🔒 No tenés acceso a este juego'); return; }
   currentGameSession++; stopGameScripts();
   window.__crixPlaying = { id:String(mapId), name:String(m.name || 'Crix') };
-  m.plays = (m.plays||0) + 1; setMaps(maps); ME.visits = (ME.visits||0) + 1; saveMe();
+  m.plays = (m.plays||0) + 1; setMaps(maps); ME.visits = (ME.visits||0) + 1; saveMe(); contRecordGame(mapId);
   apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/play', { method:'POST', body:{} }).then(result => {
     const current = getMaps(); if (!current[mapId]) return; current[mapId].plays = result.plays; DB.set('maps', current);
   }).catch(() => {});
@@ -6412,6 +6513,7 @@ async function openVideoPlayer(vid) {
     '</div>';
   pp.classList.add('active');
   renderVideoComments(v);
+  contTrackVideo(vid);
 }
 function toggleVideoLike(vid) {
   const vids = getVideos(); const v = vids.find(x => x.id === vid); if (!v) return;
