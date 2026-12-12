@@ -8920,7 +8920,16 @@ function videoPlayerHtml(v) {
     '<button type="button" onclick="crixVideoFs()" title="Pantalla completa" aria-label="Pantalla completa" style="position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;font-size:18px;cursor:pointer;z-index:2">⛶</button>';
 }
 function videoPlayError(el) {
-  el.parentElement.innerHTML = '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text2);text-align:center;padding:20px;gap:6px">⚠️ No se pudo reproducir este video.<small style="color:var(--text3)">Puede estar en un formato que tu navegador no soporta (probá MP4/H.264 o WebM).</small></div>';
+  // Antes decía siempre "formato no soportado". Ahora se le pregunta al servidor qué pasó para dar el motivo real.
+  const box = el.parentElement, src = el.currentSrc || el.getAttribute('src') || '', code = el.error ? el.error.code : 0;
+  const show = (title, detail) => { if (!box) return; box.innerHTML = '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text2);text-align:center;padding:20px;gap:6px">⚠️ ' + title + '<small style="color:var(--text3)">' + detail + '</small></div>'; };
+  show('No se pudo reproducir este video.', 'Revisando qué pasó…');
+  fetch(src, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' }).then(r => {
+    if (r.status === 404) return show('El archivo de este video no está en el servidor.', 'Se perdió (por ejemplo al reiniciarse el servidor sin almacenamiento permanente). Quien lo subió tiene que subirlo de nuevo.');
+    if (r.status === 401 || r.status === 403) return show('No tenés permiso para ver este video.', 'Es privado o requiere verificación de edad.');
+    if (r.ok) return show('El video llegó bien, pero tu navegador no puede decodificarlo.', 'El archivo es .mp4 pero probablemente usa un códec como H.265/HEVC o AV1. Convertilo a MP4 con H.264 + AAC y subilo de nuevo. (código ' + code + ')');
+    show('El servidor respondió con error ' + r.status + '.', 'Probá de nuevo en un rato.');
+  }).catch(() => show('No se pudo conectar con el servidor.', 'Revisá tu conexión e intentá de nuevo.'));
 }
 
 // ═══ Llamadas de voz y video con WebRTC ═══
