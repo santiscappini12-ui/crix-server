@@ -3475,6 +3475,11 @@ app.post('/api/appeals', async (req, res) => {
     } catch (e) { console.error('[APELACION] no se pudo mandar el mail de ' + id + ': ' + e.message); }
   } catch (e) { res.status(500).json({ ok:false, err:'No se pudo enviar la apelación.' }); }
 });
+// Uso de cada almacenamiento externo conectado (Supabase, Storj…). Los que no están configurados no aparecen.
+app.get('/api/admin/storage', requireAuth, requireAdmin, async (req, res) => {
+  try { res.json({ ok:true, backends: await persist.usage() }); }
+  catch (e) { res.status(500).json({ ok:false, err:'No se pudo leer el uso del almacenamiento.' }); }
+});
 app.get('/api/admin/appeals', requireAuth, requireAdmin, (req, res) => {
   const list = Object.values(DB.appeals || {})
     .sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || String(b.created).localeCompare(String(a.created)))

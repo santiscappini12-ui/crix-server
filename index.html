@@ -3870,6 +3870,7 @@ function openAdminPanel() {
     '<div style="font-size:24px;font-weight:800;color:var(--red)">'+userList.filter(u=>u.banned&&(u.banned.permanent||new Date(u.banned.until)>new Date())).length+'</div>'+
     '<div style="font-size:10px;color:var(--text3)">BANEADOS</div></div>'+
     '</div>'+
+    '<div id="admin-storage">'+adminStorageHtml()+'</div>'+
     '<div style="font-weight:700;margin-bottom:10px">Todos los usuarios</div>'+
     '<div style="display:flex;flex-direction:column;gap:6px">'+
     userList.map(u => {
@@ -3892,6 +3893,34 @@ function openAdminPanel() {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById('s-profile').classList.add('active');
   document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+  loadAdminStorage();
+}
+// ── Uso del almacenamiento externo (una barra por destino conectado; si no hay ninguno no se muestra nada) ──
+let _adminStorage = null, _adminStorageAt = 0;
+function _fmtBytes(n) { return n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+function adminStorageHtml() {
+  if (!_adminStorage || !_adminStorage.length) return '';
+  return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:16px">'+
+    '<div style="font-weight:700;margin-bottom:10px">\u{1F4BE} Almacenamiento</div>'+
+    _adminStorage.map(b => {
+      const pct = b.quotaBytes ? Math.min(100, b.usedBytes / b.quotaBytes * 100) : 0;
+      const col = !b.ok ? 'var(--text3)' : pct >= 90 ? 'var(--red)' : pct >= 70 ? 'var(--yellow)' : 'var(--acc2)';
+      return '<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">'+
+        '<span style="font-weight:700">'+esc(b.id)+'</span>'+
+        '<span style="color:var(--text3)">'+(b.ok ? _fmtBytes(b.usedBytes)+(b.quotaBytes ? ' / '+_fmtBytes(b.quotaBytes)+' ('+pct.toFixed(pct < 10 ? 1 : 0)+'%)' : '')+' \u00B7 '+b.files+' archivos' : 'sin respuesta')+'</span></div>'+
+        '<div style="height:10px;border-radius:6px;background:var(--bg3,rgba(255,255,255,.08));overflow:hidden">'+
+        '<div style="height:100%;width:'+(b.ok ? (b.quotaBytes ? pct : 100) : 0)+'%;background:'+col+';'+(b.ok && !b.quotaBytes ? 'opacity:.35;' : '')+'transition:width .3s"></div></div>'+
+        (b.ok ? '' : '<div style="font-size:10px;color:var(--red);margin-top:3px">'+esc(b.err || 'No se pudo leer el uso')+'</div>')+'</div>';
+    }).join('')+'</div>';
+}
+async function loadAdminStorage() {
+  if (Date.now() - _adminStorageAt < 15000 && _adminStorage) return;   // los refrescos en vivo redibujan el panel: no se vuelve a consultar cada vez
+  _adminStorageAt = Date.now();
+  try {
+    const r = await apiRequest('/api/admin/storage');
+    _adminStorage = Array.isArray(r.backends) ? r.backends : [];
+    const box = document.getElementById('admin-storage'); if (box && adminPanelOpen) box.innerHTML = adminStorageHtml();
+  } catch (_) { _adminStorageAt = 0; }
 }
 async function banUser(uid) {
   const users = getUsers(); const u = users[uid]; if (!u) return;

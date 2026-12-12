@@ -22,6 +22,8 @@
 //   CRIX_STORJ_REGION    por defecto us-1
 //   CRIX_STORJ_PREFIX    carpeta dentro del bucket (opcional)
 //   CRIX_S3_QUOTA_MB     cuota del principal antes de desbordar a Storj (por defecto 900; 0 = sin tope, solo desborda por error)
+//   CRIX_STORJ_QUOTA_MB  tamaño total de Storj, solo para la barra del panel de Admin (por defecto 25000 = prueba de 25 GB; 0 = sin tope)
+//   CRIX_S3_LABEL        nombre del principal en el panel de Admin (por defecto "Supabase")
 // Sin ninguna de ellas, todo funciona como antes (solo disco local).
 // ══════════════════════════════════════════════════════════════════
 const fs = require('fs');
@@ -316,25 +318,36 @@ function multiDriver(backends, quotaBytes) {
 }
 
 let driver = null;
+const quotaOf = (name, def) => { const v = env[name]; const n = v === undefined || v === '' ? def : Number(v); return n > 0 ? n * 1048576 : 0; };
+const backendList = [];   // destinos conectados: { id, drv, quota } (el panel de Admin muestra su uso)
 {
-  const backends = [];
   if (env.CRIX_S3_BUCKET) {
-    if (env.CRIX_S3_ACCESS_KEY_ID && env.CRIX_S3_SECRET_ACCESS_KEY) backends.push({ id: 'S3', drv: s3Driver(s3Cfg('CRIX_S3', 'S3')) });
+    if (env.CRIX_S3_ACCESS_KEY_ID && env.CRIX_S3_SECRET_ACCESS_KEY) { const id = env.CRIX_S3_LABEL || 'Supabase'; backendList.push({ id, drv: s3Driver(s3Cfg('CRIX_S3', id)), quota: quotaOf('CRIX_S3_QUOTA_MB', 900) }); }
     else console.warn('[PERSIST] Falta CRIX_S3_ACCESS_KEY_ID o CRIX_S3_SECRET_ACCESS_KEY: el almacenamiento externo queda desactivado');
   }
   if (env.CRIX_STORJ_BUCKET) {
-    if (env.CRIX_STORJ_ACCESS_KEY_ID && env.CRIX_STORJ_SECRET_ACCESS_KEY) backends.push({ id: 'Storj', drv: s3Driver(s3Cfg('CRIX_STORJ', 'Storj')) });
+    if (env.CRIX_STORJ_ACCESS_KEY_ID && env.CRIX_STORJ_SECRET_ACCESS_KEY) backendList.push({ id: 'Storj', drv: s3Driver(s3Cfg('CRIX_STORJ', 'Storj')), quota: quotaOf('CRIX_STORJ_QUOTA_MB', 25000) });
     else console.warn('[PERSIST] Falta CRIX_STORJ_ACCESS_KEY_ID o CRIX_STORJ_SECRET_ACCESS_KEY: Storj queda desactivado');
   }
-  if (!backends.length && env.CRIX_PERSIST_DIR) {   // pruebas: carpetas locales (CRIX_PERSIST_DIR_2 hace de segundo destino)
-    backends.push({ id: 'Carpeta 1', drv: dirDriver(path.resolve(env.CRIX_PERSIST_DIR)) });
-    if (env.CRIX_PERSIST_DIR_2) backends.push({ id: 'Carpeta 2', drv: dirDriver(path.resolve(env.CRIX_PERSIST_DIR_2)) });
+  if (!backendList.length && env.CRIX_PERSIST_DIR) {   // pruebas: carpetas locales (CRIX_PERSIST_DIR_2 hace de segundo destino)
+    backendList.push({ id: 'Carpeta 1', drv: dirDriver(path.resolve(env.CRIX_PERSIST_DIR)), quota: quotaOf('CRIX_S3_QUOTA_MB', 900) });
+    if (env.CRIX_PERSIST_DIR_2) backendList.push({ id: 'Carpeta 2', drv: dirDriver(path.resolve(env.CRIX_PERSIST_DIR_2)), quota: quotaOf('CRIX_STORJ_QUOTA_MB', 25000) });
   }
-  if (backends.length === 1) driver = backends[0].drv;
-  else if (backends.length > 1) {
-    const q = env.CRIX_S3_QUOTA_MB === undefined || env.CRIX_S3_QUOTA_MB === '' ? 900 : Number(env.CRIX_S3_QUOTA_MB);
-    driver = multiDriver(backends, q > 0 ? q * 1048576 : 0);
-  }
+  if (backendList.length === 1) driver = backendList[0].drv;
+  else if (backendList.length > 1) driver = multiDriver(backendList, backendList[0].quota);
+}
+
+// Uso de cada destino conectado, para la barra del panel de Admin (se cachea 30 s: listar el bucket cuesta una consulta por cada 1000 objetos).
+let usageCache = null, usageAt = 0, usageP = null;
+function usage() {
+  if (!backendList.length) return Promise.resolve([]);
+  if (usageCache && Date.now() - usageAt < 30000) return Promise.resolve(usageCache);
+  if (usageP) return usageP;
+  usageP = Promise.all(backendList.map(async b => {
+    try { const objs = await b.drv.list(''); return { id: b.id, ok: true, usedBytes: objs.reduce((n, o) => n + (o.size || 0), 0), files: objs.length, quotaBytes: b.quota || null }; }
+    catch (e) { return { id: b.id, ok: false, err: String(e.message || e).slice(0, 160), usedBytes: 0, files: 0, quotaBytes: b.quota || null }; }
+  })).then(r => { usageCache = r; usageAt = Date.now(); return r; }).finally(() => { usageP = null; });
+  return usageP;
 }
 
 let restored = false;
@@ -666,5 +679,5 @@ module.exports = {
   get enabled() { return !!driver; },
   get restored() { return restored; },
   loadRoomSnapshots, saveRoomSnapshots, takeLoadedRoomSnapshots: () => roomSnapsLoaded,
-  restore, saveDb, setSync, startSync, pullRemote, pullFresh, putFile, delKey, delPrefix, ensureLocal, fetchTexture, fetchSound, fetchRig, fetchAccModel, flush,
+  restore, usage, saveDb, setSync, startSync, pullRemote, pullFresh, putFile, delKey, delPrefix, ensureLocal, fetchTexture, fetchSound, fetchRig, fetchAccModel, flush,
 };

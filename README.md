@@ -173,6 +173,8 @@ Con el plan gratis de Supabase (1 GB) el espacio se acaba rápido. Podés sumar 
 | `CRIX_STORJ_ENDPOINT` | (opcional) por defecto `https://gateway.storjshare.io` |
 | `CRIX_STORJ_REGION` | (opcional) por defecto `us-1` |
 | `CRIX_STORJ_PREFIX` | (opcional) carpeta dentro del bucket |
+| `CRIX_STORJ_QUOTA_MB` | (opcional) tamaño total de Storj, solo para la barra del panel de Admin. Por defecto `25000` (los 25 GB de la prueba); `0` = barra sin tope |
+| `CRIX_S3_LABEL` | (opcional) nombre del principal en el panel de Admin. Por defecto `Supabase` |
 | `CRIX_S3_QUOTA_MB` | (opcional) cuánto usar de Supabase antes de pasar a Storj. Por defecto `900`. `0` = sin tope: solo se desborda si Supabase falla o rechaza el archivo |
 
 Cómo se reparte:
@@ -184,6 +186,7 @@ Cómo se reparte:
 - La cuenta de espacio cuenta solo lo que hay en el bucket/carpeta configurado; si el proyecto de Supabase tiene otros buckets, bajá `CRIX_S3_QUOTA_MB` en consecuencia.
 - Si configurás **solo** Storj (sin `CRIX_S3_*`), funciona como único destino.
 - `node recover-db.js` usa Supabase; para recuperar desde Storj ejecutalo con `CRIX_RECOVER_FROM=storj` (usa las variables `CRIX_STORJ_*`).
+- **Panel de Admin → Almacenamiento:** una barra por cada destino conectado, con el espacio usado, el total y la cantidad de archivos (verde, amarilla desde 70 %, roja desde 90 %). Un destino sin configurar no aparece; uno configurado que no responde aparece como «sin respuesta». Los datos vienen de `GET /api/admin/storage` (solo admins).
 - Prueba: `npm run test:persist`.
 
 Sin estas variables Crix funciona como antes, solo con disco local.
