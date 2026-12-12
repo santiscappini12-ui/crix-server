@@ -677,6 +677,7 @@ window.CrixSplash = (() => {
     <button class="nav-tab" onclick="goTab('discover')">🔭 Descubrir</button>
     <button class="nav-tab" onclick="goTab('videos')">🎬 Videos</button>
     <button class="nav-tab" onclick="goTab('forums')">💬 Foros</button>
+    <button class="nav-tab" onclick="goTab('news')">📰 Crix York Times<span id="news-badge" style="display:none;background:var(--red);color:#fff;font-size:9px;padding:1px 5px;margin-left:5px"></span></button>
     <button class="nav-tab" onclick="goTab('studio')">🧰 Crix Hub</button>
     <button class="nav-tab" onclick="goTab('msg')">💬 Chat</button>
     <button class="nav-tab" onclick="goTab('profile',ME&&ME.id)">👤 Perfil</button>
@@ -696,6 +697,60 @@ window.CrixSplash = (() => {
   <button id="nav-toggle" onclick="toggleNavBar()" title="Ocultar barra superior" aria-label="Ocultar o mostrar la barra superior">▲</button>
 </div>
 <!-- ═══ HOME ═══ -->
+<style>
+#s-news .page{background:#cfc6ad}
+.cyt-paper{max-width:980px;margin:0 auto;background:#f4eedd;color:#141414;font-family:Georgia,'Times New Roman',serif;padding:18px 22px 26px;box-shadow:0 0 0 1px #00000022,0 10px 40px #0007;background-image:radial-gradient(#00000009 1px,transparent 1px),linear-gradient(90deg,#0000000a,transparent 6%,transparent 94%,#0000000a);background-size:5px 5px,100% 100%}
+.cyt-top{display:flex;justify-content:space-between;gap:8px;font:700 10px/1.3 Georgia,serif;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid #141414;padding-bottom:5px}
+.cyt-logo{display:block;width:min(100%,760px);height:auto;margin:14px auto 8px}
+.cyt-motto{text-align:center;font-style:italic;font-size:13px;margin-bottom:8px}
+.cyt-date{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:3px double #141414;border-bottom:1px solid #141414;padding:5px 2px;font:700 11px/1.3 Georgia,serif;text-transform:uppercase;letter-spacing:.05em}
+.cyt-sec{margin:22px 0 10px;display:flex;align-items:center;gap:10px;font:900 13px/1 Georgia,serif;letter-spacing:.18em;text-transform:uppercase}
+.cyt-sec::before,.cyt-sec::after{content:"";height:1px;background:#141414;flex:1}
+.cyt-lead{border-bottom:3px double #141414;padding:6px 0 14px;cursor:pointer}
+.cyt-kick{font:800 10px/1 Georgia,serif;letter-spacing:.16em;text-transform:uppercase;color:#1d4ed8}
+.cyt-lead h2{font:900 clamp(24px,5vw,40px)/1.05 Georgia,serif;margin:6px 0 8px}
+.cyt-cols{column-width:260px;column-gap:26px;column-rule:1px solid #14141455}
+.cyt-art{break-inside:avoid;padding:0 0 12px;margin:0 0 12px;border-bottom:1px solid #14141433;cursor:pointer}
+.cyt-art h3{font:800 17px/1.15 Georgia,serif;margin:4px 0 5px}
+.cyt-art:hover h3,.cyt-lead:hover h2{text-decoration:underline}
+.cyt-body{font-size:14px;line-height:1.45}
+.cyt-body.enc{font-style:italic}
+.cyt-by{font:italic 11px/1.3 Georgia,serif;color:#444;margin-top:5px}
+.cyt-new{display:inline-block;background:#b3201a;color:#fff;font:800 9px/1 Georgia,serif;letter-spacing:.12em;padding:3px 5px;margin-left:6px;vertical-align:middle;transform:rotate(-3deg)}
+.cyt-empty{padding:26px 8px;text-align:center;font-style:italic;font-size:15px}
+.cyt-paywall{background:#141414;color:#f4eedd;padding:10px 14px;margin:18px 0 4px;font:700 12px/1.4 Georgia,serif;text-align:center;letter-spacing:.03em}
+.cyt-plans{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.cyt-plan{border:2px solid #141414;padding:12px;background:#fbf7ea;display:flex;flex-direction:column;gap:6px}
+.cyt-plan.on{background:#dbe6ff;border-color:#1d4ed8}
+.cyt-plan h4{font:900 16px/1.1 Georgia,serif}
+.cyt-price{font:900 22px/1 Georgia,serif;color:#1d4ed8}
+.cyt-price small{font:600 11px Georgia,serif;color:#444}
+.cyt-plan p{font-size:13px;line-height:1.4;flex:1}
+.cyt-btn{border:2px solid #141414;background:#1d4ed8;color:#fff;font:800 12px Georgia,serif;letter-spacing:.08em;text-transform:uppercase;padding:8px 10px;cursor:pointer;border-radius:0}
+.cyt-btn.ghost{background:transparent;color:#141414}
+.cyt-btn:hover{filter:brightness(1.12)}
+.cyt-bill{margin-top:12px;border:1px dashed #141414;padding:10px 12px;font:13px/1.5 'Courier New',monospace;background:#fffdf4}
+.cyt-fine{margin-top:14px;font:italic 10.5px/1.4 Georgia,serif;color:#555;text-align:center}
+.cyt-tools{display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px}
+</style>
+<div id="s-news" class="screen">
+<div class="page"><div class="page-inner">
+  <div class="cyt-paper">
+    <div class="cyt-top"><span>Edición única · Se imprime en tu pantalla</span><span>Precio: tu dignidad</span></div>
+    <img class="cyt-logo" src="/crix-times-logo.png" alt="The Crix York Times">
+    <div class="cyt-motto">“Todas las novedades que encajan en tu cuenta”</div>
+    <div class="cyt-date"><span id="cyt-date">—</span><span id="cyt-edition">Edición personal</span><span>Nº <span id="cyt-num">0</span> sin leer</span></div>
+    <div class="cyt-sec">Últimas noticias de tu cuenta</div>
+    <div class="cyt-tools"><button class="cyt-btn ghost" onclick="newsRefresh(true)">↻ Actualizar</button><button class="cyt-btn ghost" onclick="newsArchive()">🗞️ Archivar leídas</button></div>
+    <div id="cyt-feed"></div>
+    <div class="cyt-sec">Suscripciones</div>
+    <div class="cyt-paywall" id="cyt-paywall"></div>
+    <div class="cyt-plans" id="cyt-plans"></div>
+    <div class="cyt-bill" id="cyt-bill"></div>
+    <div class="cyt-fine">* Todo es de mentira: The Crix York Times no cobra nada de verdad, ni por respirar, mirar, parpadear ni proyectar sombra. Cualquier parecido con un modelo de negocio real es pura coincidencia.</div>
+  </div>
+</div></div>
+</div>
 <div id="s-home" class="screen">
 <div class="page"><div class="page-inner">
   <div class="section-hd"><div class="section-hd-accent" style="background:var(--green)"></div>🟢 En línea ahora<span class="section-sub">Tocá "Unirme" para entrar al servidor de quien quieras</span></div>
@@ -3084,7 +3139,7 @@ async function sendBanAppeal() {
     fail(e.message); btn.disabled = false; btn.textContent = 'Enviar apelación';
   }
 }
-function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','studio','msg','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'msg') loadConvList(); if (t === 'profile') renderProfile(extra || ME.id); }
+function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'profile') renderProfile(extra || ME.id); }
 function showToast(m, dur = 3000) { const t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._t); t._t = setTimeout(() => t.style.display = 'none', dur); }
 function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
@@ -7226,6 +7281,95 @@ function handleNotifAction(m) {
   else if (m.type === 'activity' || m.type === 'open') openActivityTarget(m.kind, m.id || m.from);
 }
 // Abre lo que anunciaba la notificación: el juego, el video, el foro o el perfil.
+// ════════════════════════════════════════════════════════════════
+// THE CRIX YORK TIMES: novedades de la cuenta + suscripciones satíricas (de mentira)
+// ════════════════════════════════════════════════════════════════
+let _news = { items: [], unread: 0 }, _newsFresh = new Set(), _cytTimer = null, _cytBreaths = 0;
+const CYT_PLANS = [
+  { id:'respiro',  name:'Plan Respiro',          price:'$0,99', per:'por respiración', desc:'Cobramos cada vez que respirás a menos de dos metros de la revista. Las exhalaciones cuentan doble.' },
+  { id:'titular',  name:'Plan Titular',          price:'$2,50', per:'por titular leído', desc:'Leíste el titular sin comprar la nota. Sí, te vimos.' },
+  { id:'reojo',    name:'Plan Reojo',            price:'$1,25', per:'por mirada de reojo', desc:'Mirar la portada mientras caminás también es consumo de contenido.' },
+  { id:'parpadeo', name:'Plan Parpadeo Premium', price:'$0,10', per:'por parpadeo', desc:'Facturación en tiempo real de cada parpadeo mientras leés. Mantené los ojos abiertos para ahorrar (no recomendado).' },
+  { id:'sombra',   name:'Plan Sombra',           price:'$3,00', per:'por sombra proyectada', desc:'Si tu sombra toca la página, es consumo. No hay vuelta que darle.' },
+  { id:'existir',  name:'Plan Existir Total',    price:'$99,99', per:'por mes', desc:'Incluye todos los anteriores y el derecho a existir en el mismo universo que The Crix York Times.' }
+];
+function cytSubs() { try { return JSON.parse(lsGet('crix_times_subs_' + (ME && ME.id)) || '[]'); } catch { return []; } }
+function cytSetSubs(a) { lsSet('crix_times_subs_' + (ME && ME.id), JSON.stringify(a)); }
+function cytAgo(t) { const s = Math.max(0, (Date.now() - t) / 1000); if (s < 60) return 'hace instantes'; if (s < 3600) return 'hace ' + Math.floor(s / 60) + ' min'; if (s < 86400) return 'hace ' + Math.floor(s / 3600) + ' h'; return 'hace ' + Math.floor(s / 86400) + ' d'; }
+function newsBadge() {
+  const b = document.getElementById('news-badge'); if (!b) return;
+  b.textContent = _news.unread > 0 ? (_news.unread > 99 ? '99+' : _news.unread) : ''; b.style.display = _news.unread > 0 ? '' : 'none';
+}
+async function newsRefresh(manual) {
+  if (!ME) return;
+  try { const r = await apiRequest('/api/news'); _news = { items: r.items || [], unread: r.unread || 0 }; }
+  catch (err) { if (manual) showToast('No se pudo actualizar: ' + err.message); return; }
+  newsBadge();
+  if (_screenActive('s-news')) renderNews();
+}
+const CYT_KICK = { message:'Mensajes', activity:'Actividad', friend_request:'Solicitudes', friend_accepted:'Amistades' };
+function cytOpen(id) {
+  const n = _news.items.find(x => x.id === id); if (!n) return;
+  if (n.kind === 'message' && n.from) openConvWith(n.from);
+  else if (n.kind === 'friend_request') goTab('msg');
+  else if (n.kind === 'friend_accepted' && n.from) goTab('profile', n.from);
+  else openActivityTarget(n.target, n.refId || n.from);
+}
+function cytArticle(n, lead) {
+  const enc = n.kind === 'message';
+  const cnt = (n.count || 1) > 1 ? ' (×' + n.count + ')' : '';
+  const fresh = _newsFresh.has(n.id) ? '<span class="cyt-new">NUEVO</span>' : '';
+  const body = enc ? 'Mensaje' + cnt : esc(n.body || '');
+  return '<div class="' + (lead ? 'cyt-lead' : 'cyt-art') + '" onclick="cytOpen(\'' + esc(n.id) + '\')">' +
+    '<div class="cyt-kick">' + (CYT_KICK[n.kind] || 'Novedades') + fresh + '</div>' +
+    '<' + (lead ? 'h2' : 'h3') + '>' + esc(n.title || '') + '</' + (lead ? 'h2' : 'h3') + '>' +
+    '<div class="cyt-body' + (enc ? ' enc' : '') + '">' + body + '</div>' +
+    '<div class="cyt-by">' + (n.fromName ? 'Por ' + esc(n.fromName) + ' · ' : '') + cytAgo(n.t) + (enc ? ' · 🔒 cifrado de punta a punta' : '') + '</div></div>';
+}
+function renderNews() {
+  if (!ME) return;
+  const items = _news.items || [];
+  items.filter(n => !n.read).forEach(n => _newsFresh.add(n.id));
+  const d = document.getElementById('cyt-date'); if (d) d.textContent = new Date().toLocaleDateString('es', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+  const num = document.getElementById('cyt-num'); if (num) num.textContent = _news.unread;
+  const feed = document.getElementById('cyt-feed');
+  if (feed) feed.innerHTML = items.length
+    ? cytArticle(items[0], true) + '<div class="cyt-cols" style="margin-top:12px">' + items.slice(1).map(n => cytArticle(n, false)).join('') + '</div>'
+    : '<div class="cyt-empty">SIN NOVEDADES. Tu cuenta vive un día tranquilo. Fuentes cercanas confirman que nadie te escribió, nadie te siguió y ningún cometa cayó sobre tu perfil.</div>';
+  const subs = cytSubs();
+  const pw = document.getElementById('cyt-paywall'); if (pw) pw.textContent = 'Ya leíste ' + items.length + ' de 0 artículos gratuitos este mes. Para seguir leyendo, suscribite (o no, igual te cobramos).';
+  const pl = document.getElementById('cyt-plans');
+  if (pl) pl.innerHTML = CYT_PLANS.map(p => {
+    const on = subs.includes(p.id);
+    return '<div class="cyt-plan' + (on ? ' on' : '') + '"><h4>' + p.name + '</h4><div class="cyt-price">' + p.price + ' <small>' + p.per + '</small></div><p>' + p.desc + '</p>' +
+      '<button class="cyt-btn' + (on ? ' ghost' : '') + '" onclick="cytToggle(\'' + p.id + '\')">' + (on ? '✓ Suscripto · Cancelar (imposible)' : 'Suscribirme') + '</button></div>';
+  }).join('');
+  cytBill();
+  if (_news.unread > 0) setTimeout(() => {
+    apiRequest('/api/news/read', { method:'POST', body:{} }).then(() => { _news.items.forEach(n => n.read = true); _news.unread = 0; newsBadge(); const nm = document.getElementById('cyt-num'); if (nm) nm.textContent = 0; }).catch(() => {});
+  }, 2500);
+  clearInterval(_cytTimer);
+  _cytTimer = setInterval(() => {
+    if (!_screenActive('s-news')) { clearInterval(_cytTimer); return; }
+    if (cytSubs().includes('respiro') || cytSubs().includes('existir')) { _cytBreaths++; cytBill(); }
+  }, 4000);
+}
+function cytBill() {
+  const el = document.getElementById('cyt-bill'); if (!el) return;
+  const subs = cytSubs();
+  if (!subs.length) { el.innerHTML = 'FACTURA DE MENTIRA<br>Sin suscripciones activas. Sospechoso: ¿cómo hacés para vivir así?'; return; }
+  const monthly = subs.includes('existir') ? 99.99 : subs.reduce((a, id) => a + ({ respiro:0.99*30, titular:2.5*3, reojo:1.25*8, parpadeo:0.1*120, sombra:3*2 }[id] || 0), 0);
+  const breaths = subs.includes('respiro') || subs.includes('existir') ? '<br>Respiraciones detectadas desde que abriste la sección: <b>' + _cytBreaths + '</b> (' + (_cytBreaths * 0.99).toFixed(2).replace('.', ',') + ' $ de mentira)' : '';
+  el.innerHTML = 'FACTURA DE MENTIRA<br>Planes activos: ' + subs.length + '<br>Total estimado del mes: <b>$' + monthly.toFixed(2).replace('.', ',') + '</b> (no se cobra nada)' + breaths;
+}
+function cytToggle(id) {
+  const subs = cytSubs(), p = CYT_PLANS.find(x => x.id === id); if (!p) return;
+  if (subs.includes(id)) { showToast('📰 Intentaste cancelar «' + p.name + '». Tu solicitud fue archivada en la papelera del archivo del olvido.', 5000); return; }
+  subs.push(id); cytSetSubs(subs);
+  showToast('📰 ¡Gracias por suscribirte a «' + p.name + '»! Empezamos a cobrarte (de mentira) ahora mismo.', 5000);
+  renderNews();
+}
+async function newsArchive() { try { await apiRequest('/api/news/clear', { method:'POST', body:{} }); _newsFresh = new Set(); await newsRefresh(); showToast('🗞️ Ediciones leídas archivadas'); } catch (err) { showToast('No se pudo archivar: ' + err.message); } }
 async function openActivityTarget(kind, id) {
   try {
     if (kind === 'game' && id) { if (!getMaps()[id]) await refreshLive('maps'); if (getMaps()[id]) openGamePage(id); else goTab('home'); }
@@ -7241,6 +7385,7 @@ function applyPendingCall(from) {
   if (p.action === 'accept') callAccept(); else if (p.action === 'decline') callDecline();
 }
 function notifAfterLogin() {
+  try { newsRefresh(); } catch (_) {}
   pushSync().then(notifStatusRender);
   setTimeout(notifBannerShow, 4000);
   if (_pendingNotif) setTimeout(() => { const m = _pendingNotif; _pendingNotif = null; handleNotifAction(m); }, 900);
@@ -7576,7 +7721,7 @@ window.addEventListener('online', _catalogNudge);
 function setupGlobalLiveEvents() {
   if (!socket || socket._liveReady) return; socket._liveReady = true;
   const mine = id => ME && id === ME.id;
-  socket.on('connect', () => { if (ME) { if (CLOUD_READY) refreshCloudContent(); else syncCloudData(); } });
+  socket.on('connect', () => { if (ME) { try { newsRefresh(); } catch (_) {} if (CLOUD_READY) refreshCloudContent(); else syncCloudData(); } });
   socket.on('video_new', v => { if (!mine(v.authorId) && v.authorName !== ME?.username) showToast('🎬 ' + v.authorName + ' subió un video: ' + (v.title||'')); liveRefresh('videos'); });
   socket.on('video_deleted', () => liveRefresh('videos'));
   // Likes, vistas y comentarios de videos: se aplican al instante en lista, reproductor y perfil sin volver a bajar todo.
@@ -7600,6 +7745,7 @@ function setupGlobalLiveEvents() {
     renderGameComments();
   });
   // Novedades (comentarios, me gusta, seguidores, equipo, cuenta...): con la app abierta se ven como aviso; con la app cerrada llegan como push.
+  socket.on('news_changed', () => { try { newsRefresh(); } catch (_) {} });
   socket.on('activity', d => { if (d && d.title) showToast(d.title + (d.body ? ' · ' + d.body : ''), 5000); });
   socket.on('post_updated', ev => {
     if (!ev || !ev.id) return;

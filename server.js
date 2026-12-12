@@ -134,7 +134,7 @@ function loadDB() {
       const parsed = JSON.parse(raw);
       DB = { users:{}, maps:{}, convs:{}, videos:[], posts:[], sessions:{}, apiKeys:{}, accessories:{}, datastores:{}, push:{}, _v:0, ...parsed };
       DB.users = DB.users || {}; DB.maps = DB.maps || {}; DB.convs = DB.convs || {};
-      DB.videos = DB.videos || []; DB.posts = DB.posts || []; DB.sessions = DB.sessions || {}; DB.apiKeys = DB.apiKeys || {}; DB.accessories = DB.accessories || {}; DB.datastores = DB.datastores || {};
+      DB.news = DB.news || {}; DB.videos = DB.videos || []; DB.posts = DB.posts || []; DB.sessions = DB.sessions || {}; DB.apiKeys = DB.apiKeys || {}; DB.accessories = DB.accessories || {}; DB.datastores = DB.datastores || {};
       // Los mensajes anteriores al cifrado E2EE no se pueden proteger retroactivamente.
       // Eliminarlos evita volver a servir o conservar conversaciones en texto plano.
       let legacyMessagesRemoved = 0;
@@ -307,6 +307,24 @@ function notifyPush(userId, payload, options) {
 // en vivo por socket (toast si la app está abierta) y como push al PWA cuando no está a la vista.
 // `tag` hace que avisos repetidos de lo mismo se reemplacen en vez de apilarse. El push nunca lleva datos privados.
 const clip = (t, n = 110) => { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+// ── The Crix York Times: historial de novedades de cada cuenta ──
+// Todo aviso (actividad, mensajes, amistades) queda guardado aquí además de sonar como push. Los mensajes van cifrados:
+// la novedad solo dice "Mensaje", nunca el contenido. Los avisos con el mismo `tag` se funden en uno con contador.
+function newsAdd(userId, item) {
+  try {
+    if (!userId || !DB.users[userId] || !item) return;
+    DB.news = DB.news || {};
+    const list = DB.news[userId] = DB.news[userId] || [];
+    let count = 1;
+    if (item.tag) { const i = list.findIndex(n => n.tag === item.tag && !n.read); if (i >= 0) { count = (list[i].count || 1) + 1; list.splice(i, 1); } }
+    list.unshift({ id:Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t:Date.now(), read:false, count,
+      kind:String(item.kind || 'activity'), target:String(item.target || ''), refId:String(item.refId == null ? '' : item.refId),
+      from:String(item.from || ''), fromName:clip(item.fromName, 40), title:clip(item.title, 90), body:clip(item.body, 160), tag:item.tag || '' });
+    if (list.length > 80) list.length = 80;
+    saveDB();
+    try { toUser(userId).emit('news_changed', {}); } catch {}
+  } catch (_) {}
+}
 function notifyActivity(userId, p, options) {
   const { noSocket, ...pushOpts } = options || {};
   if (!userId || !p || !DB.users[userId]) return;
@@ -314,6 +332,7 @@ function notifyActivity(userId, p, options) {
   const id = p.id == null ? '' : String(p.id);
   const payload = { type:'activity', kind:p.kind, id, from:p.from || '', fromName:p.fromName || '', title:clip(p.title, 80), body:clip(p.body, 140),
     tag:p.tag || ('act-' + p.kind + '-' + id), url:'/?n=open&k=' + encodeURIComponent(p.kind) + '&id=' + encodeURIComponent(id) + (p.kind === 'user' ? '&u=' + encodeURIComponent(id) : '') };
+  newsAdd(userId, { kind:'activity', target:payload.kind, refId:id, from:payload.from, fromName:payload.fromName, title:payload.title, body:payload.body, tag:payload.tag });
   if (!noSocket) try { toUser(userId).emit('activity', { kind:payload.kind, id, title:payload.title, body:payload.body, tag:payload.tag }); } catch {}
   notifyPush(userId, payload, { ttl:3 * 24 * 3600, ...pushOpts });
 }
@@ -1256,7 +1275,7 @@ app.use((req, res, next) => {
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
 const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
-  '/discover-banner.jpg','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
+  '/discover-banner.jpg','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'index.html')); });
 // Página para probar la API de clasificación desde el navegador (misma dirección que Crix, sin problemas de CORS): /probar-api
@@ -2788,6 +2807,7 @@ app.post('/api/convs/:convId', (req, res) => {
     emitMembers(convId, 'new_private_msg', { convId, msg:encryptedMessage });
     convId.split('_').forEach(uid => {
       // El contenido va cifrado de punta a punta: el aviso no puede incluir el texto.
+      if (uid !== user.id) newsAdd(uid, { kind:'message', from:user.id, fromName:user.username, title:'Mensaje nuevo de ' + user.username, body:'Mensaje', tag:'msg-' + convId });
       if (uid !== user.id) notifyPush(uid, {
         type:'message', from:user.id, fromName:user.username, convId,
         tag:'msg-' + convId, url:'/?n=message&u=' + encodeURIComponent(user.id)
@@ -2795,6 +2815,26 @@ app.post('/api/convs/:convId', (req, res) => {
     });
     res.json({ ok:true });
   } catch(e) { res.json({ ok:false, err:e.message }); }
+});
+
+// ── The Crix York Times (novedades de la cuenta) ──
+app.get('/api/news', requireAuth, (req, res) => {
+  const list = (DB.news && DB.news[req.user.id]) || [];
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok:true, items:list, unread:list.filter(n => !n.read).length });
+});
+app.post('/api/news/read', requireAuth, (req, res) => {
+  const list = (DB.news && DB.news[req.user.id]) || [];
+  const ids = Array.isArray(req.body && req.body.ids) ? new Set(req.body.ids.map(String)) : null;
+  let changed = false;
+  for (const n of list) if (!n.read && (!ids || ids.has(n.id))) { n.read = true; changed = true; }
+  if (changed) saveDB();
+  res.json({ ok:true, unread:list.filter(n => !n.read).length });
+});
+app.post('/api/news/clear', requireAuth, (req, res) => {
+  if (DB.news) DB.news[req.user.id] = (DB.news[req.user.id] || []).filter(n => !n.read);
+  saveDB();
+  res.json({ ok:true });
 });
 
 // ── SOLICITUDES DE AMISTAD ──
@@ -2818,6 +2858,7 @@ app.post('/api/friend-request', (req, res) => {
     // Notificar en tiempo real si está online
     toUser(toId).emit('friend_request', { from:from.id, fromName:from.username });
     toUser(fromId).emit('user_updated', { userId:fromId });   // tus otros dispositivos ven la solicitud enviada
+    newsAdd(toId, { kind:'friend_request', from:from.id, fromName:from.username, title:from.username + ' quiere ser tu amigo', body:'Solicitud de amistad pendiente', tag:'friend-' + from.id });
     notifyPush(toId, { type:'friend_request', from:from.id, fromName:from.username, tag:'friend-' + from.id, url:'/?n=friend_request' }, { ttl:7 * 24 * 3600 });
     res.json({ok:true});
   } catch(e) { res.json({ok:false,err:e.message}); }
@@ -2872,6 +2913,7 @@ app.post('/api/friend-accept', (req, res) => {
     DB.users[fromId]=from; DB.users[toId]=to; saveDB();
     // Notificar a ambos
     toUser(fromId).emit('friend_accepted', { from:to.id, fromName:to.username });
+    newsAdd(fromId, { kind:'friend_accepted', from:to.id, fromName:to.username, title:to.username + ' aceptó tu solicitud', body:'Ahora son amigos en Crix', tag:'friend-ok-' + to.id });
     notifyPush(fromId, { type:'friend_accepted', from:to.id, fromName:to.username, tag:'friend-ok-' + to.id, url:'/?n=friend_accepted&u=' + encodeURIComponent(to.id) }, { ttl:7 * 24 * 3600 });
     io.emit('user_updated', {userId:fromId}); io.emit('user_updated', {userId:toId});
     res.json({ok:true});
