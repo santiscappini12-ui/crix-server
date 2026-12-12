@@ -592,6 +592,17 @@ body.is-guest [onclick*="createNewGame"],body.is-guest [onclick*="createNewApp"]
 .nav-logo svg,.auth-brand svg{overflow:visible;flex-shrink:0;}
 .nav-logo{display:flex;align-items:center;}
 @media(max-width:600px){.nav-logo svg{height:28px !important;}.nav-logo{margin-right:2px;}}
+/* Pantalla "no encontrado": el muñeco atado con el texto debajo (404, búsquedas vacías, juegos/videos/usuarios que no existen, bloqueo por país) */
+.nf-box{max-width:420px;margin:18px auto;color:var(--text);text-align:center;}
+.nf-img{display:block;width:100%;height:auto;max-height:58vh;object-fit:contain;}
+.nf-t{padding:2px 18px 20px;}
+.nf-h{font-size:20px;font-weight:800;color:#fff;margin:0 0 6px;}
+.nf-p{font-size:14px;color:var(--text);margin:4px 0;}
+.nf-q{font-size:13px;color:var(--text2);margin-top:6px;word-break:break-word;}
+.nf-btn{display:inline-block;margin-top:14px;padding:9px 20px;background:var(--accent,#2f6bff);color:#fff;border:0;font-weight:700;font-size:14px;cursor:pointer;}
+.nf-compact{max-width:260px;margin:8px auto;}.nf-compact .nf-img{max-height:150px;}.nf-compact .nf-h{display:none;}.nf-compact .nf-t{padding-bottom:12px;}
+#crix-nf{position:fixed;inset:0;z-index:100000;background:rgba(7,17,42,.96);overflow:auto;display:flex;align-items:center;justify-content:center;padding:12px;}
+#crix-nf .nf-box{margin:0;width:100%;}
 </style>
 </head>
 <body>
@@ -2151,6 +2162,7 @@ async function apiRequest(url, options = {}) {
   const response = await fetch(url, init);
   let data = {};
   try { data = await response.json(); } catch {}
+  if (response.status === 451 || data.code === 'REGION_BLOCKED') { try { crixShowRegionBlocked(data); } catch (_) {} }
   if (!response.ok || data.ok === false) {
     const err = new Error(data.err || 'No se pudo conectar con Crix'); err.status = response.status; err.payload = data;
     if (response.status === 401 && token && options.token === undefined) sessionLost(token);
@@ -3154,6 +3166,26 @@ async function sendBanAppeal() {
   }
 }
 function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'profile') renderProfile(extra || ME.id); }
+// ═══ Pantalla "no encontrado": imagen del muñeco + texto explicativo debajo ═══
+function crixNotFoundHtml(title, text, opts = {}) {
+  return '<div class="nf-box' + (opts.compact ? ' nf-compact' : '') + '"><img class="nf-img" src="/crix-notfound.png" alt="" loading="lazy">' +
+    '<div class="nf-t"><div class="nf-h">' + esc(title) + '</div><div class="nf-p">' + esc(text) + '</div>' +
+    (opts.query ? '<div class="nf-q">«' + esc(opts.query) + '»</div>' : '') + (opts.extra || '') + '</div></div>';
+}
+function crixHideNotFound() { const o = document.getElementById('crix-nf'); if (o) o.remove(); }
+function crixShowNotFound(text, opts = {}) {
+  crixHideNotFound();
+  const o = document.createElement('div'); o.id = 'crix-nf';
+  const btn = opts.noButton ? '' : '<br><button class="nf-btn" onclick="crixHideNotFound();try{goTab(\'home\')}catch(_){}">Volver al inicio</button>';
+  o.innerHTML = crixNotFoundHtml(opts.title || 'No encontramos eso', text, { extra: (opts.extra || '') + btn });
+  document.body.appendChild(o);
+}
+// Bloqueo por país detectado con la página ya abierta (la API o Socket.IO responden 451 / REGION_BLOCKED)
+function crixShowRegionBlocked(payload) {
+  const es = /^es\b/i.test(navigator.language || 'es'), p = payload || {};
+  const rs = Array.isArray(p.reasons) ? p.reasons.map(r => esc(es ? r.es : r.en)).join('<br>') : esc((es ? p.err : p.error) || '');
+  crixShowNotFound(es ? 'Crix no está disponible en tu región.' : 'Crix is not available in your region.', { title: 'Crix', noButton: true, extra: rs ? '<div class="nf-q">' + rs + '</div>' : '' });
+}
 function showToast(m, dur = 3000) { const t = document.getElementById('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._t); t._t = setTimeout(() => t.style.display = 'none', dur); }
 function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
@@ -3464,7 +3496,7 @@ function loadMoreDiscover(){discPage++;renderDiscover();}
 function discFilter(f, el) { document.querySelectorAll('#s-discover .filter-btn').forEach(button=>button.classList.remove('active'));if(el)el.classList.add('active');renderDiscover(f); }
 let searchQuery = ''; let searchTab = 'games';
 function doSearch(q) { q = (q || '').trim(); if (!q) return; searchQuery = q; document.getElementById('search-query-lbl').textContent = q; goTab('search'); runSearch(); }
-function runSearch() { const q = searchQuery.toLowerCase(); const allMaps = offOnly(Object.values(getMaps())); const allUsers = Object.values(getUsers()); const gResults = allMaps.filter(m => m.name.toLowerCase().includes(q) || (m.desc||'').toLowerCase().includes(q)); const uResults = allUsers.filter(u => (u.username||'').toLowerCase().includes(q)); renderGrid('search-games-results', gResults, 'hot'); const uEl = document.getElementById('search-users-results'); uEl.innerHTML = uResults.length ? uResults.map(u => renderUserCard(u)).join('') : '<div style="color:var(--text3);font-size:12px">Sin resultados.</div>'; }
+function runSearch() { const q = searchQuery.toLowerCase(); const allMaps = offOnly(Object.values(getMaps())); const allUsers = Object.values(getUsers()); const gResults = allMaps.filter(m => m.name.toLowerCase().includes(q) || (m.desc||'').toLowerCase().includes(q)); const uResults = allUsers.filter(u => (u.username||'').toLowerCase().includes(q)); renderGrid('search-games-results', gResults, 'hot'); const uEl = document.getElementById('search-users-results'); uEl.innerHTML = uResults.length ? uResults.map(u => renderUserCard(u)).join('') : '<div style="color:var(--text3);font-size:12px">Sin resultados.</div>'; if (q && !gResults.length && !uResults.length) { const gEl = document.getElementById('search-games-results'); if (gEl) gEl.innerHTML = '<div style="grid-column:1/-1">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada para tu búsqueda.', { query: searchQuery }) + '</div>'; uEl.innerHTML = ''; } }
 function switchSearchTab(tab) { searchTab = tab; document.getElementById('search-games-results').style.display = tab === 'games' ? 'grid' : 'none'; document.getElementById('search-users-results').style.display = tab === 'users' ? 'grid' : 'none'; document.getElementById('sf-games').classList.toggle('active', tab === 'games'); document.getElementById('sf-users').classList.toggle('active', tab === 'users'); }
 let viewingUserId = null;
 function renderProfile(uid) {
@@ -3474,12 +3506,7 @@ function renderProfile(uid) {
   // Si el usuario no existe en DB pero se buscó por nombre, mostrar como desconectado
   const u = users[viewingUserId] || ME;
   if (!users[viewingUserId] && viewingUserId !== ME.id) {
-    document.getElementById('profile-inner').innerHTML =
-      '<div style="text-align:center;padding:40px 20px;color:var(--text2)">' +
-      '<div style="font-size:48px;margin-bottom:12px">👤</div>' +
-      '<div style="font-weight:700;font-size:18px;margin-bottom:6px">Usuario no encontrado</div>' +
-      '<div style="font-size:13px">Este usuario no existe o fue eliminado.</div>' +
-      '</div>';
+    document.getElementById('profile-inner').innerHTML = crixNotFoundHtml('Usuario no encontrado', 'Este usuario no existe o fue eliminado.');
     document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
     document.getElementById('s-profile').classList.add('active');
     return;
@@ -4174,7 +4201,7 @@ async function giphyLoad(reset) {
     if (seq !== _gp.seq) return;
     if (reset) grid.innerHTML = '';
     const items = Array.isArray(r.items) ? r.items : [];
-    if (!items.length) { _gp.done = true; if (reset) grid.innerHTML = '<div style="padding:14px;color:var(--text3);font-size:12px;column-span:all">No se encontró nada.</div>'; return; }
+    if (!items.length) { _gp.done = true; if (reset) grid.innerHTML = '<div style="padding:6px;column-span:all">' + crixNotFoundHtml('Sin resultados', 'No se encontró nada.', { compact: true }) + '</div>'; return; }
     _gp.next = r.next || (_gp.next + items.length);
     if (r.total && _gp.next >= r.total) _gp.done = true;
     items.forEach(it => {
@@ -5748,10 +5775,10 @@ async function crixOpenRoute(route) {
       openGamePage(route.key);
       // Llegó desde el botón "Acceso directo": se ofrece instalarlo (la página ya trae el manifiesto de este juego).
       if (/[?&]acceso=1\b/.test(location.search)) { try { history.replaceState(null, '', location.pathname); } catch (_) {} setTimeout(() => showShortcutModal(route.key), 600); }
-    } else showToast('Ese juego no existe o es privado');
+    } else crixShowNotFound('Ese juego no existe o es privado');
   }
-  else if (route.kind === 'video') { if (getVideos().some(v => v.id === route.key)) openVideoPlayer(route.key); else showToast('Ese video no existe o es privado'); }
-  else if (route.kind === 'u') { const users = getUsers(), uid = Object.keys(users).find(id => String(users[id].username || '').toLowerCase() === route.key.toLowerCase()); if (uid) goTab('profile', uid); else showToast('Ese usuario no existe'); }
+  else if (route.kind === 'video') { if (getVideos().some(v => v.id === route.key)) openVideoPlayer(route.key); else crixShowNotFound('Ese video no existe o es privado'); }
+  else if (route.kind === 'u') { const users = getUsers(), uid = Object.keys(users).find(id => String(users[id].username || '').toLowerCase() === route.key.toLowerCase()); if (uid) goTab('profile', uid); else crixShowNotFound('Ese usuario no existe'); }
 }
 // ═══ Acceso directo de un juego a la pantalla de inicio ═══
 // La página /juego/<id> trae su propio manifiesto (nombre + ícono del juego), así que "Instalar" crea un acceso
@@ -5829,6 +5856,7 @@ function netConnect() {
   });
   socket.on('connect_error',(err)=>{
     netConnected=false;updateNetPill('🟡','Sin servidor');
+    if(err&&(err.message==='REGION_BLOCKED'||(err.data&&err.data.code==='REGION_BLOCKED'))){try{crixShowRegionBlocked(err.data);}catch(_){}}
     if(err&&err.message==='Sesión inválida'&&ME&&!ME.guest){
       const t=DB.get('token');
       sessionLost(t).then(()=>{ if(ME&&DB.get('token')===t&&socket&&!socket.connected) setTimeout(()=>{ try{ socket.auth={token:t}; socket.connect(); }catch(_){} },3000); });
@@ -7792,14 +7820,14 @@ function refreshProfileTabs() {
 function refreshOpenGamePage() {
   const modal = document.getElementById('mo-game-page'); if (!modal || !modal.classList.contains('open') || !window._gpMapId) return;
   const id = window._gpMapId, m = getMaps()[id];
-  if (!m) { closeModal('mo-game-page'); showToast('Este juego ya no está disponible'); return; }
+  if (!m) { closeModal('mo-game-page'); crixShowNotFound('Este juego ya no está disponible'); return; }
   const closeInst = document.getElementById('mo-instances'); if (closeInst && closeInst.classList.contains('open')) return;
   openGamePage(id);
 }
 function refreshOpenVideoPlayer() {
   if (!_screenActive('s-video-player-dynamic') || !_activeVideoId) return;
   const v = getVideos().find(x => x.id === _activeVideoId);
-  if (!v) { showToast('Este video ya no está disponible'); goTab('videos'); return; }
+  if (!v) { goTab('videos'); crixShowNotFound('Este video ya no está disponible'); return; }
   const set = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
   set('vp-views', '👁 ' + (v.views || 0) + ' vistas'); set('vp-likes', '❤️ ' + (v.likes || []).length);
   const btn = document.getElementById('vp-like-btn');
@@ -11237,6 +11265,15 @@ const ROWS = [
   ["Ese juego no existe o es privado","That game doesn't exist or is private","Esse jogo não existe ou é privado","Ce jeu n'existe pas ou est privé","Dieses Spiel existiert nicht oder ist privat","Quel gioco non esiste o è privato"],
   ["Ese video no existe o es privado","That video doesn't exist or is private","Esse vídeo não existe ou é privado","Cette vidéo n'existe pas ou est privée","Dieses Video existiert nicht oder ist privat","Quel video non esiste o è privato"],
   ["Ese usuario no existe","That user doesn't exist","Esse usuário não existe","Cet utilisateur n'existe pas","Dieser Nutzer existiert nicht","Quell'utente non esiste"],
+  ["No encontramos eso", "We couldn’t find that", "Não encontramos isso", "Nous n’avons pas trouvé ça", "Das haben wir nicht gefunden", "Non abbiamo trovato questo"],
+  ["Volver al inicio", "Back to home", "Voltar ao início", "Retour à l’accueil", "Zurück zur Startseite", "Torna alla home"],
+  ["Sin resultados", "No results", "Sem resultados", "Aucun résultat", "Keine Ergebnisse", "Nessun risultato"],
+  ["No se encontró nada para tu búsqueda.", "Nothing was found for your search.", "Nada foi encontrado para a sua busca.", "Rien n’a été trouvé pour ta recherche.", "Zu deiner Suche wurde nichts gefunden.", "Non è stato trovato nulla per la tua ricerca."],
+  ["No se encontró nada.", "Nothing found.", "Nada encontrado.", "Rien trouvé.", "Nichts gefunden.", "Non è stato trovato nulla."],
+  ["Este usuario no existe o fue eliminado.", "This user doesn’t exist or was deleted.", "Este usuário não existe ou foi excluído.", "Cet utilisateur n’existe pas ou a été supprimé.", "Dieser Nutzer existiert nicht oder wurde gelöscht.", "Questo utente non esiste o è stato eliminato."],
+  ["Este juego ya no está disponible", "This game is no longer available", "Este jogo não está mais disponível", "Ce jeu n’est plus disponible", "Dieses Spiel ist nicht mehr verfügbar", "Questo gioco non è più disponibile"],
+  ["Este video ya no está disponible", "This video is no longer available", "Este vídeo não está mais disponível", "Cette vidéo n’est plus disponible", "Dieses Video ist nicht mehr verfügbar", "Questo video non è più disponibile"],
+  ["Crix no está disponible en tu región.", "Crix is not available in your region.", "O Crix não está disponível na sua região.", "Crix n’est pas disponible dans ta région.", "Crix ist in deiner Region nicht verfügbar.", "Crix non è disponibile nella tua regione."],
   // descubrir / videos / foros
   ["Descubrir","Discover","Descobrir","Découvrir","Entdecken","Scopri"],
   ["🔥 Populares","🔥 Popular","🔥 Populares","🔥 Populaires","🔥 Beliebt","🔥 Popolari"],

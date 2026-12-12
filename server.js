@@ -1294,7 +1294,7 @@ app.use((req, res, next) => {
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
 const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
-  '/discover-banner.jpg','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
+  '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => {
   // Una sola vez por navegador, pide que borre lo que ya tenía en el caché HTTP (archivos servidos antes con max-age/immutable).
@@ -3558,6 +3558,18 @@ app.get('/status', (req, res) => res.json({
 
 // ── PING (mantiene despierto el servidor en hosts gratis que duermen por inactividad) ──
 app.get('/ping', (req, res) => res.send('pong'));
+
+// ── 404: cualquier dirección que no exista (en el navegador) muestra la imagen del muñeco con la explicación debajo ──
+// Solo para navegaciones (GET/HEAD que piden HTML). La API, Socket.IO y los archivos sueltos siguen respondiendo como antes.
+const notFoundPage = require('./notfound');
+app.use((req, res, next) => {
+  if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/api') || req.path.startsWith('/socket.io')) return next();
+  if (!/text\/html/.test(req.get('accept') || '')) return next();
+  res.status(404).set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).type('html').send(notFoundPage.html({
+    title: 'Crix — 404', heading: 'No encontramos esa página', code: 'HTTP 404',
+    lines: ['La dirección que abriste no existe, cambió de lugar o el contenido fue eliminado o es privado.', 'We couldn’t find that page. The address doesn’t exist, has moved, or the content was removed or is private.'],
+  }));
+});
 
 // Auto-ping cada 13 minutos. Solo si definís CRIX_SELF_URL (ej. https://usuario-crix.hf.space).
 const SELF_URL = String(process.env.CRIX_SELF_URL || '').trim().replace(/\/+$/, '');

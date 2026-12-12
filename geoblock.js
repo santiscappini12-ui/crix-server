@@ -4,6 +4,7 @@
 // El país se detecta con classification.detectCountry: primero las cabeceras del CDN/hosting (cf-ipcountry, etc.) y,
 // si no hay, geolocalización por IP (con caché de 24 h). Si no se puede saber el país, se deja pasar (fail-open).
 const classification = require('./classification');
+const notfound = require('./notfound');
 
 // Razones (cada país puede tener más de una)
 const REASONS = {
@@ -37,7 +38,7 @@ REASONS.generic = { en: 'Crix is not available in this country.', es: 'Crix no e
 const envList = process.env.CRIX_BLOCKED_COUNTRIES;
 const BLOCKED = new Set(envList === undefined ? Object.keys(COUNTRY_REASONS)
   : String(envList).split(',').map(x => x.trim().toUpperCase()).filter(Boolean));
-const EXEMPT = new Set(['/healthz']);   // el health check del hosting siempre responde
+const EXEMPT = new Set(['/healthz', notfound.IMG]);   // el health check del hosting y la imagen de la página de bloqueo siempre responden
 
 const reasonsOf = code => (COUNTRY_REASONS[code] || GENERIC).map(k => ({ code: k, en: REASONS[k].en, es: REASONS[k].es }));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -61,10 +62,11 @@ function middleware(fetchJson) {
     if (req.path.startsWith('/api') || (/json/.test(acc) && !/html/.test(acc))) {
       return res.status(451).json({ ok: false, code: 'REGION_BLOCKED', country: c, err: rs.map(r => r.es).join(' '), error: rs.map(r => r.en).join(' '), reasons: rs });
     }
-    res.status(451).type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Crix</title>` +
-      `<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e8eaf0;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:24px}main{max-width:560px}h1{font-size:28px;margin:0 0 12px}p{margin:4px 0;color:#aab}.r{margin-top:18px;font-size:14px;color:#8a90a0}</style></head>` +
-      `<body><main><h1>Crix</h1><p>Crix 在您所在的地区不可用。</p><p>Crix はお住まいの地域ではご利用いただけません。</p><p>Crix is not available in your region.</p><p>Crix no está disponible en tu región.</p>` +
-      rs.map(r => `<p class="r">${esc(r.en)}<br>${esc(r.es)}</p>`).join('') + `</main></body></html>`);
+    res.status(451).type('html').send(notfound.html({
+      title: 'Crix', heading: 'Crix', code: 'HTTP 451 · ' + c, home: false,
+      lines: ['Crix 在您所在的地区不可用。', 'Crix はお住まいの地域ではご利用いただけません。', 'Crix is not available in your region.', 'Crix no está disponible en tu región.'],
+      reasons: rs.map(r => `${esc(r.en)}<br>${esc(r.es)}`),
+    }));
   };
 }
 
