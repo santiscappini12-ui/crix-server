@@ -56,7 +56,13 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
     const out = {};
     if (Array.isArray(l.comments) || Array.isArray(r.comments)) out.comments = unionById(l.comments, r.comments);
     if (Array.isArray(l.replies) || Array.isArray(r.replies)) out.replies = unionById(l.replies, r.replies);
-    if (l.views !== undefined || r.views !== undefined) out.views = Math.max(Number(l.views) || 0, Number(r.views) || 0);
+    if (Array.isArray(l.viewedBy) || Array.isArray(r.viewedBy)) {
+      // Vistas por usuario: se unen los usuarios y el total = vistas antiguas (sin usuario) + usuarios distintos.
+      const lv = Array.isArray(l.viewedBy) ? l.viewedBy : [], rv = Array.isArray(r.viewedBy) ? r.viewedBy : [];
+      out.viewedBy = [...new Set([...lv, ...rv])];
+      const base = Math.max((Number(l.views) || 0) - lv.length, (Number(r.views) || 0) - rv.length, 0);
+      out.views = base + out.viewedBy.length;
+    } else if (l.views !== undefined || r.views !== undefined) out.views = Math.max(Number(l.views) || 0, Number(r.views) || 0);
     return out;
   }
   function additiveDiffers(l, add) {

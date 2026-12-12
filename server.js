@@ -1220,7 +1220,7 @@ const thumbLevelOf = v => { const n = Number(v && v.thumbLevel); return Number.i
 // El cliente de Crix la oculta o la difumina según la edad verificada; otros clientes hacen lo suyo.
 const thumbLabel = v => { const l = thumbLevelOf(v); return { thumbLevel: l, thumbAge: THUMB_MIN_AGE[l] }; };
 function publicVideo(video) {
-  const { data, file, ...rest } = video;
+  const { data, file, viewedBy, ...rest } = video;   // viewedBy (quién vio) es privado: no se expone
   return { ...rest, ...thumbLabel(video), data: video.ready !== false ? '[data]' : null, ready: video.ready !== false, unrated: !video.classification };
 }
 // Migración: videos viejos guardados como base64 dentro de la base → archivos.
@@ -3167,13 +3167,24 @@ app.post('/api/videos/:id/like', (req, res) => {
   res.json({ ok: true, liked, likes: v.likes.length });
 });
 
+// Las vistas cuentan una sola vez por usuario (cuenta con sesión): ver el mismo video de nuevo no suma.
+// Sin sesión no se cuenta (no hay forma fiable de saber "quién" es), pero se devuelve el total actual.
 app.post('/api/videos/:id/view', (req, res) => {
+  const user = readSession(req);
   const video = (DB.videos || []).find(x => x.id === req.params.id);
-  if (!video || !canReadVideo(video, readSession(req))) return res.status(404).json({ ok:false });
-  video.views = (video.views || 0) + 1;
-  saveDB();
-  emitVideoEvent(video, 'video_updated', { id:video.id, views:video.views });
-  res.json({ ok:true, views:video.views });
+  if (!video || !canReadVideo(video, user)) return res.status(404).json({ ok:false });
+  let counted = false;
+  if (user) {
+    video.viewedBy = Array.isArray(video.viewedBy) ? video.viewedBy : [];
+    if (!video.viewedBy.includes(user.id)) {
+      video.viewedBy.push(user.id);
+      video.views = (video.views || 0) + 1;   // las vistas anteriores a este cambio se conservan como base
+      counted = true;
+      saveDB();
+      emitVideoEvent(video, 'video_updated', { id:video.id, views:video.views });
+    }
+  }
+  res.json({ ok:true, views:video.views || 0, counted });
 });
 
 app.post('/api/videos/:id/comment', (req, res) => {
