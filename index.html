@@ -3172,8 +3172,26 @@ async function sendBanAppeal() {
 }
 function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'profile') renderProfile(extra || ME.id); }
 // ═══ Pantalla "no encontrado": imagen del muñeco + texto explicativo debajo ═══
+// La imagen se baja UNA vez y se guarda en memoria (el servidor responde no-store, así que cada render la pedía de nuevo
+// y un fallo de red o un redibujado la dejaba rota hasta recargar). Si falla se reintenta sola.
+let _nfBlobUrl = '', _nfTries = 0;
+function crixPreloadNotFound() {
+  if (_nfBlobUrl) return;
+  fetch('/crix-notfound.png', { cache: 'reload' }).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => {
+    _nfBlobUrl = URL.createObjectURL(b);
+    document.querySelectorAll('img.nf-img').forEach(i => { if (!i.complete || !i.naturalWidth) i.src = _nfBlobUrl; });
+  }).catch(() => { if (_nfTries++ < 6) setTimeout(crixPreloadNotFound, 1500 * _nfTries); });
+}
+document.addEventListener('error', e => {
+  const i = e.target;
+  if (!i || i.tagName !== 'IMG' || !i.classList.contains('nf-img')) return;
+  const n = (+i.dataset.r || 0) + 1; if (n > 4) return;
+  i.dataset.r = n;
+  setTimeout(() => { i.src = _nfBlobUrl || ('/crix-notfound.png?r=' + Date.now()); }, 400 * n);
+}, true);
+crixPreloadNotFound();
 function crixNotFoundHtml(title, text, opts = {}) {
-  return '<div class="nf-box' + (opts.compact ? ' nf-compact' : '') + '"><img class="nf-img" src="/crix-notfound.png" alt="" loading="lazy">' +
+  return '<div class="nf-box' + (opts.compact ? ' nf-compact' : '') + '"><img class="nf-img" src="' + (_nfBlobUrl || '/crix-notfound.png') + '" alt="" width="800" height="1000" decoding="async">' +
     '<div class="nf-t"><div class="nf-h">' + esc(title) + '</div><div class="nf-p">' + esc(text) + '</div>' +
     (opts.query ? '<div class="nf-q">«' + esc(opts.query) + '»</div>' : '') + (opts.extra || '') + '</div></div>';
 }
