@@ -241,7 +241,7 @@
   async function removeAsk(kind, id) { if (!confirm('¿Quitar esta descarga del dispositivo?')) return; await remove(kind, id); refreshManager(); }
 
   // ── Modo sin conexión: cada sección muestra solo lo descargado (lo filtra index.html con crixOffline()/offOnly()) ──
-  function isOffline() { return !navigator.onLine || window.CRIX_SERVER_DOWN === true; }
+  function isOffline() { return !navigator.onLine || (window.CRIX_SERVER_DOWN === true && !(window.crixInMatch && window.crixInMatch())); }   // en partida, un corte del servidor no es «sin conexión»
   function banner() {
     let el = document.getElementById('off-banner');
     if (!isOffline()) { if (el) el.remove(); return; }

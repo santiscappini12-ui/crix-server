@@ -447,6 +447,7 @@ function stepRoom(room, now, players) {
     return result;
   }
 
+  if (typeof players === 'function') players = players();   // lista perezosa: solo se arma cuando hay algo que simular
   const dtMs = ps.lastAt ? Math.min(250, Math.max(0, now - ps.lastAt)) : 50;
   ps.lastAt = now;
   ps.acc += dtMs / 1000;

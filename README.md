@@ -56,6 +56,10 @@ Los juegos y apps con sala pueden tener chat de voz. **Lo activa o desactiva el 
 
 **Pruebas:** `npm run test:voice` (cifrado, claves, relevo solo a miembros, bloqueos, límites, apagado por el creador, validación y apertura de denuncias).
 
+## Reconexión en partida
+
+Si el socket se corta en plena partida (cambio de WiFi a datos, túnel, pestaña dormida, bloqueo breve del servidor), el jugador **no sale de la sala**: el servidor le guarda el lugar `CRIX_RECONNECT_GRACE_MS` (60 000 ms por defecto) y el cliente vuelve a entrar solo. Al volver retoma su posición y su avatar, los demás no ven «salió/entró» y el mundo de la sala no se reinicia aunque fuera el único jugador. En el cliente la barra de red muestra 🟡 *Reconectando…* en vez de *Offline*, y un corte del servidor durante una partida **no** activa el modo sin conexión (ese modo es solo para cuando el dispositivo no tiene internet y el juego está descargado). Salir a propósito (botón, cerrar sesión) y las pruebas del editor se limpian al instante, como siempre. `CRIX_RECONNECT_GRACE_MS=0` lo desactiva. Los invitados sin cuenta no conservan lugar.
+
 ## Sin caché
 
 Crix **no guarda cachés** en el navegador ni en el dispositivo:

@@ -3279,7 +3279,8 @@ function defaultParts() { return [ {id:'ground',type:'Block',name:'Suelo',x:0,y:
 const THUMB_ICONS = ['🏝️','🌋','🏙️','🌌','🏔️','🌊','🏰','🛸','⚔️','🎮','🌃','🗺️'];
 const THUMB_CLASSES = ['gt-blue','gt-red','gt-purple','gt-green','gt-orange','gt-teal'];
 // ── Sin conexión: cada sección muestra solo lo descargado ──
-function crixOffline() { return !navigator.onLine || window.CRIX_SERVER_DOWN === true; }
+window.crixInMatch = () => !!(typeof netCurrentMapId !== 'undefined' && netCurrentMapId);   // hay una partida abierta
+function crixOffline() { return !navigator.onLine || (window.CRIX_SERVER_DOWN === true && !window.crixInMatch()); }   // en partida, que el servidor se caiga no es «sin conexión»: se reconecta solo
 function offOnly(arr, kind) { return (crixOffline() && window.CrixOffline) ? arr.filter(x => x && CrixOffline.has(kind || 'map', x.id)) : arr; }
 function offBadge(kind, id) { return (window.CrixOffline && CrixOffline.has(kind, id)) ? '<div class="game-badge" style="position:absolute;top:6px;right:6px;left:auto;bottom:auto;background:#16a34a;color:#fff">📥 DESCARGADO</div>' : ''; }
 function offEmpty(what) { return '<div style="color:var(--text3);font-size:12px;grid-column:1/-1;padding:8px 0">📴 Sin conexión: no hay ' + what + ' descargados en esta sección.</div>'; }
@@ -5902,11 +5903,11 @@ const NET_RATE = 2;
 let remotePlayers = {};
 function netConnect() {
   const serverUrl=window.location.origin;
-  try{socket=io(serverUrl,{auth:{token:DB.get('token')},transports:['websocket','polling'],reconnection:true,reconnectionDelay:1500,reconnectionDelayMax:8000,reconnectionAttempts:Infinity,timeout:20000});}
+  try{socket=io(serverUrl,{auth:{token:DB.get('token')},transports:['websocket','polling'],reconnection:true,reconnectionDelay:800,reconnectionDelayMax:4000,reconnectionAttempts:Infinity,timeout:20000,tryAllTransports:true});}
   catch(error){console.warn('[NET] Socket.IO no disponible — modo offline');return;}
   socket.on('connect',()=>{clearTimeout(window._crixNetDown);if(window._crixNetWarned){window._crixNetWarned=false;window.CrixConsole&&CrixConsole.info('Red','Reconectado al servidor');}netConnected=true;updateNetPill('🟢',socket.id?.substring(0,6));if(ME){socket.emit('user_online',{userId:ME.id});reportVisibility();}if(netCurrentMapId)netJoinGame(netCurrentMapId);});
   socket.on('disconnect',(reason)=>{
-    netConnected=false;updateNetPill('🔴','Offline');clearRemotePlayers();
+    netConnected=false;updateNetPill(netCurrentMapId?'🟡':'🔴',netCurrentMapId?'Reconectando…':'Offline');   // la partida sigue abierta: al volver, room_state repone a los demás
     // Cerrar/iniciar sesión desconecta a propósito: eso no es un error.
     if(reason==='io client disconnect')return;
     // Si el servidor corta la conexión, Socket.IO NO reconecta solo: se reintenta a mano.
@@ -5917,7 +5918,7 @@ function netConnect() {
   });
   socket.on('crix_build',d=>{try{crixBuildSeen(d&&d.bid);}catch(_){}});
   socket.on('connect_error',(err)=>{
-    netConnected=false;updateNetPill('🟡','Sin servidor');
+    netConnected=false;updateNetPill('🟡',netCurrentMapId?'Reconectando…':'Sin servidor');
     if(err&&(err.message==='REGION_BLOCKED'||(err.data&&err.data.code==='REGION_BLOCKED'))){try{crixShowRegionBlocked(err.data);}catch(_){}}
     if(err&&err.message==='Sesión inválida'&&ME&&!ME.guest){
       const t=DB.get('token');
@@ -5960,19 +5961,20 @@ function netConnect() {
   socket.on('script_remote',({name,data}={})=>{if(name)dispatchScriptEvent('remote:'+String(name),[data]);});
   socket.on('server_player_cmd',command=>{if(gPlayer&&command&&typeof command==='object')_playerCommand(command);});
   socket.on('script_output',message=>appendOutput('['+(message.script||'Servidor')+'] '+(message.text||''),message.cls||''));
-  socket.on('join_ack',({playerCount,mapId,instanceId,voice})=>{try{window.CrixVoice&&CrixVoice.onJoined({mapId,instanceId,voice});}catch(_){}updateNetPill('🟢',`${playerCount} jugador${playerCount!==1?'es':''}`);addGMsg(`✅ Conectado (${playerCount} en sala)`,'sys');});
-  socket.on('player_joined',playerData=>{spawnRemote(playerData);addGMsg(`→ ${playerData.username} entró`,'sys');updateNetPill('🟢',`${Object.keys(remotePlayers).length+1} jugadores`);});
+  socket.on('join_ack',({playerCount,mapId,instanceId,voice,resumed})=>{try{window.CrixVoice&&CrixVoice.onJoined({mapId,instanceId,voice});}catch(_){}updateNetPill('🟢',`${playerCount} jugador${playerCount!==1?'es':''}`);addGMsg(resumed?'🔄 Reconectado a la partida':`✅ Conectado (${playerCount} en sala)`,'sys');});
+  socket.on('player_joined',playerData=>{spawnRemote(playerData);if(!playerData.resumed)addGMsg(`→ ${playerData.username} entró`,'sys');updateNetPill('🟢',`${Object.keys(remotePlayers).length+1} jugadores`);});
   socket.on('player_moved',({socketId,x,y,z,ry,anim,moving,og,vx,vy,vz})=>{const rp=remotePlayers[socketId];if(!rp)return;rp.targetPos.set(x,y,z);rp.vel=rp.vel||new THREE.Vector3();rp.vel.set(vx||0,vy||0,vz||0);rp.netAt=performance.now();rp.targetRY=ry;rp.anim=anim;rp.moving=moving;rp.og=og!==false;});
   socket.on('sound_cmd',cmd=>{try{CrixAudio.command(cmd);}catch(_){}});
   socket.on('avatar_cmd',({target,diff,ts}={})=>{if(ts>0){const o=ts-Date.now();if(window._crixClockOff===undefined||o>window._crixClockOff)window._crixClockOff=o;}if(target&&diff)applyAvatarDiff(target,diff);});
   socket.on('player_died',({socketId}={})=>{if(socketId&&gSettings.blood===true)_remoteBlood(socketId);});
-  socket.on('player_left',({socketId})=>{const rp=remotePlayers[socketId];if(rp){if(gScene)gScene.remove(rp.group);addGMsg(`← ${rp.data.username} salió`,'sys');delete remotePlayers[socketId];}updateNetPill('🟢',`${Object.keys(remotePlayers).length+1} jugadores`);});
+  socket.on('player_left',({socketId,silent})=>{const rp=remotePlayers[socketId];if(rp){if(gScene)gScene.remove(rp.group);if(!silent)addGMsg(`← ${rp.data.username} salió`,'sys');delete remotePlayers[socketId];}updateNetPill('🟢',`${Object.keys(remotePlayers).length+1} jugadores`);});
   socket.on('game_chat',({socketId,username,text})=>{if(socketId!==socket.id){addGMsg(`${username}: ${text}`,'chat');playSfx('chat');}});
   socket.on('pong_res',ts=>{const ping=Date.now()-ts;if(_netPred)_netPred.setLead(Math.min(0.05,ping/4000));const pill=document.getElementById('g-net-pill');if(pill)pill.textContent=`🟢 ${Object.keys(remotePlayers).length+1}p · ${ping}ms`;});
   crixAppBindSocket(); teamBindSocket();
   if(!window._crixNetWake){window._crixNetWake=true;
     const wake=()=>{try{if(socket&&ME&&!socket.connected&&!socket.active)socket.connect();}catch(_){}};
     window.addEventListener('online',wake);
+    setInterval(()=>{if(netCurrentMapId)wake();},4000);   // en partida nunca se queda desconectado: si Socket.IO se rindió, se vuelve a conectar
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake();});
   }
   socket.on('new_private_msg', function({ convId, msg }) {
@@ -6017,7 +6019,7 @@ netConnect = function() {
     window._crixPresenceRefreshTimer = setTimeout(() => liveRefresh('users'), 800);
   });
 };
-function netJoinGame(mapId, instanceId = netCurrentInstanceId) { netCurrentMapId = mapId; netCurrentInstanceId = instanceId; if (!socket || !netConnected || !ME || !instanceId) return; socket.emit('join_game', { mapId, instanceId, userId: ME.id, username: ME.username, color: ME.color || '#2f80ff', look: myLook() }); }
+function netJoinGame(mapId, instanceId = netCurrentInstanceId) { netCurrentMapId = mapId; netCurrentInstanceId = instanceId; if (!socket || !netConnected || !ME || !instanceId) return; let pos; try { if (gPlayer && gPlayer.position) pos = { x: +gPlayer.position.x.toFixed(3), y: +gPlayer.position.y.toFixed(3), z: +gPlayer.position.z.toFixed(3), ry: +gPlayer.rotation.y.toFixed(3) }; } catch (_) {} socket.emit('join_game', { mapId, instanceId, userId: ME.id, username: ME.username, color: ME.color || '#2f80ff', look: myLook(), pos }); }
 function netLeaveGame() { try { window.CrixVoice && CrixVoice.onLeftGame(); } catch (_) {} if (socket && netConnected) socket.emit('leave_game'); clearRemotePlayers(); netCurrentMapId = null; netCurrentInstanceId = null; const pill = document.getElementById('g-net-pill'); if (pill) pill.style.display = 'none'; }
 function netSendMove() { if (!socket || !netConnected || !gPlayer) return; netTick++; if (netTick % NET_RATE !== 0) return; const mx = (gKeys['KeyD']?1:0)-(gKeys['KeyA']?1:0)+joyPos.x; const mz = (gKeys['KeyS']?1:0)-(gKeys['KeyW']?1:0)+joyPos.y; const moving = Math.abs(mx) > 0.05 || Math.abs(mz) > 0.05; socket.emit('player_move', { x: parseFloat(gPlayer.position.x.toFixed(3)), y: parseFloat(gPlayer.position.y.toFixed(3)), z: parseFloat(gPlayer.position.z.toFixed(3)), ry: parseFloat(gPlayer.rotation.y.toFixed(3)), anim: moving && gOnGround ? parseFloat((Math.sin(gAnimT * 9) * 0.55).toFixed(3)) : 0, moving, onGround:gOnGround }); if (netTick % 180 === 0) socket.emit('ping_req', Date.now()); }
 function netSendChat(text) { if (!socket || !netConnected) return false; socket.emit('game_chat', { text }); return true; }

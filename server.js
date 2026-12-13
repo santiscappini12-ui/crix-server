@@ -48,7 +48,8 @@ const server = http.createServer(app);
 const cluster = require('./cluster')();   // varias instancias jugando juntas (Redis); sin CRIX_REDIS_URL queda inactivo
 const io     = new Server(server, {
   cors: { origin: '*', methods: ['GET','POST'] },
-  pingTimeout: 45000, pingInterval: 15000,
+  pingTimeout: 60000, pingInterval: 15000,   // un bloqueo breve del servidor o un cambio de red ya no tumba la partida
+  connectTimeout: 45000,
   maxHttpBufferSize: Math.round((Number(process.env.CRIX_MAX_SOCKET_MB) || 100) * 1024 * 1024),   // antes 1 GB: un solo mensaje podía agotar la memoria
 });
 // Node 22 corta por defecto cualquier petición que tarde más de 5 min en llegar entera (requestTimeout = 300000):
@@ -526,7 +527,7 @@ function sendRoomPlayersToRunner(room,force) {
 function handleScriptRunnerMessage(message) {
   if(!message||typeof message!=='object')return;
   if(message.type==='fatal'){scriptRunnerError=String(message.message||'Falló el entorno aislado de scripts.');scriptRunnerFailedAt=Date.now();log('SCRIPT_RUNNER',scriptRunnerError);return;}
-  const room=Object.values(rooms).find(item=>roomKey(item.mapId,item.instanceId)===String(message.roomId||''));
+  const room=rooms[String(message.roomId||'')];   // las salas están indexadas por roomKey: antes se recorrían todas (y se armaba el texto de cada clave) por CADA mensaje del runner
   if(!room)return;
   if(message.type==='started'){
     room.scriptStatus='ready';room.scriptRetries=0;room.scriptRetryAt=0;
@@ -867,7 +868,7 @@ function stepRoomPhysicsSafe(room,now) {
     if(!Object.keys(room.players).length||!room.worldParts){if(room.phys)room.phys.lastAt=0;return;}
     const roomId=roomKey(room.mapId,room.instanceId),channel=gameChannel(room.mapId,room.instanceId);
     stepRoomJoints(room,now,channel,roomId,true);
-    const result=worldPhysics.stepRoom(room,now,playersForRunner(room));
+    const result=worldPhysics.stepRoom(room,now,()=>playersForRunner(room));   // función: la lista solo se construye si hay piezas sueltas que simular
     stepRoomJoints(room,now,channel,roomId,false);
     if(result.changed.length){
       for(const update of result.changed)if(room.basePartIds.has(update.id))room.changedPartIds.add(update.id);
@@ -3647,7 +3648,7 @@ function routeJoin(socket, data) {
     console.log(`[CLUSTER] La instancia ${owner} ya no responde: se recrea su partida en este servidor (${cluster.nodeId}).`);
     socket.data.gameOwner = null; return gameHandlers.join_game(socket, data);
   }
-  cluster.sendTo(owner, { type:'fwd', sid:socket.id, ev:'join_game', args:[{ mapId, instanceId, username:data?.username, look:data?.look }], user:userBrief(socket.data.user) });
+  cluster.sendTo(owner, { type:'fwd', sid:socket.id, ev:'join_game', args:[{ mapId, instanceId, username:data?.username, look:data?.look, pos:data?.pos }], user:userBrief(socket.data.user) });
 }
 function routeGame(socket, ev, args) {
   if (!cluster.enabled) return gameHandlers[ev](socket, ...args);
@@ -3828,7 +3829,11 @@ G('join_game', (socket, data) => {
     const prev = connSockets[socket.id];
     if (prev?.mapId && (prev.mapId !== mapId || prev.instanceId !== instanceId)) leaveRoom(socket, prev.mapId, prev.instanceId);
     const room = getRoom(mapId, instanceId);
-    if (!room.players[socket.id] && Object.keys(room.players).length >= maxPlayersFor(storedMap)) {
+    const seatKey = user?.id ? user.id + '|' + roomKey(mapId, instanceId) : null;
+    const held = seatKey ? heldSeats.get(seatKey) : null;
+    const resumed = held && held.sid !== socket.id && rooms[roomKey(mapId, instanceId)]?.players[held.sid] === held.pd ? held : null;
+    if (held && !resumed) releaseSeat(seatKey);
+    if (!room.players[socket.id] && Object.keys(room.players).length - (resumed ? 1 : 0) >= maxPlayersFor(storedMap)) {
       socket.emit('join_error', { message:'Este servidor está lleno. Probá con otro.' });
       return;
     }
@@ -3840,7 +3845,17 @@ G('join_game', (socket, data) => {
       look: CrixAvatar.profileLook(user?.look && typeof user.look==='object' ? user.look : data?.look),
       x:0,y:3,z:0, ry:0, anim:0, moving:false, onGround:false, mapId, instanceId, joinedAt:Date.now(), isAdult:!!user && isAgeVerified(user),
     };
+    // Posición: la que manda el cliente al reconectarse (la más reciente) o, si no, la del lugar guardado.
+    const fin = v => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(-10000, Math.min(10000, Number(v))) : null);
+    const rp = data?.pos && typeof data.pos === 'object' ? data.pos : null, src = (rp && fin(rp.x) !== null && fin(rp.y) !== null && fin(rp.z) !== null) ? rp : (resumed ? resumed.pd : null);
+    if (src) { pd.x = fin(src.x) ?? 0; pd.y = fin(src.y) ?? 3; pd.z = fin(src.z) ?? 0; pd.ry = fin(src.ry) ?? 0; }
     room.players[socket.id] = pd;
+    if (resumed) {
+      if (room.avatars[resumed.sid]) room.avatars[socket.id] = room.avatars[resumed.sid];
+      if (resumed.pd.look && !(user?.look && typeof user.look === 'object')) pd.look = resumed.pd.look;
+      heldSeats.delete(seatKey); clearTimeout(resumed.timer);
+      leaveRoom(resumed.socket, mapId, instanceId, { replacedBy: socket.id });   // el lugar viejo se va sin avisos; la sala no queda vacía porque el nuevo ya entró
+    }
     connSockets[socket.id] = { ...(connSockets[socket.id]||{}), userId, username, color, mapId, instanceId };
     socket.join(channel);
     if (user && !socket.isProxy) {
@@ -3859,8 +3874,8 @@ G('join_game', (socket, data) => {
       chat: room.chat.slice(-30), mapId, instanceId,
       ...roomWorldSnapshot(room), scriptRuntime:room.scriptStatus,
     });
-    socket.to(channel).emit('player_joined', pd);
-    socket.emit('join_ack', { socketId:socket.id, mapId, instanceId, playerCount:Object.keys(room.players).length, voice:voice.available(storedMap) });
+    socket.to(channel).emit('player_joined', resumed ? { ...pd, resumed:true } : pd);
+    socket.emit('join_ack', { socketId:socket.id, mapId, instanceId, playerCount:Object.keys(room.players).length, voice:voice.available(storedMap), resumed:!!resumed });
 });
 
 G('player_move', (socket, data) => {
@@ -4247,10 +4262,11 @@ io.on('connection', socket => {
     log('UNBAN', userId);
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
+    _discReasons[reason] = (_discReasons[reason] || 0) + 1;
     teamLeave(socket);
     const meta = connSockets[socket.id];
-    leaveAnyRoom(socket);
+    if (!holdSeat(socket, reason)) leaveAnyRoom(socket);   // un corte de red NO saca al jugador de la partida: conserva su lugar un rato
     if (meta?.userId) {
       const presence = onlineUsers[meta.userId];
       // ¿Hay otra pestaña/dispositivo de la misma cuenta conectado? Entonces la cuenta sigue en línea y se le pasa la posta;
@@ -4298,12 +4314,56 @@ io.on('connection', socket => {
   });
 });
 
-function leaveRoom(socket, mapId, instanceId) {
+
+// ══════════════════════════════════════════════
+// RECONEXIÓN SIN PERDER LA PARTIDA
+// Antes, en cuanto el socket se caía (cambio de WiFi a datos, pestaña dormida, túnel, bloqueo breve del servidor) el jugador salía de la
+// sala al instante y, si era el último, el mundo se reiniciaba. Ahora conserva su lugar RECONNECT_GRACE_MS: si vuelve a entrar (el
+// cliente lo hace solo) retoma su posición y su avatar sin avisos de «salió/entró», y el mundo de la sala sigue intacto.
+// Pasado ese tiempo sale como siempre. CRIX_RECONNECT_GRACE_MS=0 lo desactiva. Salir a propósito (botón, cerrar sesión) no espera.
+// ══════════════════════════════════════════════
+const RECONNECT_GRACE_MS = (() => { const v = Number(process.env.CRIX_RECONNECT_GRACE_MS); return Number.isFinite(v) && v >= 0 ? v : 60000; })();
+const heldSeats = new Map();   // «userId|salaKey» → { socket, sid, mapId, instanceId, pd, timer }
+// Diagnóstico (solo log, no cambia nada): cada minuto cuenta por qué se cayeron los sockets. «ping timeout» muchas veces = servidor
+// bloqueado o red inestable (mirá los [LAG]); «transport close» = el cliente/proxy cortó; «transport error» = fallo de red.
+const _discReasons = {};
+setInterval(() => {
+  const k = Object.keys(_discReasons); if (!k.length) return;
+  const n = Object.values(_discReasons).reduce((a, b) => a + b, 0), parts = k.map(r => `${r}: ${_discReasons[r]}`).join(' · ');
+  for (const r of k) delete _discReasons[r];
+  if (n >= 5) console.warn(`[DESCONEXIONES] ${n} en el último minuto → ${parts}`); else console.log(`[DESCONEXIONES] ${parts}`);
+}, 60000).unref();
+function releaseSeat(key) {
+  const h = heldSeats.get(key); if (!h) return;
+  heldSeats.delete(key); clearTimeout(h.timer);
+  try { if (rooms[roomKey(h.mapId, h.instanceId)]?.players[h.sid] === h.pd) leaveRoom(h.socket, h.mapId, h.instanceId); }
+  catch (e) { console.error('[RECONEXION] liberar lugar:', e && e.message); }
+}
+function holdSeat(socket, reason) {
+  try {
+    if (!RECONNECT_GRACE_MS || shuttingDown) return false;
+    if (reason === 'client namespace disconnect' || reason === 'server namespace disconnect') return false;   // salida a propósito (cerrar sesión, expulsión)
+    if (socket.isProxy || (socket.data.gameOwner && socket.data.gameOwner !== cluster.nodeId)) return false;
+    const user = socket.data.user, meta = connSockets[socket.id];
+    if (!user?.id || !meta?.mapId) return false;                                        // invitados: sin identidad no hay a quién devolverle el lugar
+    const room = rooms[roomKey(meta.mapId, meta.instanceId)], pd = room?.players[socket.id];
+    if (!room || !pd || room.playtest) return false;                                    // las pruebas del editor se limpian al instante, como siempre
+    if (Object.values(room.players).some(p => p !== pd && p.userId === user.id && !p.heldAt)) return false;   // ya entró con otro socket: nada que guardar
+    const key = user.id + '|' + roomKey(meta.mapId, meta.instanceId);
+    if (heldSeats.has(key)) releaseSeat(key);
+    Object.defineProperty(pd, 'heldAt', { value: Date.now(), writable: true, enumerable: false, configurable: true });   // no viaja a los clientes
+    const timer = setTimeout(() => releaseSeat(key), RECONNECT_GRACE_MS); timer.unref?.();
+    heldSeats.set(key, { socket, sid: socket.id, mapId: meta.mapId, instanceId: meta.instanceId, pd, timer });
+    log('RECONEXION', `${pd.username} perdió la conexión (${reason}); se le guarda el lugar en ${meta.mapId} / ${meta.instanceId}`);
+    return true;
+  } catch (e) { console.error('[RECONEXION] holdSeat:', e && e.message); return false; }
+}
+function leaveRoom(socket, mapId, instanceId, opts) {
   const room = rooms[roomKey(mapId, instanceId)]; if (!room) return;
   voice.drop(socket, mapId, instanceId);   // sale también de la voz de la partida
   const channel = gameChannel(mapId, instanceId);
   if (room.players[socket.id]) {
-    socket.to(channel).emit('player_left', { socketId:socket.id });
+    socket.to(channel).emit('player_left', opts?.replacedBy ? { socketId:socket.id, silent:true, replacedBy:opts.replacedBy } : { socketId:socket.id });
     delete room.players[socket.id]; delete room.avatars[socket.id];
     if(room.predClaims)for(const m of room.predClaims.values())m.delete(socket.id);
   }
@@ -4351,6 +4411,7 @@ setInterval(() => {
     for (const sid of Object.keys(room.players)) {
       const home = room.players[sid].homeNode;
       const s = home ? null : io.sockets.sockets.get(sid);
+      if (!home && room.players[sid].heldAt) continue;   // esperando reconectarse: lo libera holdSeat al vencer la gracia
       if (home ? !cluster.alive(home) : (!s||!s.connected)) {
         if (home) { remoteSockets.delete(sid); delete connSockets[sid]; }
         delete room.players[sid]; delete room.avatars[sid];
@@ -4471,7 +4532,13 @@ function restoreRoomFromSnapshot(room) {
     setTimeout(() => saveRoomSnapshots(true), 1000);   // ya está viva otra vez: se vuelve a guardar enseguida, sin esperar al siguiente ciclo
   } catch (e) { console.error('[SALAS] No se pudo restaurar', key, e && e.stack ? e.stack : e); }
 }
-if (ROOM_SNAP_ON) setInterval(() => { try { saveRoomSnapshots(false); } catch (e) { console.error('[SALAS] guardado:', e.message); } }, ROOM_SNAP_MS).unref();
+if (ROOM_SNAP_ON) (function snapLoop() {
+  const t0 = Date.now();
+  try { saveRoomSnapshots(false); } catch (e) { console.error('[SALAS] guardado:', e.message); }
+  const cost = Date.now() - t0;
+  if (cost > 300) console.warn(`[SALAS] Guardar las salas tardó ${cost} ms`);
+  const t = setTimeout(snapLoop, Math.max(ROOM_SNAP_MS, cost * 20)); t.unref();   // salas enormes: se guarda menos seguido en vez de frenar el servidor (sin límites para nadie)
+})();
 
 // Render envía SIGTERM en cada deploy: guardar y subir todo lo pendiente antes de salir.
 let shuttingDown = false;
