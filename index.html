@@ -2970,7 +2970,7 @@ async function syncCloudData() {
     const posts = keepFreshOwnPosts(postsResult.posts || []);   // el servidor es la fuente de verdad, salvo tus posts recién subidos que aún no devolvió
     DB.set('users', users); DB.set('maps', maps); DB.set('crix_videos', videos); DB.set('crix_posts', posts);
     ME = users[ownProfile.id];
-    CLOUD_READY = true; _syncRetry = 0; window.CRIX_SERVER_DOWN = false; try { if (window.CrixOffline) CrixOffline.rerender(); } catch (_) {}
+    CLOUD_READY = true; _syncRetry = 0; window.CRIX_SERVER_DOWN = false; try { contSync(); } catch (_) {} try { if (window.CrixOffline) CrixOffline.rerender(); } catch (_) {}
     try { if (window.CrixOffline) CrixOffline.reconcile(); } catch (_) {}   // si un creador retiró el permiso de descarga, la copia se borra
     checkNotifs();
     if (document.getElementById('s-home')?.classList.contains('active')) renderHome();
@@ -3289,30 +3289,73 @@ function renderGrid(id, arr, badge = '') { const el = document.getElementById(id
 
 // ══════════════════════════════════════════════════
 // CONTINUAR JUGANDO / CONTINUAR VIENDO
-// Historial por cuenta, guardado en este dispositivo (localStorage). Juegos: del último jugado al primero.
+// Historial por CUENTA (se sincroniza con el servidor; este dispositivo guarda una copia local y una cola si no hay conexión). Juegos: del último jugado al primero.
 // Videos: solo los que dejaste a medias (con la posición donde quedaste).
 // ══════════════════════════════════════════════════
 const CONT_MAX_GAMES = 60;
 function contKey(kind) { return (kind === 'v' ? 'cont_videos_' : 'cont_games_') + (ME && ME.id ? ME.id : 'anon'); }
 function contGames() { const a = DB.get(contKey('g')); return Array.isArray(a) ? a : []; }
 function contVideos() { const o = DB.get(contKey('v')); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }
+// ── Sincronización con la cuenta: lo que se hace aquí se manda al servidor (cola persistente: sin conexión se sube después) y lo que
+// hicieron los otros dispositivos llega por GET /api/continue. Gana la operación más reciente (ts). Invitados: solo local. ──
+const contQKey = () => 'cont_q_' + (ME && ME.id ? ME.id : 'anon');
+let _contT = null, _contBusy = false, _contVLast = {};
+function contQueue(op) {
+  try {
+    if (!ME || !ME.id || ME.guest) return;
+    const grp = o => o.op[0] + ':' + o.id;
+    const q = (DB.get(contQKey()) || []).filter(o => grp(o) !== grp(op));   // una sola operación pendiente por juego / video
+    q.push(op); DB.set(contQKey(), q.slice(-300)); contFlushSoon();
+  } catch (_) {}
+}
+function contFlushSoon(ms) { if (_contT) return; _contT = setTimeout(() => { _contT = null; contSync(); }, ms || 3000); }
+async function contSync() {
+  if (_contBusy || !ME || !ME.id || ME.guest || !DB.get('token') || !navigator.onLine) return;
+  _contBusy = true;
+  try {
+    const migKey = 'cont_mig_' + ME.id;
+    if (!DB.get(migKey)) {   // una vez por cuenta y dispositivo: sube el historial que este dispositivo ya tenía
+      const q = DB.get(contQKey()) || [];
+      for (const g of contGames()) if (g && g.id) q.push({ op: 'g+', id: g.id, ts: g.ts || Date.now() });
+      for (const [id, v] of Object.entries(contVideos())) if (v) q.push({ op: 'v=', id, pos: v.pos, dur: v.dur, ts: v.ts || Date.now() });
+      DB.set(contQKey(), q.slice(-300)); DB.set(migKey, 1);
+    }
+    for (let guard = 0; guard < 10; guard++) {
+      const q = DB.get(contQKey()) || []; if (!q.length) break;
+      const batch = q.slice(0, 200);
+      await apiRequest('/api/continue/ops', { method: 'POST', body: { ops: batch } });
+      DB.set(contQKey(), (DB.get(contQKey()) || []).slice(batch.length));
+    }
+    const r = await apiRequest('/api/continue');
+    if (!(DB.get(contQKey()) || []).length) {   // si mientras tanto hubo cambios locales nuevos, se subirán primero
+      DB.set(contKey('g'), Array.isArray(r.games) ? r.games : []);
+      DB.set(contKey('v'), r.videos && typeof r.videos === 'object' ? r.videos : {});
+      try { renderContinue(); } catch (_) {}
+    }
+  } catch (e) { /* sin conexión o servidor caído: la cola queda y se reintenta */ }
+  finally { _contBusy = false; }
+}
+window.addEventListener('online', () => contFlushSoon(500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) contFlushSoon(800); });
 function contRecordGame(id) {
   try {
     id = String(id);
-    const list = contGames().filter(x => x && x.id !== id);
-    list.unshift({ id, ts: Date.now() });
+    const list = contGames().filter(x => x && x.id !== id), ts = Date.now();
+    list.unshift({ id, ts });
     DB.set(contKey('g'), list.slice(0, CONT_MAX_GAMES));
+    contQueue({ op: 'g+', id, ts });
   } catch (e) { console.warn('[continuar]', e); }
 }
-function contRemoveGame(id) { DB.set(contKey('g'), contGames().filter(x => x.id !== id)); renderContinue(); }
-function contRemoveVideo(id) { const o = contVideos(); delete o[id]; DB.set(contKey('v'), o); renderContinue(); }
+function contRemoveGame(id) { DB.set(contKey('g'), contGames().filter(x => x.id !== id)); contQueue({ op: 'g-', id: String(id), ts: Date.now() }); renderContinue(); }
+function contRemoveVideo(id) { const o = contVideos(); delete o[id]; DB.set(contKey('v'), o); contQueue({ op: 'v-', id: String(id), ts: Date.now() }); renderContinue(); }
 function contSaveVideo(id, el, force) {
   try {
     const dur = el.duration, pos = el.currentTime;
     if (!isFinite(dur) || dur <= 0 || !isFinite(pos)) return;
     const o = contVideos();
-    if (el.ended || pos >= dur - 3 || pos / dur >= 0.95) delete o[id];          // terminado
-    else if (pos >= 5) o[id] = { pos: Math.floor(pos), dur: Math.floor(dur), ts: Date.now() };
+    const nowT = Date.now();
+    if (el.ended || pos >= dur - 3 || pos / dur >= 0.95) { if (o[id]) contQueue({ op: 'v-', id: String(id), ts: nowT }); delete o[id]; }   // terminado
+    else if (pos >= 5) { o[id] = { pos: Math.floor(pos), dur: Math.floor(dur), ts: nowT }; if (force || nowT - (_contVLast[id] || 0) > 15000) { _contVLast[id] = nowT; contQueue({ op: 'v=', id: String(id), pos: o[id].pos, dur: o[id].dur, ts: nowT }); } }
     else if (force && !o[id]) return;                                            // casi no empezó
     DB.set(contKey('v'), o);
   } catch (e) {}
@@ -5917,6 +5960,7 @@ function netConnect() {
     window._crixNetDown=setTimeout(()=>{if(socket&&!socket.connected){window._crixNetWarned=true;window.CrixConsole&&CrixConsole.warn('Red','Sin conexión con el servidor ('+reason+'). Reintentando…');}},6000);
   });
   socket.on('crix_build',d=>{try{crixBuildSeen(d&&d.bid);}catch(_){}});
+  socket.on('continue_update',()=>{try{contSync();}catch(_){}});   // otro dispositivo de la cuenta cambió «continuar jugando/viendo»
   socket.on('connect_error',(err)=>{
     netConnected=false;updateNetPill('🟡',netCurrentMapId?'Reconectando…':'Sin servidor');
     if(err&&(err.message==='REGION_BLOCKED'||(err.data&&err.data.code==='REGION_BLOCKED'))){try{crixShowRegionBlocked(err.data);}catch(_){}}

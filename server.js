@@ -1571,6 +1571,49 @@ app.post('/api/google', async (req, res) => {
 
 app.get('/api/session', requireAuth, (req, res) => res.json({ ok:true, user:safeUser(req.user) }));
 
+// ── Continuar jugando / viendo: por CUENTA (antes vivía solo en el localStorage de cada dispositivo) ──
+// Se guarda aparte de `users` (esa colección se lista a otras personas): DB.cont[userId] = { games:[{id,ts}], videos:{id:{pos,dur,ts}} }.
+// Los dispositivos mandan operaciones con su hora (ts) y gana la más reciente, así un dispositivo sin conexión puede subirlas después.
+const CONT_GAMES_MAX = 60, CONT_VIDEOS_MAX = 100;
+app.get('/api/continue', requireAuth, (req, res) => {
+  const r = DB.cont && DB.cont[req.user.id];
+  res.json({ ok:true, games:r?.games || [], videos:r?.videos || {} });
+});
+app.post('/api/continue/ops', requireAuth, (req, res) => {
+  const ops = Array.isArray(req.body?.ops) ? req.body.ops.slice(0, 200) : [];
+  const nowMs = Date.now(), cleanId = v => String(v ?? '').slice(0, 120);
+  const num = (v, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0; };
+  DB.cont = DB.cont || {};
+  const rec = DB.cont[req.user.id] || (DB.cont[req.user.id] = { games:[], videos:{} });
+  if (!Array.isArray(rec.games)) rec.games = []; if (!rec.videos || typeof rec.videos !== 'object') rec.videos = {};
+  let changed = false;
+  for (const op of ops) {
+    if (!op || typeof op !== 'object') continue;
+    const id = cleanId(op.id); if (!id) continue;
+    const ts = Math.min(nowMs + 86400000, num(op.ts, 8.64e15)) || nowMs;
+    if (op.op === 'g+' || op.op === 'g-') {
+      const cur = rec.games.find(x => x.id === id);
+      if (cur && cur.ts > ts) continue;                       // ya hay algo más nuevo
+      rec.games = rec.games.filter(x => x.id !== id);
+      if (op.op === 'g+') rec.games.push({ id, ts });
+      changed = true;
+    } else if (op.op === 'v=' || op.op === 'v-') {
+      const cur = rec.videos[id];
+      if (cur && cur.ts > ts) continue;
+      if (op.op === 'v-') delete rec.videos[id];
+      else rec.videos[id] = { pos:num(op.pos, 1e7), dur:num(op.dur, 1e7), ts };
+      changed = true;
+    }
+  }
+  if (!changed) return res.json({ ok:true });
+  rec.games.sort((a, b) => b.ts - a.ts); rec.games = rec.games.slice(0, CONT_GAMES_MAX);
+  const vids = Object.entries(rec.videos);
+  if (vids.length > CONT_VIDEOS_MAX) rec.videos = Object.fromEntries(vids.sort((a, b) => b[1].ts - a[1].ts).slice(0, CONT_VIDEOS_MAX));
+  saveDB();
+  toUser(req.user.id).emit('continue_update', {});          // los demás dispositivos de la cuenta se actualizan al momento
+  res.json({ ok:true });
+});
+
 // ── Giphy: GIFs y stickers para el chat E2EE ──
 // El servidor solo hace de proxy de la BÚSQUEDA (así la API key no llega al navegador). El mensaje en sí viaja cifrado de punta a punta:
 // Crix no ve qué GIF se mandó, solo qué se buscó. Variable de entorno: CRIX_GIPHY_KEY (o GIPHY_API_KEY), clave gratis en developers.giphy.com.
