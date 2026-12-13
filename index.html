@@ -6958,14 +6958,12 @@ function renderForums() {
       '</div></div>';
   }).join('');
 }
-// Imagen de un post. Si está marcada como sensible: sin +18 verificado solo la ve quien la subió (o admin); con +18 se ve difuminada
-// hasta que la toques, o directamente sin difuminar si en Configuración desactivaste "Difuminar miniaturas sensibles".
+// Imagen de un post. Si está marcada como sensible, todos la ven difuminada y la pueden tocar para verla; solo se ve directa, sin difuminar,
+// si en Configuración desactivaste "Difuminar miniaturas sensibles" (eso solo lo pueden hacer los usuarios con +18 verificado).
 const _postRevealed = new Set();
 function postImageHtml(p) {
   const m = p.media, plain = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in';
   if (!m.sensitive) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
-  const own = !!ME && (p.authorId === ME.id || isAdmin());
-  if (!own && !(ME && ME.adult)) return '<div style="margin-top:6px;padding:26px 12px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);text-align:center;font-size:13px;color:var(--text2)">🔞 Imagen sensible · requiere +18 verificado</div>';
   if (thumbFilterMode() === 'off' || _postRevealed.has(p.id)) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
   const px = thumbBlurPx();
   return '<div onclick="postReveal(this,\'' + p.id + '\')" style="position:relative;overflow:hidden;border-radius:8px;margin-top:6px;max-height:400px;cursor:pointer">' +
