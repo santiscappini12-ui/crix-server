@@ -3280,10 +3280,11 @@ app.post('/api/posts', (req, res) => {
     if (!previous && rejectIfDeleted(res, 'posts', p.id)) return;
     if (previous && previous.authorId !== user.id && !user.isAdmin)
       return res.status(403).json({ ok:false, err:'No podés editar esta publicación' });
+    if (p.media && typeof p.media === 'object') p.media.sensitive = p.media.sensitive === true;   // marca de imagen sensible: solo true/false
     const savedPost = { ...(previous || {}), ...p, authorId:previous?.authorId || user.id, authorName:previous?.authorName || user.username, privacy:'public' };
     if (previous?.modHidden) savedPost.modHidden = true; else delete savedPost.modHidden;
     if (index >= 0) DB.posts[index] = savedPost; else DB.posts.unshift(savedPost);
-    saveDB();
+    if (previous) saveDB(); else saveDBNow();   // un post nuevo se guarda ya (con la demora normal, un reinicio o la otra instancia lo perdían de vista)
     if (previous) io.emit('post_updated', { id: savedPost.id, refetch:true });   // edición: sin aviso de "nuevo post"
     else {
       io.emit('new_post', { id: savedPost.id, authorId: savedPost.authorId, authorName: savedPost.authorName, text: (savedPost.text||'').substring(0,100) });

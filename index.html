@@ -2967,7 +2967,7 @@ async function syncCloudData() {
     pendingMapDeletes().forEach(id => { delete maps[id]; });
     const vidsById = Object.fromEntries(localVideos.map(video => [video.id, video]));
     const videos = (videosResult.videos || []).map(video => ({ ...video, data: video.data === '[data]' ? (vidsById[video.id]?.data || null) : video.data }));
-    const posts = postsResult.posts || [];   // el servidor es la fuente de verdad (antes la copia local pisaba likes y respuestas de otros)
+    const posts = keepFreshOwnPosts(postsResult.posts || []);   // el servidor es la fuente de verdad, salvo tus posts recién subidos que aún no devolvió
     DB.set('users', users); DB.set('maps', maps); DB.set('crix_videos', videos); DB.set('crix_posts', posts);
     ME = users[ownProfile.id];
     CLOUD_READY = true; _syncRetry = 0; window.CRIX_SERVER_DOWN = false; try { if (window.CrixOffline) CrixOffline.rerender(); } catch (_) {}
@@ -2993,7 +2993,7 @@ async function refreshCloudContent() {
     const ownProfile = sessionProfile(sessionResult.user, users); users[ownProfile.id] = ownProfile;
     const videosById = Object.fromEntries(localVideos.map(video => [video.id, video]));
     const videos = (videosResult.videos || []).map(video => ({ ...video, data:video.data === '[data]' ? (videosById[video.id]?.data || null) : video.data }));
-    DB.set('users', users); DB.set('maps', (() => { const mm = keepUnsyncedMaps({ ...(mapsResult.maps || {}) }); pendingMapDeletes().forEach(id => { delete mm[id]; }); return mm; })()); DB.set('crix_videos', videos); DB.set('crix_posts', postsResult.posts || []);
+    DB.set('users', users); DB.set('maps', (() => { const mm = keepUnsyncedMaps({ ...(mapsResult.maps || {}) }); pendingMapDeletes().forEach(id => { delete mm[id]; }); return mm; })()); DB.set('crix_videos', videos); DB.set('crix_posts', keepFreshOwnPosts(postsResult.posts || []));
     ME = ownProfile;
     checkNotifs();
     if (!_screenActive('s-game')) rerenderLiveScreens('maps');
@@ -6843,6 +6843,25 @@ function initVideos() { renderVideos(); }
 let _forumFilter = 'all';
 let _postAttachment = null;
 function getPosts() { const p = DB.get('crix_posts'); return Array.isArray(p) ? p : []; }
+// Un post recién subido puede tardar unos segundos en aparecer en la lista del servidor (se guarda con demora y, con varias
+// instancias, otra puede responder antes de tenerlo). Antes cualquier recarga de la lista pisaba la copia local y el post
+// "desaparecía solo". Ahora los posts propios de los últimos 15 min que faltan se conservan y se vuelven a enviar hasta que el servidor los confirme.
+const _postRetry = {}, _postGone = new Set();
+function keepFreshOwnPosts(serverPosts) {
+  const list = Array.isArray(serverPosts) ? serverPosts.slice() : [];
+  if (!ME) return list;
+  const have = new Set(list.map(x => x.id)), now = Date.now();
+  const fresh = getPosts().filter(x => x && x.authorId === ME.id && !have.has(x.id) && !_postGone.has(x.id) && now - new Date(x.created).getTime() < 15 * 60 * 1000);
+  for (const x of fresh) {
+    list.unshift(x);
+    if ((_postRetry[x.id] = (_postRetry[x.id] || 0) + 1) <= 5) {
+      apiRequest('/api/posts', { method:'POST', body:x }).catch(err => {
+        if (err && (err.status === 410 || (err.payload && err.payload.code === 'DELETED'))) { _postGone.add(x.id); savePosts(getPosts().filter(y => y.id !== x.id)); try { renderForums(); } catch (_) {} }
+      });
+    }
+  }
+  return list.sort((a, b) => new Date(b.created) - new Date(a.created));
+}
 function savePosts(arr) { DB.set('crix_posts', arr); }
 function updateCharCount(ta) {
   const rem = 280 - (ta.value||'').length;
@@ -6853,9 +6872,10 @@ function attachPostImage(e) {
   const file = e.target.files[0]; if (!file) return;
   const reader = new FileReader();
   reader.onload = ev => {
-    _postAttachment = { type: 'image', data: ev.target.result };
+    _postAttachment = { type: 'image', data: ev.target.result, sensitive: false };
     const prev = document.getElementById('compose-media-preview');
-    prev.innerHTML = '<div style="position:relative;display:inline-block"><img src="' + ev.target.result + '" style="max-width:100%;max-height:200px;border-radius:8px;display:block"><button onclick="_postAttachment=null;document.getElementById(\'compose-media-preview\').innerHTML=\'\'" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.7);border:none;color:#fff;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px">✕</button></div>';
+    prev.innerHTML = '<div style="position:relative;display:inline-block"><img src="' + ev.target.result + '" style="max-width:100%;max-height:200px;border-radius:8px;display:block"><button onclick="_postAttachment=null;document.getElementById(\'compose-media-preview\').innerHTML=\'\'" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.7);border:none;color:#fff;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px">✕</button></div>' +
+      '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" onchange="if(_postAttachment)_postAttachment.sensitive=this.checked"> 🔞 Marcar imagen como sensible (se verá difuminada)</label>';
   };
   reader.readAsDataURL(file); e.target.value = '';
 }
@@ -6907,7 +6927,7 @@ function renderForums() {
     let displayText = esc(p.text||'');
     let mediaHtml = '';
     if (p.media && p.media.type === 'image') {
-      mediaHtml = '<img src="' + p.media.data + '" style="max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in" onclick="crixViewMedia(this.src)">';
+      mediaHtml = postImageHtml(p);
     }
     return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;gap:12px;transition:border-color .15s" onmouseenter="this.style.borderColor=\'var(--acc)\'" onmouseleave="this.style.borderColor=\'var(--border)\'">' +
       '<div class="av-round" style="width:40px;height:40px;border-radius:50%;background:' + (profileAvatarSrc(authorProfile)?'transparent':(p.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;overflow:hidden;cursor:pointer" onclick="goTab(\'profile\',\'' + p.authorId + '\')">' + avatarInnerHtml(authorProfile) + '</div>' +
@@ -6937,6 +6957,25 @@ function renderForums() {
       '</div>' +
       '</div></div>';
   }).join('');
+}
+// Imagen de un post. Si está marcada como sensible: sin +18 verificado solo la ve quien la subió (o admin); con +18 se ve difuminada
+// hasta que la toques, o directamente sin difuminar si en Configuración desactivaste "Difuminar miniaturas sensibles".
+const _postRevealed = new Set();
+function postImageHtml(p) {
+  const m = p.media, plain = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in';
+  if (!m.sensitive) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
+  const own = !!ME && (p.authorId === ME.id || isAdmin());
+  if (!own && !(ME && ME.adult)) return '<div style="margin-top:6px;padding:26px 12px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);text-align:center;font-size:13px;color:var(--text2)">🔞 Imagen sensible · requiere +18 verificado</div>';
+  if (thumbFilterMode() === 'off' || _postRevealed.has(p.id)) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
+  const px = thumbBlurPx();
+  return '<div onclick="postReveal(this,\'' + p.id + '\')" style="position:relative;overflow:hidden;border-radius:8px;margin-top:6px;max-height:400px;cursor:pointer">' +
+    '<img src="' + m.data + '" style="max-width:100%;display:block;max-height:400px;width:100%;object-fit:cover;filter:blur(' + px + 'px);transform:scale(' + (1 + px / 120).toFixed(3) + ')">' +
+    '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:700;text-align:center;padding:8px"><span style="font-size:26px">🔞</span>Contenido sensible<span style="font-weight:400;font-size:12px">Tocá para ver</span></div></div>';
+}
+function postReveal(box, pid) {
+  _postRevealed.add(pid);
+  const p = getPosts().find(x => x.id === pid), src = p && p.media && p.media.data; if (!src) return;
+  box.outerHTML = '<img src="' + src + '" style="max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in" onclick="crixViewMedia(this.src)">';
 }
 function likePost(pid) {
   const posts = getPosts(); const p = posts.find(x => x.id === pid); if (!p) return;
@@ -6978,6 +7017,7 @@ async function deletePost(pid) {
   if (!confirm('¿Borrar este post?')) return;
   try { await apiRequest('/api/posts/' + encodeURIComponent(pid), { method:'DELETE' }); }
   catch (err) { showToast(err.message); return; }
+  _postGone.add(pid);
   const posts = getPosts().filter(p => p.id !== pid);
   savePosts(posts); renderForums();
   showToast('Post eliminado');
@@ -7903,7 +7943,7 @@ async function refreshLive(kind) {
       const r = await apiRequest('/api/videos'), local = Object.fromEntries(getVideos().map(v => [v.id, v]));
       DB.set('crix_videos', (r.videos||[]).map(v => ({ ...v, data: v.data === '[data]' ? (local[v.id]?.data || null) : v.data })));
     } else if (kind === 'posts') {
-      const r = await apiRequest('/api/posts'); DB.set('crix_posts', r.posts || []);
+      const r = await apiRequest('/api/posts'); DB.set('crix_posts', keepFreshOwnPosts(r.posts || []));
     } else if (kind === 'maps') {
       const r = await apiRequest('/api/maps'), merged = { ...(r.maps||{}) }, mine = getMaps();
       if (stMapId && mine[stMapId] && (!merged[stMapId] || (merged[stMapId].partial && !mine[stMapId].partial))) merged[stMapId] = mine[stMapId];
