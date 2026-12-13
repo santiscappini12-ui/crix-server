@@ -6959,12 +6959,12 @@ function renderForums() {
   }).join('');
 }
 // Imagen de un post. Si está marcada como sensible, todos la ven difuminada y la pueden tocar para verla; solo se ve directa, sin difuminar,
-// si en Configuración desactivaste "Difuminar miniaturas sensibles" (eso solo lo pueden hacer los usuarios con +18 verificado).
+// si en Configuración desactivaste "Difuminar miniaturas sensibles" (cualquiera lo puede activar y desactivar).
 const _postRevealed = new Set();
 function postImageHtml(p) {
   const m = p.media, plain = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in';
   if (!m.sensitive) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
-  if (thumbFilterMode() === 'off' || _postRevealed.has(p.id)) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
+  if (!thumbBlurPref() || _postRevealed.has(p.id)) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
   const px = thumbBlurPx();
   return '<div onclick="postReveal(this,\'' + p.id + '\')" style="position:relative;overflow:hidden;border-radius:8px;margin-top:6px;max-height:400px;cursor:pointer">' +
     '<img src="' + m.data + '" style="max-width:100%;display:block;max-height:400px;width:100%;object-fit:cover;filter:blur(' + px + 'px);transform:scale(' + (1 + px / 120).toFixed(3) + ')">' +
@@ -9078,9 +9078,11 @@ function thumbAdult() { return !!(ME && ME.adult); }
 function thumbBlurOn() { if (!thumbAdult()) return true; try { return localStorage.getItem('crix_thumb_blur_on') !== '0' && localStorage.getItem('crix_thumb_filter') !== 'off'; } catch { return true; } }
 function thumbBlurPx() { try { const n = parseInt(localStorage.getItem('crix_thumb_blur_px'), 10); const min = thumbAdult() ? 2 : 12; return n >= 2 && n <= 60 ? Math.max(min, n) : 22; } catch { return 22; } }
 function thumbFilterMode() { if (!thumbAdult()) return 'strict'; if (!thumbBlurOn()) return 'off'; try { return localStorage.getItem('crix_thumb_filter') === 'medium' ? 'medium' : 'strict'; } catch { return 'strict'; } }
-function thumbSettingsRefresh() { if (typeof renderVideos === 'function') try { renderVideos(); } catch {} }
+// Preferencia "Difuminar miniaturas sensibles" tal como la dejó la persona (la puede activar y desactivar cualquiera). Las imágenes de los posts la usan
+// directamente; las miniaturas de videos/juegos siguen exigiendo +18 verificado para dejar de difuminarse (thumbBlurOn).
+function thumbBlurPref() { try { return localStorage.getItem('crix_thumb_blur_on') !== '0' && localStorage.getItem('crix_thumb_filter') !== 'off'; } catch { return true; } }
+function thumbSettingsRefresh() { if (typeof renderVideos === 'function') try { renderVideos(); } catch {} try { if (typeof renderForums === 'function' && _screenActive('s-forums')) renderForumsKeepDrafts(); } catch {} }
 function setThumbBlurOn(on) {
-  if (!thumbAdult()) { showToast('Solo los usuarios con +18 verificado pueden desactivar el difuminado'); return; }
   try { localStorage.setItem('crix_thumb_blur_on', on ? '1' : '0'); if (on && localStorage.getItem('crix_thumb_filter') === 'off') localStorage.setItem('crix_thumb_filter', 'strict'); } catch {}
   prefSync('crix_thumb_blur_on'); prefSync('crix_thumb_filter');
   thumbSettingsFill(); thumbSettingsRefresh();
@@ -9094,13 +9096,13 @@ function gfxSettingsFill() {
 }
 function setGfxQuality(v) { try { if (window.CrixEngine) CrixEngine.setQuality(v); else localStorage.setItem('crix_post', String(v)); } catch {} }
 function thumbSettingsFill(full) {
-  const on = thumbBlurOn(), px = thumbBlurPx(), g = id => document.getElementById(id);
+  const on = thumbBlurPref(), px = thumbBlurPx(), g = id => document.getElementById(id);
   if (!g('set-thumb-on')) return;
-  const adult = thumbAdult(); g('set-thumb-on').classList.toggle('on', on); g('set-thumb-on').parentNode.style.opacity = adult ? '' : '.5'; g('set-thumb-px').min = adult ? 2 : 12; g('set-thumb-scope').disabled = !adult; g('set-thumb-val').textContent = px + ' px';
+  const adult = thumbAdult(); g('set-thumb-on').classList.toggle('on', on); g('set-thumb-px').min = adult ? 2 : 12; g('set-thumb-scope').disabled = !adult; g('set-thumb-val').textContent = px + ' px';
   g('set-thumb-ctl').style.display = on ? '' : 'none';
   if (full !== false) { g('set-thumb-px').value = px; g('set-thumb-scope').value = thumbFilterMode() === 'medium' ? 'medium' : 'strict'; }
   g('set-thumb-prev').style.filter = 'blur(' + px + 'px)'; g('set-thumb-prev').style.transform = 'scale(' + (1 + px / 120).toFixed(3) + ')';
-  const note = g('set-thumb-note'); if (note) note.textContent = adult ? '' : 'Solo los usuarios con +18 verificado pueden desactivar el difuminado o limitarlo a lo explícito. Tu intensidad mínima es 12 px, y las miniaturas sensibles siguen ocultas con 🔞.';
+  const note = g('set-thumb-note'); if (note) note.textContent = adult ? '' : 'Esto controla las imágenes sensibles de los posts. Las miniaturas de videos y juegos sensibles siguen ocultas con 🔞 y solo el +18 verificado puede verlas sin difuminar o limitar el filtro a lo explícito. Tu intensidad mínima es 12 px.';
 }
 // Miniatura con el filtro del usuario. Sirve para videos y juegos (misma etiqueta thumbLevel y mismo ajuste global).
 // ph = HTML del marcador cuando la miniatura está oculta (🔞); base = estilo fijo del <img>.
