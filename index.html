@@ -2582,12 +2582,28 @@ async function clsReclassify(id) {
 function pubClsRefresh() { const el = document.getElementById('pub-cls-badge'); if (!el) return; el.innerHTML = pubClass ? clsBadge({ classification: pubClass }) + ' <span style="color:var(--text2)">' + esc(clsSysName(pubClass) + ' · ' + pubClass.countryName) + '</span>' : esc(clsT('pending')); }
 async function pubClassify() { const m = getMaps()[pubMapId]; const c = await classifyMedia(m && m.kind === 'app' ? 'app' : 'game', pubClass); if (c) { pubClass = c; pubClsRefresh(); } }
 
+// Una copia local más vieja que la del servidor (otro dispositivo o pestaña actualizó el juego) ya no lo pisa en silencio.
+async function resolveStaleMap(id) {
+  const name = (getMaps()[id] || {}).name || 'este juego';
+  if (confirm('«' + name + '» se actualizó desde otro dispositivo o pestaña y esta copia es más vieja.\n\nAceptar = sobrescribir con ESTA copia.\nCancelar = descartarla y traer la versión del servidor.')) return 'force';
+  try {
+    const r = await apiRequest('/api/maps/' + encodeURIComponent(id));
+    if (r && r.map) { const ms = getMaps(); ms[id] = r.map; DB.set('maps', ms); try { renderHome(); } catch (_) {} }
+  } catch (_) {}
+  return 'server';
+}
 async function uploadMapWithRetry(id) {
+  let force = false;
   for (let n = 1; n <= 3; n++) {
     const map = getMaps()[id];   // siempre la versión más reciente
     if (!map || map.partial || !teamCanEdit(map) || pendingMapDeletes().includes(id)) { UNSYNCED_MAPS.delete(id); return { ok:true, skipped:true }; }
-    try { await apiRequest('/api/maps', { method:'POST', body:map }); UNSYNCED_MAPS.delete(id); return { ok:true, id }; }
+    try {
+      const r = await apiRequest('/api/maps', { method:'POST', body: force ? { ...map, force:true } : map });
+      if (r && r.rev) { const ms = getMaps(); if (ms[id]) { ms[id].rev = r.rev; DB.set('maps', ms); } }   // la revisión nueva la fija el servidor
+      UNSYNCED_MAPS.delete(id); return { ok:true, id };
+    }
     catch (err) {
+      if (err && err.status === 409 && err.payload && err.payload.code === 'STALE') { const how = await resolveStaleMap(id); if (how === 'force') { force = true; continue; } UNSYNCED_MAPS.delete(id); return { ok:true, skipped:true, stale:true }; }
       if (err && err.status === 410) { UNSYNCED_MAPS.delete(id); const ms = getMaps(); if (ms[id]) { delete ms[id]; DB.set('maps', ms); } if (ME && Array.isArray(ME.games)) { ME.games = ME.games.filter(g => g !== id); try { saveMe(); } catch (_) {} } return { ok:true, skipped:true }; }
       if (err && err.status === 422) { UNSYNCED_MAPS.delete(id); const ms = getMaps(); if (ms[id]) { delete ms[id].classification; DB.set('maps', ms); } return { ok:false, err:(err.message || clsT('rejected')) }; }
       if (err && err.status === 403 && ME && map.authorId === ME.id) { const nid = reIdMap(id); if (nid) { id = nid; continue; } }
@@ -2948,7 +2964,7 @@ async function syncCloudData() {
     // El envío inicial se hace una sola vez por sesión (los reintentos solo vuelven a descargar).
     if (_pushedFor !== ME.id) {
       await Promise.all([
-        ...ownMaps.map(map => apiRequest('/api/maps', { method:'POST', body:map }).catch(() => { UNSYNCED_MAPS.add(map.id); return null; })),
+        ...ownMaps.map(map => apiRequest('/api/maps', { method:'POST', body:{ ...map, auto:true } }).catch(() => { UNSYNCED_MAPS.add(map.id); return null; })),
         ...ownVideos.map(video => apiRequest('/api/videos', { method:'POST', body:video }).catch(() => null)),
         ...ownPosts.map(post => apiRequest('/api/posts', { method:'POST', body:post }).catch(() => null)),
         apiRequest('/api/user/' + encodeURIComponent(ME.id), { method:'POST', body:ME }).catch(() => null)
@@ -11264,7 +11280,7 @@ async function stuImportSound(e, scriptId) {
   const status = t => { const el = document.getElementById('snd-up-status'); if (el) el.textContent = t; };
   try {
     // El juego tiene que existir en el servidor antes de subirle archivos.
-    stuSave(); const maps = getMaps(); await apiRequest('/api/maps', { method: 'POST', body: maps[stMapId] });
+    stuSave(); { const up = await queueMapUpload(stMapId); if (up && up.ok === false) throw new Error(up.err || 'No se pudo guardar el juego'); }
     let last = null;
     for (const [i, file] of files.entries()) {
       const name = file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Sonido', sid = stSoundId(file);

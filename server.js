@@ -276,7 +276,10 @@ function rejectIfDeleted(res, col, id) {
   res.status(410).json({ ok:false, code:'DELETED', err:'Este contenido fue eliminado' });
   return true;
 }
-persist.setSync({ merge(remote) { const changed = dbSync.merge(remote); if (changed) saveDB(); return changed; } });
+// Tras fusionar se guarda AL INSTANTE (no con la espera de saveDB): persist.uploadDb sube justo esa base ya fusionada y no la anterior,
+// que dejaba un rato el bucket con la copia vieja. Si la copia local era la más nueva (`push`), se fuerza la subida aunque el contenido
+// local no haya cambiado: el bucket tiene la versión vieja de otra instancia y nadie más la va a corregir.
+persist.setSync({ merge(remote) { const changed = dbSync.merge(remote), push = dbSync.takeNeedsPush(); if (changed || push) { if (push) lastDbSig = null; saveDBNow(); } return changed || push; } });
 persist.startSync();
 
 // DataStore de los Script de servidor (game.getDataStore): datos persistentes por juego dentro de la misma base. Ver datastore.js.
@@ -2622,6 +2625,16 @@ app.post('/api/maps', (req, res) => {
     if (!old && rejectIfDeleted(res, 'maps', m.id)) return;
     if (old && !canEditMap(old, user))
       return res.status(403).json({ ok:false, err:'No podés editar este juego' });
+    // Control de versiones: `rev` sube en cada guardado. Una copia vieja (otro dispositivo, pestaña vieja o el envío automático
+    // que hace el cliente al abrir Crix / iniciar sesión) NUNCA pisa una versión más nueva del servidor.
+    //  · auto:true  → solo se acepta si el servidor no tiene el juego o si la copia es MÁS nueva que la del servidor (base restaurada de un respaldo viejo).
+    //  · guardado normal → si la copia es más vieja se responde 409 (STALE); el cliente pregunta y, si el dueño insiste, reenvía con force:true.
+    if (old && !teamInSession(m.id, user.id)) {
+      const serverRev = Number(old.rev) || 0, clientRev = Number(m.rev) || 0;
+      if (m.auto === true) { if (clientRev <= serverRev) return res.json({ ok:true, skipped:true, rev:serverRev }); }
+      else if (clientRev < serverRev && m.force !== true)
+        return res.status(409).json({ ok:false, code:'STALE', rev:serverRev, err:'Este juego se actualizó desde otro dispositivo o pestaña: tu copia es más vieja.' });
+    }
     const isOwner = !old || old.authorId === user.id || !!user.isAdmin;
     // Quien colabora no cambia la visibilidad ni el equipo; el equipo siempre lo decide el servidor.
     const body = isOwner ? m : { ...m, privacy:old.privacy, assignedPlayers:old.assignedPlayers };
@@ -2635,6 +2648,8 @@ app.post('/api/maps', (req, res) => {
       else if (ev.code === 'ILLEGAL_CONTENT' || ev.code === 'KIDS_CONFLICT') return res.status(422).json({ ok:false, code:ev.code, err:ev.err, reasons:ev.reasons });
     }
     const next = { ...body, assetsId: old?.assetsId, likedBy:old?.likedBy || m.likedBy || [], plays:old?.plays ?? m.plays ?? 0, likes:old?.likes ?? m.likes ?? 0, authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, textureIds: old?.textureIds || [], sounds: old?.sounds || {}, rigs: old?.rigs || {}, collaborators: old?.collaborators || [], comments: old?.comments || [] };
+    next.rev = (Number(old?.rev) || 0) + 1;   // revisión de contenido: la decide solo el servidor
+    delete next.force; delete next.auto;
     // En una sesión de equipo activa, las partes/scripts/luces ya llegan por cambios en vivo: un guardado completo no las pisa.
     if (old && teamInSession(m.id, user.id)) for (const k of TEAM_PROTECTED) if (old[k] !== undefined) next[k] = old[k];
     next.allowDownload = isOwner && m.allowDownload !== undefined ? m.allowDownload === true : old?.allowDownload === true;   // permiso de descarga sin conexión: solo lo decide el dueño
@@ -2673,7 +2688,7 @@ app.post('/api/maps', (req, res) => {
       const nm = DB.maps[m.id];
       announceNew('game', nm, nm.authorId, nm.authorName, '🎮 ' + nm.authorName + ' publicó un ' + kindWord(nm) + ' nuevo', nm.name);
     }
-    res.json({ ok:true, ...(voiceBlocked ? { voiceBlocked } : {}) });
+    res.json({ ok:true, rev:next.rev, ...(voiceBlocked ? { voiceBlocked } : {}) });
   } catch(e) { res.json({ ok:false, err:e.message }); }
 });
 

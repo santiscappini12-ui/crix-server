@@ -25,7 +25,9 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
   const known = {};          // col → Set de ids vistos en la última pasada
   for (const c of COLS) known[c] = new Set();
 
-  const sigOf = rec => { const { _u, ...rest } = rec; return crypto.createHash('sha1').update(JSON.stringify(rest)).digest('hex'); };
+  // `plays` (reproducciones) no cuenta como edición del juego: tiene su propia fusión (solo crece, se toma el máximo). Si contara, cada partida
+  // jugada en una instancia con una copia VIEJA del juego le ponía un `_u` más nuevo que la edición real hecha en otra y la copia vieja ganaba.
+  const sigOf = (rec, col) => { const { _u, ...rest } = rec; if (col === 'maps') delete rest.plays; return crypto.createHash('sha1').update(JSON.stringify(rest)).digest('hex'); };
   const isRec = r => r && typeof r === 'object' && !Array.isArray(r);
   const tombs = () => { const DB = getDB(); if (!DB.tomb || typeof DB.tomb !== 'object') DB.tomb = {}; for (const c of COLS) if (!DB.tomb[c] || typeof DB.tomb[c] !== 'object') DB.tomb[c] = {}; return DB.tomb; };
   function entries(DB, col) {
@@ -68,7 +70,8 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
   function additiveDiffers(l, add) {
     return Object.keys(add).some(k => k === 'views' ? (Number(l.views) || 0) !== add.views : (Array.isArray(l[k]) ? l[k].length : 0) !== add[k].length);
   }
-  const remember = (col, id, rec) => { cache.set(col + ':' + id, { sig: sigOf(rec), u: Number(rec._u) || 0 }); known[col].add(id); };
+  const remember = (col, id, rec) => { cache.set(col + ':' + id, { sig: sigOf(rec, col), u: Number(rec._u) || 0 }); known[col].add(id); };
+  let needsPush = false;   // la copia local era más nueva que la remota: hay que volver a subirla aunque no haya cambiado
 
   // Primera lectura (al arrancar): no se estampa nada, solo se memoriza el estado actual.
   function init() {
@@ -83,7 +86,7 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
       const seen = new Set();
       for (const [id, rec] of entries(DB, col)) {
         seen.add(id);
-        const key = col + ':' + id, sig = sigOf(rec), c = cache.get(key);
+        const key = col + ':' + id, sig = sigOf(rec, col), c = cache.get(key);
         if (!c) { rec._u = now; cache.set(key, { sig, u: now }); delete T[col][id]; }          // registro nuevo
         else if (c.sig !== sig) { rec._u = now; cache.set(key, { sig, u: now }); }              // cambió
         else rec._u = c.u;                                                                       // `_u` lo decide solo el servidor
@@ -121,13 +124,30 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
         // Comentarios, respuestas y vistas nunca se pierden: si dos instancias los cambiaron a la vez, se unen por id
         // (antes ganaba el registro entero más reciente y el comentario de la otra instancia desaparecía).
         const additive = (col === 'videos' || col === 'posts' || col === 'maps') ? mergeAdditive(l, r) : null;
+        // Juegos: manda la REVISIÓN de contenido (`rev`, la sube el servidor en cada guardado), no el sello de tiempo `_u`. Lo social
+        // (likes) sigue al sello más nuevo; reproducciones y comentarios se unen. Así una instancia con copia vieja no pisa una edición nueva.
+        if (col === 'maps') {
+          const rr = Number(r.rev) || 0, lr = Number(l.rev) || 0;
+          if (rr !== lr) {
+            if (rr > lr) {
+              if (lu > ru) { r.likedBy = l.likedBy; r.likes = l.likes; }
+              r.plays = plays; if (additive) Object.assign(r, additive);
+              put(DB, col, id, r); remember(col, id, r); events.push([col, 'updated', id, r]); changed = true;
+            } else {
+              if (ru > lu) { l.likedBy = r.likedBy; l.likes = r.likes; }
+              l.plays = plays; if (additive) Object.assign(l, additive);
+              needsPush = true; changed = true;
+            }
+            continue;
+          }
+        }
         if (ru > lu) {
           if (col === 'maps') r.plays = plays;
           if (additive) Object.assign(r, additive);
           put(DB, col, id, r); remember(col, id, r); events.push([col, 'updated', id, r]); changed = true;
         } else if (col === 'maps' && plays > (Number(l.plays) || 0)) {
           if (additive && additiveDiffers(l, additive)) { Object.assign(l, additive); events.push([col, 'updated', id, l]); changed = true; }   // comentarios de otra instancia: se unen (reconcile los estampa)
-          else { l.plays = plays; cache.set('maps:' + id, { sig: sigOf(l), u: lu }); changed = true; }   // sin cambiar `_u`
+          else { l.plays = plays; cache.set('maps:' + id, { sig: sigOf(l, 'maps'), u: lu }); changed = true; }   // sin cambiar `_u`
         } else if (additive && additiveDiffers(l, additive)) {
           Object.assign(l, additive); changed = true;   // `reconcile()` estampa el cambio y se propaga a las demás instancias
           events.push([col, 'updated', id, l]);
@@ -182,5 +202,6 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
   }
   const isDeleted = (col, id) => !!tombs()[col]?.[String(id)];
 
-  return { init, reconcile, merge, tombstone, isDeleted };
+  const takeNeedsPush = () => { const v = needsPush; needsPush = false; return v; };
+  return { init, reconcile, merge, tombstone, isDeleted, takeNeedsPush };
 };
