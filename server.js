@@ -2820,14 +2820,15 @@ app.get('/api/e2ee/keys/:id', (req, res) => {
   res.json({
     ok:true,
     publicKey:target.e2eePublicKey || null,
-    vault:viewer?.id === target.id ? (target.e2eeVault || null) : undefined
+    vault:viewer?.id === target.id ? (target.e2eeVault || null) : undefined,
+    auto:viewer?.id === target.id ? !!target.e2eeAuto : undefined,
+    resetAt:target.e2eeResetAt || undefined
   });
 });
 
 // Cuentas de Google no tienen contraseña: su bóveda se cierra con un secreto aleatorio propio (solo se entrega con sesión válida),
 // así el chat abre solo en cualquier dispositivo, sin pedir una clave que la persona nunca tuvo.
 app.get('/api/e2ee/auto-secret', requireAuth, (req, res) => {
-  if (!req.user.googleSub) return res.status(403).json({ ok:false, err:'Esta cuenta usa su contraseña para el chat cifrado' });
   if (!req.user.e2eeAutoSecret) { req.user.e2eeAutoSecret = crypto.randomBytes(32).toString('base64'); saveDB(); }
   res.json({ ok:true, secret:req.user.e2eeAutoSecret });
 });
@@ -2847,8 +2848,35 @@ app.post('/api/e2ee/keys', requireAuth, (req, res) => {
     return res.status(409).json({ ok:false, err:'Esta cuenta ya tiene claves cifradas configuradas' });
   req.user.e2eePublicKey = { kty:'EC', crv:'P-256', x:publicKey.x, y:publicKey.y, ext:true, key_ops:[] };
   req.user.e2eeVault = { v:1, salt:vault.salt, iv:vault.iv, ciphertext:vault.ciphertext, iterations:vault.iterations };
+  req.user.e2eeAuto = (req.body || {}).auto === true;
   saveDB();
   res.json({ ok:true, publicKey:req.user.e2eePublicKey });
+});
+
+// Cuentas de Google con una bóveda vieja que nadie puede abrir (no tienen contraseña): se reinician las claves para que el chat funcione.
+// Los mensajes cifrados con las claves anteriores no se pueden recuperar.
+app.post('/api/e2ee/reset', requireAuth, (req, res) => {
+  if (!req.user.googleSub) return res.status(403).json({ ok:false, err:'Esta cuenta usa su contraseña para recuperar el chat' });
+  if (req.user.e2eeAuto) return res.json({ ok:true, already:true });
+  delete req.user.e2eePublicKey; delete req.user.e2eeVault;
+  req.user.e2eeResetAt = Date.now();
+  saveDB();
+  res.json({ ok:true });
+});
+
+// Migra una bóveda vieja (cerrada con la contraseña) a la automática. La clave pública no cambia; solo se reemplaza el envoltorio cifrado.
+app.put('/api/e2ee/vault', requireAuth, (req, res) => {
+  const { vault } = req.body || {};
+  const isBase64 = value => typeof value === 'string' && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value);
+  if (!req.user.e2eePublicKey) return res.status(409).json({ ok:false, err:'Esta cuenta todavía no tiene claves cifradas' });
+  if (!vault || vault.v !== 1 || !isBase64(vault.salt) || !isBase64(vault.iv) || !isBase64(vault.ciphertext) ||
+      !Number.isInteger(vault.iterations) || vault.iterations < 100000 || vault.iterations > 1000000 ||
+      Buffer.from(vault.salt, 'base64').length !== 16 || Buffer.from(vault.iv, 'base64').length !== 12 || vault.ciphertext.length > 8192)
+    return res.status(400).json({ ok:false, err:'Formato de clave cifrada inválido' });
+  req.user.e2eeVault = { v:1, salt:vault.salt, iv:vault.iv, ciphertext:vault.ciphertext, iterations:vault.iterations };
+  req.user.e2eeAuto = true;
+  saveDB();
+  res.json({ ok:true });
 });
 
 // ── GET una conversación cifrada de la cuenta autenticada ──

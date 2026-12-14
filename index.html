@@ -1123,7 +1123,7 @@ const CrixLoading = (() => {
 <div class="mo-overlay" id="mo-chat-key">
   <div class="mo-box" style="max-width:420px">
     <h3>🔐 Desbloquear chat E2EE</h3>
-    <p style="color:var(--text2);font-size:12px;line-height:1.6">Ingresá la contraseña de tu cuenta para abrir tu clave privada en este dispositivo. Crix guarda solamente la clave privada cifrada.</p>
+    <p style="color:var(--text2);font-size:12px;line-height:1.6">Tu chat se guardó con la contraseña de tu cuenta. Ingresala una sola vez para actualizarlo: después se abre solo, sin pedirla más.</p>
     <input class="inp" id="chat-key-password" type="password" autocomplete="current-password" placeholder="Contraseña de tu cuenta" onkeydown="if(event.key==='Enter')submitChatKeyPassword()">
     <div class="mo-btns"><button class="btn btn-g" onclick="cancelChatKeyPassword()">Cancelar</button><button class="btn btn-p" onclick="submitChatKeyPassword()">Desbloquear</button></div>
   </div>
@@ -2704,43 +2704,52 @@ async function deriveChatVaultKey(password,salt,iterations=CHAT_KDF_ITERATIONS) 
   return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
 async function importChatPrivateKey(jwk) { return crypto.subtle.importKey('jwk',jwk,{name:'ECDH',namedCurve:'P-256'},false,['deriveBits']); }
+async function chatWrapVault(privateJwk,pass) {
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const wrappingKey=await deriveChatVaultKey(pass,salt);
+  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},wrappingKey,CHAT_ENCODER.encode(JSON.stringify(privateJwk)));
+  return {v:1,salt:chatBytesToB64(salt),iv:chatBytesToB64(iv),ciphertext:chatBytesToB64(ciphertext),iterations:CHAT_KDF_ITERATIONS};
+}
+async function chatUnwrapVault(vault,pass) {
+  const key=await deriveChatVaultKey(pass,chatB64ToBytes(vault.salt),vault.iterations);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:chatB64ToBytes(vault.iv)},key,chatB64ToBytes(vault.ciphertext));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+// Nadie escribe ninguna clave: la bóveda se cierra con un secreto propio de la cuenta que el servidor entrega solo con la sesión.
+// Solo las bóvedas viejas (cerradas con la contraseña) piden esa contraseña UNA vez, para pasarlas al sistema automático.
 async function initializeChatEncryption(password='') {
   if(CHAT_PRIVATE_KEY)return true;
   if(CHAT_KEY_TASK)return CHAT_KEY_TASK;
   CHAT_KEY_TASK=(async()=>{
-    if(!ME||!crypto?.subtle){setChatKeyStatus(false);return false;}
-    let pass=password;
-    // Cuenta de Google (sin contraseña): el secreto lo entrega el servidor con la sesión; no se le pide nada a la persona.
-    if(!pass&&ME.passwordless){ try{ pass=(await apiRequest('/api/e2ee/auto-secret')).secret; }catch(e){ throw new Error('No se pudo preparar el chat cifrado.'); } }
+    if(!ME||ME.guest||!crypto?.subtle){setChatKeyStatus(false);return false;}
+    const auto=(await apiRequest('/api/e2ee/auto-secret')).secret;
     const readVault=async()=>apiRequest('/api/e2ee/keys/'+encodeURIComponent(ME.id));
-    let result=await readVault();
+    let result=await readVault(),privateJwk=null;
+    // Cuenta de Google con bóveda vieja (cerrada con una clave que nadie puede dar): se reinician las claves, sin pedir nada.
+    if(result.publicKey&&result.vault&&!result.auto&&!password&&ME.passwordless){
+      await apiRequest('/api/e2ee/reset',{method:'POST'}); result=await readVault();
+    }
     if(!result.publicKey||!result.vault){
-      if(!pass)pass=await requestChatKeyPassword();
-      if(!pass)return false;
       const pair=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
       const publicJwk=await crypto.subtle.exportKey('jwk',pair.publicKey);
-      const privateJwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
-      const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
-      const wrappingKey=await deriveChatVaultKey(pass,salt);
-      const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},wrappingKey,CHAT_ENCODER.encode(JSON.stringify(privateJwk)));
-      const vault={v:1,salt:chatBytesToB64(salt),iv:chatBytesToB64(iv),ciphertext:chatBytesToB64(ciphertext),iterations:CHAT_KDF_ITERATIONS};
-      try { result=await apiRequest('/api/e2ee/keys',{method:'POST',body:{publicKey:publicJwk,vault}}); result.vault=vault; }
-      catch(err) { if(err.status!==409)throw err; result=await readVault(); }
+      privateJwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
+      const vault=await chatWrapVault(privateJwk,auto);
+      try { result=await apiRequest('/api/e2ee/keys',{method:'POST',body:{publicKey:publicJwk,vault,auto:true}}); result.vault=vault; result.auto=true; }
+      catch(err) { if(err.status!==409)throw err; result=await readVault(); privateJwk=null; }
       if(!result.publicKey||!result.vault)throw new Error('No se pudieron recuperar las claves de esta cuenta.');
-      if(result.vault!==vault) {
-        const key=await deriveChatVaultKey(pass,chatB64ToBytes(result.vault.salt),result.vault.iterations);
-        const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:chatB64ToBytes(result.vault.iv)},key,chatB64ToBytes(result.vault.ciphertext));
-        CHAT_PRIVATE_KEY=await importChatPrivateKey(JSON.parse(new TextDecoder().decode(plain)));
-      } else CHAT_PRIVATE_KEY=await importChatPrivateKey(privateJwk);
-      CHAT_PUBLIC_KEY=result.publicKey;
-    } else {
-      if(!pass)pass=await requestChatKeyPassword();
-      if(!pass)return false;
-      const key=await deriveChatVaultKey(pass,chatB64ToBytes(result.vault.salt),result.vault.iterations);
-      const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:chatB64ToBytes(result.vault.iv)},key,chatB64ToBytes(result.vault.ciphertext));
-      CHAT_PRIVATE_KEY=await importChatPrivateKey(JSON.parse(new TextDecoder().decode(plain)));
-      CHAT_PUBLIC_KEY=result.publicKey;
     }
+    if(!privateJwk){
+      if(result.auto) privateJwk=await chatUnwrapVault(result.vault,auto);
+      else {
+        // Bóveda vieja de una cuenta con contraseña: se pasa a automática en silencio cuando se inicia sesión con la contraseña.
+        const pass=password;
+        if(!pass)throw new Error('Cerrá sesión y volvé a entrar para abrir tu chat cifrado.');
+        privateJwk=await chatUnwrapVault(result.vault,pass);
+        await apiRequest('/api/e2ee/vault',{method:'PUT',body:{vault:await chatWrapVault(privateJwk,auto)}});
+      }
+    }
+    CHAT_PRIVATE_KEY=await importChatPrivateKey(privateJwk);
+    CHAT_PUBLIC_KEY=result.publicKey;
     CHAT_PUBLIC_KEYS.set(ME.id,CHAT_PUBLIC_KEY); setChatKeyStatus(true); return true;
   })().catch(err=>{CHAT_PRIVATE_KEY=null;CHAT_PUBLIC_KEY=null;setChatKeyStatus(false);showToast(err.name==='OperationError'?'Contraseña incorrecta. No se pudo desbloquear el chat.':err.message||'No se pudo preparar el chat cifrado.');return false;})
     .finally(()=>{CHAT_KEY_TASK=null;});
@@ -2752,7 +2761,8 @@ async function getChatPublicKey(userId) {
   const result=await apiRequest('/api/e2ee/keys/'+encodeURIComponent(userId));
   if(result.publicKey){
     const fingerprint=await chatKeyFingerprint(result.publicKey),pins=DB.get('chat_key_pins')||{},known=pins[userId];
-    if(known&&known!==fingerprint)throw new Error('La huella de la clave de '+(getUsers()[userId]?.username||'esta cuenta')+' cambió. Verificala antes de continuar.');
+    if(known&&known!==fingerprint&&result.resetAt){pins[userId]=fingerprint;DB.set('chat_key_pins',pins);}
+    else if(known&&known!==fingerprint)throw new Error('La huella de la clave de '+(getUsers()[userId]?.username||'esta cuenta')+' cambió. Verificala antes de continuar.');
     if(!known){pins[userId]=fingerprint;DB.set('chat_key_pins',pins);}
     CHAT_PUBLIC_KEYS.set(userId,result.publicKey);
   }
