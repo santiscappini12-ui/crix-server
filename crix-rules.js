@@ -1,6 +1,7 @@
 // Reglas de uso de Crix: casilla al registrarse y aceptación obligatoria para las cuentas que todavía no las aceptaron.
 (function () {
   const VERSION = 4;   // igual que RULES_VERSION en rules.js
+  window.CRIX_RULES_VERSION = VERSION;   // el registro (index.html) manda esta versión
   // Textos propios por idioma (la ventana lleva .no-i18n para que Crix no la vuelva a traducir).
   const TEXT = {
  "es": {

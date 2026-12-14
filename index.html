@@ -2790,6 +2790,7 @@ function sessionProfile(user, users = {}) {
 function swapForm(to) { document.getElementById('form-login').style.display = to === 'login' ? '' : 'none'; document.getElementById('form-reg').style.display = to === 'reg' ? '' : 'none'; document.getElementById('auth-err').style.display = 'none'; }
 function authErr(m) { const e = document.getElementById('auth-err'); e.textContent = m; e.style.display = 'block'; }
 async function doLogin() {
+  document.getElementById('auth-err').style.display = 'none';
   const username = document.getElementById('a-u').value.trim();
   const password = document.getElementById('a-p').value;
   if (!username || !password) { authErr('Completá los campos.'); return; }
@@ -2802,12 +2803,13 @@ async function doLogin() {
     const legacy = Object.values(getUsers()).find(x => x.username.toLowerCase() === username.toLowerCase());
     if (!legacy || legacy.pw !== btoa(unescape(encodeURIComponent(password)))) { authErr('Usuario no encontrado o contraseña incorrecta.'); return; }
     try {
-      const result = await apiRequest('/api/register', { method:'POST', body:{ username:legacy.username, pw:password, color:legacy.color, acceptRules: confirm(window.crixT('Para pasar tu cuenta tenés que aceptar las reglas de uso de Crix (no publicar nada ilegal, dañino ni abusar de los servidores). ¿Aceptás?')) ? 3 : 0 }, token:'' });
+      const result = await apiRequest('/api/register', { method:'POST', body:{ username:legacy.username, pw:password, color:legacy.color, acceptRules: confirm(window.crixT('Para pasar tu cuenta tenés que aceptar las reglas de uso de Crix (no publicar nada ilegal, dañino ni abusar de los servidores). ¿Aceptás?')) ? (window.CRIX_RULES_VERSION || 4) : 0 }, token:'' });
       loginAs(result.user, result.token, legacy.id, password);
     } catch (migrationError) { authErr(migrationError.message); }
   }
 }
 async function doRegister() {
+  document.getElementById('auth-err').style.display = 'none';   // borra el error anterior al reintentar
   const username = document.getElementById('r-u').value.trim();
   const password = document.getElementById('r-p').value;
   const repeat = document.getElementById('r-p2').value;
@@ -2818,7 +2820,7 @@ async function doRegister() {
   if (!/^[a-zA-Z0-9_]+$/.test(username)) { authErr('Solo letras, números y guión bajo.'); return; }
   if (!document.getElementById('r-rules').checked) { authErr('Tenés que aceptar las reglas de uso.'); return; }
   try {
-    const result = await apiRequest('/api/register', { method:'POST', body:{ username, pw:password, color:randColor(), acceptRules:3 }, token:'' });
+    const result = await apiRequest('/api/register', { method:'POST', body:{ username, pw:password, color:randColor(), acceptRules: window.CRIX_RULES_VERSION || 4 }, token:'' });
     loginAs(result.user, result.token, null, password);
   } catch (err) { authErr(err.message); }
 }
