@@ -1318,7 +1318,7 @@ const CrixLoading = (() => {
     <input class="inp" id="pub-assigned" placeholder="usuario1, usuario2...">
   </div>
   <div class="field-grp"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:13px"><input type="checkbox" id="pub-allow-dl" style="margin-top:3px"><span>📥 Permitir que otras personas lo descarguen para usarlo sin conexión<br><span class="set-note" style="margin:0">Se guarda en su dispositivo y se abre sin internet. Podés quitar el permiso cuando quieras: las copias se borran solas cuando vuelvan a tener conexión.</span></span></label></div>
-  <div class="field-grp"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:13px"><input type="checkbox" id="pub-allow-voice" style="margin-top:3px"><span>🎙️ Activar el chat de voz en las partidas<br><span class="set-note" style="margin:0">Quienes jueguen podrán hablarse entre sí. Va cifrado de punta a punta: solo lo oyen quienes están en esa partida. Cualquiera puede denunciar lo que oyó y, en ese caso, ese audio se descifra un momento y llega a Crix. Podés apagarlo cuando quieras (se corta en las partidas en curso). No disponible en juegos marcados «Para niños».</span></span></label></div>
+  <div class="field-grp"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:13px"><input type="checkbox" id="pub-allow-voice" style="margin-top:3px"><span>🎙️ Activar el chat de voz en las partidas<br><span class="set-note" style="margin:0">Quienes jueguen podrán hablarse entre sí. Va cifrado de punta a punta: solo lo oyen quienes están en esa partida. Cualquiera puede denunciar lo que oyó y, en ese caso, ese audio se descifra un momento y llega a Crix. Podés apagarlo cuando quieras (se corta en las partidas en curso). No disponible en juegos marcados «Para niños».</span><span id="pub-voice-kids-note" class="set-note" style="display:none;margin:6px 0 0;color:#e8a33d">⚠️ Este juego está clasificado «Para niños»: el chat de voz no se puede activar. Si cambiás la clasificación, podés activarlo.</span></span></label></div>
   <div class="field-grp"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:13px"><input type="checkbox" id="pub-allow-code" style="margin-top:3px"><span>👁️ Mostrar el código de mi juego públicamente<br><span class="set-note" style="margin:0">Cualquiera (y los buscadores) podrá leer el HTML y los scripts del cliente en una página aparte. Podés quitarlo cuando quieras.</span></span></label></div>
   <div class="field-grp"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:13px"><input type="checkbox" id="pub-allow-server-code" style="margin-top:3px"><span>🔒 Incluir también los scripts de servidor<br><span class="set-note" style="margin:0">No pongas claves ni datos privados en ellos si activás esto.</span></span></label></div>
   <div class="field-grp">
@@ -2579,7 +2579,10 @@ async function clsReclassify(id) {
   showToast(clsT('saved', { l: c.label }));
 }
 // Línea de clasificación dentro de la ventana de publicar juego.
-function pubClsRefresh() { const el = document.getElementById('pub-cls-badge'); if (!el) return; el.innerHTML = pubClass ? clsBadge({ classification: pubClass }) + ' <span style="color:var(--text2)">' + esc(clsSysName(pubClass) + ' · ' + pubClass.countryName) + '</span>' : esc(clsT('pending')); }
+function pubIsKids() { return !!(pubClass && Array.isArray(pubClass.descriptors) && pubClass.descriptors.includes('kids')); }
+// Un juego «Para niños» no puede tener voz con desconocidos (lo exige el servidor): la casilla se bloquea y se explica por qué.
+function pubVoiceRefresh() { const av = document.getElementById('pub-allow-voice'); if (!av) return; const kids = pubIsKids(); av.disabled = kids; if (kids) av.checked = false; const n = document.getElementById('pub-voice-kids-note'); if (n) n.style.display = kids ? '' : 'none'; }
+function pubClsRefresh() { try { pubVoiceRefresh(); } catch (_) {} const el = document.getElementById('pub-cls-badge'); if (!el) return; el.innerHTML = pubClass ? clsBadge({ classification: pubClass }) + ' <span style="color:var(--text2)">' + esc(clsSysName(pubClass) + ' · ' + pubClass.countryName) + '</span>' : esc(clsT('pending')); }
 async function pubClassify() { const m = getMaps()[pubMapId]; const c = await classifyMedia(m && m.kind === 'app' ? 'app' : 'game', pubClass); if (c) { pubClass = c; pubClsRefresh(); } }
 
 // Una copia local más vieja que la del servidor (otro dispositivo o pestaña actualizó el juego) ya no lo pisa en silencio.
@@ -2600,7 +2603,8 @@ async function uploadMapWithRetry(id) {
     try {
       const r = await apiRequest('/api/maps', { method:'POST', body: force ? { ...map, force:true } : map });
       if (r && r.rev) { const ms = getMaps(); if (ms[id]) { ms[id].rev = r.rev; DB.set('maps', ms); } }   // la revisión nueva la fija el servidor
-      UNSYNCED_MAPS.delete(id); return { ok:true, id };
+      if (r && r.voiceBlocked) { const ms = getMaps(); if (ms[id] && ms[id].voiceChat) { ms[id].voiceChat = false; DB.set('maps', ms); } }   // el servidor apagó la voz (juego «Para niños»): la copia local lo refleja
+      UNSYNCED_MAPS.delete(id); return { ok:true, id, voiceBlocked:(r && r.voiceBlocked) || undefined };
     }
     catch (err) {
       if (err && err.status === 409 && err.payload && err.payload.code === 'STALE') { const how = await resolveStaleMap(id); if (how === 'force') { force = true; continue; } UNSYNCED_MAPS.delete(id); return { ok:true, skipped:true, stale:true }; }
@@ -4720,7 +4724,7 @@ async function confirmPublish() {
   if (isOwnerPub) {
     m.privacy = privacy;
     m.allowDownload = !!(document.getElementById('pub-allow-dl') || {}).checked;
-    m.voiceChat = !!(document.getElementById('pub-allow-voice') || {}).checked;
+    m.voiceChat = !!(document.getElementById('pub-allow-voice') || {}).checked && !pubIsKids();
     m.allowViewCode = !!(document.getElementById('pub-allow-code') || {}).checked;
     m.allowViewServerCode = m.allowViewCode && !!(document.getElementById('pub-allow-server-code') || {}).checked;
     m.assignedPlayers = privacy === 'assigned' ? assignedRaw.split(',').map(s=>s.trim()).filter(Boolean) : [];
@@ -4736,7 +4740,8 @@ async function confirmPublish() {
   if (!ME || !DB.get('token')) { showToast('⚠️ Iniciá sesión para que el juego se publique para todos'); return; }
   showToast('⏳ Subiendo al servidor…');
   const r = await (MAP_UPLOADS[pubMapId] || queueMapUpload(pubMapId));
-  if (r && r.ok) showToast(!isOwnerPub ? '🚀 Cambios publicados y guardados en el proyecto del equipo' : (privacy === 'public' ? '🚀 ¡Publicado para todos!' : '✅ Guardado en el servidor'));
+  if (r && r.ok && r.voiceBlocked) showToast('🎙️ Se guardó, pero el chat de voz NO se activó: los juegos «Para niños» no pueden tenerlo.', 6000);
+  else if (r && r.ok) showToast(!isOwnerPub ? '🚀 Cambios publicados y guardados en el proyecto del equipo' : (privacy === 'public' ? '🚀 ¡Publicado para todos!' : '✅ Guardado en el servidor'));
   else showToast('⚠️ No se pudo publicar: ' + ((r && r.err) || 'sin conexión') + '. Se reintenta solo.');
 }
 const NPC_LIB = [{id:'player',name:'Personaje',icon:'🧍',type:'Jugador',skin:'#ffd9b3',color:'#2f80ff',pants:'#3a4668',hp:100}];
