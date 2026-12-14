@@ -2710,6 +2710,8 @@ async function initializeChatEncryption(password='') {
   CHAT_KEY_TASK=(async()=>{
     if(!ME||!crypto?.subtle){setChatKeyStatus(false);return false;}
     let pass=password;
+    // Cuenta de Google (sin contraseña): el secreto lo entrega el servidor con la sesión; no se le pide nada a la persona.
+    if(!pass&&ME.passwordless){ try{ pass=(await apiRequest('/api/e2ee/auto-secret')).secret; }catch(e){ throw new Error('No se pudo preparar el chat cifrado.'); } }
     const readVault=async()=>apiRequest('/api/e2ee/keys/'+encodeURIComponent(ME.id));
     let result=await readVault();
     if(!result.publicKey||!result.vault){

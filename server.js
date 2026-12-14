@@ -974,10 +974,10 @@ function banActive(u) {
 }
 // +18: el detalle (cómo lo consiguió cada cuenta) NUNCA sale de acá. La cuenta solo recibe un booleano sobre sí misma
 // (el cliente lo usa para abrir o no contenido +18, no lo muestra). Ninguna cuenta, ni admin, ve el detalle: solo el sistema y los scripts.
-function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,googleSub:___g,ageVerified:___a,ageCheck:___c,...s}=u; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
+function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,...s}=u; s.passwordless = !!u.googleSub; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
 function publicUser(u) {
   if (!u) return null;
-  const { pw:_, e2eeVault:__, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, ...profile } = u;
+  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, ...profile } = u;
   if (profile.look && typeof profile.look === 'object') profile.look = CrixAvatar.profileLook(profile.look);
   return profile;
 }
@@ -2822,6 +2822,14 @@ app.get('/api/e2ee/keys/:id', (req, res) => {
     publicKey:target.e2eePublicKey || null,
     vault:viewer?.id === target.id ? (target.e2eeVault || null) : undefined
   });
+});
+
+// Cuentas de Google no tienen contraseña: su bóveda se cierra con un secreto aleatorio propio (solo se entrega con sesión válida),
+// así el chat abre solo en cualquier dispositivo, sin pedir una clave que la persona nunca tuvo.
+app.get('/api/e2ee/auto-secret', requireAuth, (req, res) => {
+  if (!req.user.googleSub) return res.status(403).json({ ok:false, err:'Esta cuenta usa su contraseña para el chat cifrado' });
+  if (!req.user.e2eeAutoSecret) { req.user.e2eeAutoSecret = crypto.randomBytes(32).toString('base64'); saveDB(); }
+  res.json({ ok:true, secret:req.user.e2eeAutoSecret });
 });
 
 app.post('/api/e2ee/keys', requireAuth, (req, res) => {
