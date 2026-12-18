@@ -13,6 +13,22 @@ npm start
 
 Abrí `http://localhost:3000`.
 
+## Apps con archivos y carpetas (tipo repositorio)
+
+Una app de Crix ya no tiene que ser un solo HTML: puede ser un árbol de archivos (`index.html`, `css/`, `js/`, `img/`, sonidos, JSON, WASM, fuentes, módulos ES…) que sirve el propio servidor de Crix. Las apps viejas de un solo HTML siguen funcionando; al abrirlas en el editor aparecen como `index.html` y, al guardar, pasan a ser archivos.
+
+**Editor** (✏️ Editar en una app): árbol de carpetas, editor de texto con pestañas de archivo (Tab indenta, Ctrl+S guarda), vista previa de imágenes/audio/video, y botones para 📄 archivo nuevo, 📁 carpeta, ⬆ subir archivos, ⬆ subir una carpeta entera, 🗜 importar ZIP (sirve el ZIP de un repo de GitHub: se quita la carpeta raíz), ⬇ descargar todo en un ZIP, ✏️ renombrar/mover, 🗑 borrar, ⭐ elegir el HTML de entrada y ▶ probar. También se puede arrastrar archivos o un ZIP sobre el editor, y subir un `.zip` desde «Subir» para crear una app nueva.
+
+**Cómo se guarda y se sirve**
+- Los archivos viven en disco (`<datos>_apps/<id>/<ruta>`) con copia en el bucket (`apps/<id>/<ruta>`), igual que texturas y sonidos. El mapa solo guarda el índice: `appFiles = { 'js/main.js': { s: bytes, m: ms } }` y `appEntry` (el HTML de entrada; por defecto `index.html`). Los clientes no pueden pisar ese índice con `POST /api/maps`.
+- Al jugar, el cliente pide `POST /api/maps/:id/app-ticket` y abre `/appfs/<id>/<sello>/<entrada>` en el iframe. El sello es un HMAC (app + cuenta + vencimiento 6 h), válido en cualquier instancia; así las **rutas relativas** (`css/estilo.css`, `./lib/util.js`, `fetch('data/nivel.json')`) funcionan sin cabeceras ni cookies. Cada vez se vuelven a comprobar privacidad, ban y +18.
+- Seguridad: el iframe sigue sin `allow-same-origin` y cada respuesta lleva `Content-Security-Policy: sandbox …`, así que el código de la app corre en un origen aislado (sin sesión ni cookies de Crix), también si alguien abre la dirección directamente. Responde con `Access-Control-Allow-Origin: *` para que funcionen módulos ES, `fetch` y fuentes.
+- `window.Crix` (salas, estado, guardado, ranking, `Crix.device`) se inyecta en cada `.html` que sirve el servidor (`crix-app-sdk.js`).
+
+**API** (autor/equipo): `GET /api/maps/:id/files` · `GET|PUT|DELETE /api/maps/:id/files/<ruta>` (`?dir=1` borra una carpeta) · `POST /api/maps/:id/files-move {from,to}` · `POST /api/maps/:id/files-import[?replace=1]` (cuerpo = ZIP) · `GET /api/maps/:id/files.zip` (también si el creador habilitó ver el código) · `PUT /api/maps/:id/app-entry {entry}`. La página pública de código (`/juego/:id/codigo`) incluye los archivos de texto.
+
+**Límites** (variables de entorno): `CRIX_MAX_APPFILE_MB` (25 por archivo), `CRIX_MAX_APP_MB` (100 por app), `CRIX_MAX_APP_FILES` (1000 archivos). `CRIX_APP_SECRET` fija el secreto de los sellos (si falta, se genera y se guarda en la base). Pruebas: `npm run test:appfiles`.
+
 ## Modo realista dentro del juego
 
 Dentro de los juegos 3D (no en los menús ni en el editor de avatar) Crix se ve más realista, sin cambiar personajes ni accesorios:

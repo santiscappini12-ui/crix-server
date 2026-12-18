@@ -99,7 +99,7 @@ require('./rules')(app, { readSession, requireAuth, saveDB });   // antes que la
 app.get('/healthz', (req, res) => res.type('text/plain').send('ok'));   // health check del hosting
 // Identifica qué instancia respondió (cabecera X-Crix-Instance): si dos navegadores ven ids distintos, hay más de una instancia corriendo.
 const INSTANCE_TAG = cluster.nodeId;
-const CRIX_BUILD = 'motor-2026-12-06';   // sirve para comprobar qué versión del código está corriendo realmente en el hosting
+const CRIX_BUILD = 'motor-2026-12-17';   // sirve para comprobar qué versión del código está corriendo realmente en el hosting
 app.use('/api', (req, res, next) => { res.set({ 'X-Robots-Tag': 'noindex', 'X-Crix-Instance': INSTANCE_TAG, 'X-Crix-Build': CRIX_BUILD }); next(); });
 // Lecturas del catálogo: primero se trae lo que otra instancia haya subido (así lo publicado se ve en todos lados al instante).
 app.use(['/api/maps', '/api/videos', '/api/posts', '/api/users'], async (req, res, next) => {
@@ -1297,7 +1297,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
+const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
   '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => {
@@ -1346,7 +1346,7 @@ app.post('/api/map/:id/code-ticket', requireAuth, (req, res) => {
   codeTickets.set(tokenHash(k), { userId: req.user.id, mapId: req.params.id, expiresAt: Date.now() + CODE_TICKET_TTL_MS });
   res.json({ ok:true, k });
 });
-const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession: req => readSession(req) || codeTicketUser(req), canEditMap });   // robots, sitemaps, contenido para buscadores y página de código
+const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession: req => readSession(req) || codeTicketUser(req), canEditMap, appCodeParts: m => appCodeParts(m) });   // robots, sitemaps, contenido para buscadores y página de código
 function sharePage(kind) {
   return (req, res) => {
     const key = String(req.params.id || req.params.username || '').slice(0, 200);
@@ -2243,6 +2243,7 @@ function summarizeMap(id, m) {
   }
   out.id = id;
   out.commentCount = Array.isArray(m.comments) ? m.comments.length : 0;
+  if (m.appFiles) out.appFileCount = Object.keys(m.appFiles).length;
   if (m.thumb) Object.assign(out, thumbLabel(m));
   if (m.icon) out.hasIcon = true;
   if (typeof m.thumb === 'string' && m.thumb) {
@@ -2614,6 +2615,248 @@ app.delete('/api/maps/:id/rigs/:rid', requireAuth, (req, res) => {
 });
 
 // ── SAVE mapa ──
+// ══════════════════════════════════════════════════════════════════
+// APPS «TIPO REPOSITORIO»: una app puede ser un árbol de archivos (index.html, css/, js/, img/, sonidos, JSON, WASM…) en vez de un
+// solo HTML. Los archivos viven en disco (APP_DIR/<id>/<ruta>) con copia en el bucket (apps/<id>/<ruta>), igual que texturas y sonidos;
+// el mapa solo guarda el índice: map.appFiles = { 'js/main.js': { s: bytes, m: ms } } y map.appEntry (el HTML de entrada, por defecto index.html).
+// Las apps de un solo HTML (map.htmlContent) siguen funcionando igual.
+//
+//   Edición (autor / equipo):  GET  /api/maps/:id/files               índice
+//                              GET  /api/maps/:id/files/<ruta>        un archivo
+//                              PUT  /api/maps/:id/files/<ruta>        crea/reemplaza (cuerpo binario)
+//                              DELETE /api/maps/:id/files/<ruta>      borra (con ?dir=1 borra la carpeta entera)
+//                              POST /api/maps/:id/files-move          {from,to} renombra/mueve archivo o carpeta
+//                              POST /api/maps/:id/files-import        ZIP (con ?replace=1 reemplaza todo)
+//                              GET  /api/maps/:id/files.zip           descarga todo en un ZIP
+//                              PUT  /api/maps/:id/app-entry           {entry} elige el HTML de entrada
+//   Jugar:                     POST /api/maps/:id/app-ticket          → { url: '/appfs/<id>/<entrada>/' }
+//                              GET  /appfs/:id/:ticket/<ruta>         sirve el archivo (rutas relativas funcionan)
+// ══════════════════════════════════════════════════════════════════
+const appfiles = require('./app-files');
+const APP_DIR = persist.APP_DIR;
+const APP_LIM = { file: envMB('CRIX_MAX_APPFILE_MB', 25), total: envMB('CRIX_MAX_APP_MB', 100), count: Math.max(10, Number(process.env.CRIX_MAX_APP_FILES) || 1000) };
+const APP_SDK_TAG = '<script data-crix-sdk>(' + require('./crix-app-sdk.js').toString() + ')();<' + '/script>';
+const APP_TICKET_TTL_MS = 6 * 3600 * 1000;
+const APP_SANDBOX = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock allow-presentation allow-orientation-lock allow-top-navigation-by-user-activation';
+function appRoot(mapId) { return path.join(APP_DIR, assetId(mapId)); }
+function appLocal(mapId, rel) { const root = appRoot(mapId), f = path.resolve(root, ...rel.split('/')); return f.startsWith(root + path.sep) ? f : null; }
+const appKey = (mapId, rel) => `apps/${assetId(mapId)}/${rel}`;
+const appHas = (map, rel) => !!(map.appFiles && Object.prototype.hasOwnProperty.call(map.appFiles, rel));
+function appCount(map) { return map.appFiles ? Object.keys(map.appFiles).length : 0; }
+function appTotal(map) { let n = 0; for (const f of Object.values(map.appFiles || {})) n += Number(f && f.s) || 0; return n; }
+function appEntryOf(map) {
+  const f = map.appFiles || {};
+  if (map.appEntry && appHas(map, map.appEntry)) return map.appEntry;
+  if (appHas(map, 'index.html')) return 'index.html';
+  return Object.keys(f).filter(p => appfiles.isHtmlPath(p)).sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))[0] || null;
+}
+// ¿Choca la ruta con una existente? («a» es archivo y se quiere crear «a/b.txt», o al revés)
+function appConflict(map, rel) {
+  const keys = Object.keys(map.appFiles || {});
+  const segs = rel.split('/');
+  for (let i = 1; i < segs.length; i++) if (appHas(map, segs.slice(0, i).join('/'))) return segs.slice(0, i).join('/');
+  return keys.find(k => k.startsWith(rel + '/')) || null;
+}
+let _appEmitTimers = {};
+function appChanged(map) { clearTimeout(_appEmitTimers[map.id]); _appEmitTimers[map.id] = setTimeout(() => { delete _appEmitTimers[map.id]; io.emit('map_updated', { mapId: map.id }); }, 1500); saveDB(); }
+function appPruneDirs(mapId, file) { try { const root = appRoot(mapId); let d = path.dirname(file); while (d.startsWith(root + path.sep)) { if (fs.readdirSync(d).length) break; fs.rmdirSync(d); d = path.dirname(d); } } catch {} }
+async function appWriteFile(map, rel, buf) {
+  const f = appLocal(map.id, rel); if (!f) throw new Error('Ruta inválida');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const tmp = f + '.' + process.pid + '.part'; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, f);
+  (map.appFiles ||= {})[rel] = { s: buf.length, m: Date.now() };
+  return persist.putFile(appKey(map.id, rel), f);
+}
+function appRemoveFile(map, rel) {
+  const f = appLocal(map.id, rel);
+  if (f) { try { fs.unlinkSync(f); } catch {} appPruneDirs(map.id, f); }
+  persist.delKey(appKey(map.id, rel));
+  if (map.appFiles) delete map.appFiles[rel];
+  if (map.appEntry === rel) delete map.appEntry;
+}
+async function appReadFile(map, rel) {   // Buffer o null (si no está en disco, se baja del bucket)
+  const f = appLocal(map.id, rel); if (!f) return null;
+  if (!fs.existsSync(f)) { if (!(await persist.ensureLocal(appKey(map.id, rel), f))) return null; }
+  try { return fs.readFileSync(f); } catch { return null; }
+}
+const appRel = req => appfiles.cleanPath([].concat(req.params.rel || []).join('/'));
+function appEditor(req, res) {
+  const map = DB.maps[req.params.id];
+  if (!map || !MAP_ID_RE.test(req.params.id)) { res.status(404).json({ ok:false, err:'Guardá la app antes de usar sus archivos' }); return null; }
+  if (!canEditMap(map, req.user)) { res.status(403).json({ ok:false, err:'No podés editar esta app' }); return null; }
+  return map;
+}
+const appRaw = max => (req, res, next) => express.raw({ type: () => true, limit: max })(req, res, err => err ? res.status(err.status || 400).json({ ok:false, err: err.type === 'entity.too.large' ? 'El archivo supera ' + Math.round(max / 1048576) + ' MB' : 'Cuerpo inválido' }) : next());
+const appRawFile = appRaw(APP_LIM.file), appRawZip = appRaw(APP_LIM.total);
+
+app.get('/api/maps/:id/files', requireAuth, (req, res) => {
+  const map = appEditor(req, res); if (!map) return;
+  res.json({ ok:true, files: map.appFiles || {}, entry: appEntryOf(map), limits: { file: APP_LIM.file, total: APP_LIM.total, count: APP_LIM.count } });
+});
+app.get('/api/maps/:id/files/*rel', requireAuth, async (req, res) => {
+  const map = appEditor(req, res); if (!map) return;
+  const rel = appRel(req); if (!rel || !appHas(map, rel)) return res.status(404).json({ ok:false, err:'No existe ese archivo' });
+  const buf = await appReadFile(map, rel); if (!buf) return res.status(404).json({ ok:false, err:'No se pudo leer el archivo' });
+  res.set({ 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' }).send(buf);
+});
+app.put('/api/maps/:id/files/*rel', requireAuth, appRawFile, async (req, res) => {
+  try {
+    const map = appEditor(req, res); if (!map) return;
+    const rel = appRel(req); if (!rel) return res.status(400).json({ ok:false, err:'Nombre o ruta de archivo no válidos' });
+    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const clash = appConflict(map, rel); if (clash) return res.status(409).json({ ok:false, err:'«' + rel + '» choca con «' + clash + '» (un archivo no puede ser a la vez carpeta)' });
+    const had = appHas(map, rel);
+    if (!had && appCount(map) >= APP_LIM.count) return res.status(413).json({ ok:false, err:'Máximo ' + APP_LIM.count + ' archivos por app' });
+    if (appTotal(map) - (had ? Number(map.appFiles[rel].s) || 0 : 0) + buf.length > APP_LIM.total) return res.status(413).json({ ok:false, err:'La app supera ' + Math.round(APP_LIM.total / 1048576) + ' MB en total' });
+    await settleUpload(appWriteFile(map, rel, buf));
+    appChanged(map);
+    res.json({ ok:true, size: buf.length, count: appCount(map), entry: appEntryOf(map) });
+  } catch (e) { res.status(500).json({ ok:false, err: e.message }); }
+});
+app.delete('/api/maps/:id/files/*rel', requireAuth, async (req, res) => {
+  const map = appEditor(req, res); if (!map) return;
+  const rel = appRel(req); if (!rel) return res.status(400).json({ ok:false, err:'Ruta no válida' });
+  const victims = req.query.dir === '1' ? Object.keys(map.appFiles || {}).filter(k => k.startsWith(rel + '/')) : (appHas(map, rel) ? [rel] : []);
+  if (!victims.length) return res.status(404).json({ ok:false, err:'No existe' });
+  for (const k of victims) appRemoveFile(map, k);
+  appChanged(map);
+  res.json({ ok:true, removed: victims.length, entry: appEntryOf(map) });
+});
+app.post('/api/maps/:id/files-move', requireAuth, async (req, res) => {
+  try {
+    const map = appEditor(req, res); if (!map) return;
+    const from = appfiles.cleanPath(req.body && req.body.from), to = appfiles.cleanPath(req.body && req.body.to);
+    if (!from || !to) return res.status(400).json({ ok:false, err:'Ruta no válida' });
+    if (to === from || to.startsWith(from + '/')) return res.status(400).json({ ok:false, err:'Destino no válido' });
+    const isDir = !appHas(map, from);
+    const srcs = isDir ? Object.keys(map.appFiles || {}).filter(k => k.startsWith(from + '/')) : [from];
+    if (!srcs.length) return res.status(404).json({ ok:false, err:'No existe' });
+    const pairs = srcs.map(k => [k, to + k.slice(from.length)]);
+    for (const [, dst] of pairs) {
+      if (appfiles.cleanPath(dst) !== dst) return res.status(400).json({ ok:false, err:'Ruta no válida' });
+      if (appHas(map, dst) || appConflict(map, dst)) return res.status(409).json({ ok:false, err:'Ya existe «' + dst + '»' });
+    }
+    const ups = [];
+    for (const [src, dst] of pairs) {
+      const buf = await appReadFile(map, src); if (!buf) return res.status(500).json({ ok:false, err:'No se pudo leer «' + src + '»' });
+      const entry = map.appEntry === src;
+      ups.push(appWriteFile(map, dst, buf)); appRemoveFile(map, src); if (entry) map.appEntry = dst;
+    }
+    await settleUpload(Promise.all(ups.map(u => Promise.resolve(u).catch(() => false))));
+    appChanged(map);
+    res.json({ ok:true, moved: pairs.length, entry: appEntryOf(map) });
+  } catch (e) { res.status(500).json({ ok:false, err: e.message }); }
+});
+app.put('/api/maps/:id/app-entry', requireAuth, (req, res) => {
+  const map = appEditor(req, res); if (!map) return;
+  const entry = appfiles.cleanPath(req.body && req.body.entry);
+  if (!entry || !appHas(map, entry) || !appfiles.isHtmlPath(entry)) return res.status(400).json({ ok:false, err:'La entrada tiene que ser un archivo .html de la app' });
+  map.appEntry = entry; appChanged(map);
+  res.json({ ok:true, entry });
+});
+app.post('/api/maps/:id/files-import', requireAuth, appRawZip, async (req, res) => {
+  try {
+    const map = appEditor(req, res); if (!map) return;
+    let entries;
+    try { entries = appfiles.readZip(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), { maxFiles: APP_LIM.count, maxFile: APP_LIM.file, maxTotal: APP_LIM.total }); }
+    catch (e) { return res.status(400).json({ ok:false, err: e.message }); }
+    if (!entries.length) return res.status(400).json({ ok:false, err:'El ZIP no tiene archivos' });
+    const replace = req.query.replace === '1';
+    const seen = new Set(entries.map(e => e.path));
+    // Se simula el resultado para validar tope de archivos, tamaño total y choques archivo/carpeta antes de tocar nada.
+    const future = {}; for (const [k, v] of Object.entries(replace ? {} : (map.appFiles || {}))) future[k] = v;
+    for (const e of entries) future[e.path] = { s: e.data.length };
+    const keys = Object.keys(future);
+    if (keys.length > APP_LIM.count) return res.status(413).json({ ok:false, err:'Máximo ' + APP_LIM.count + ' archivos por app' });
+    if (keys.reduce((n, k) => n + (Number(future[k].s) || 0), 0) > APP_LIM.total) return res.status(413).json({ ok:false, err:'La app supera ' + Math.round(APP_LIM.total / 1048576) + ' MB en total' });
+    const set = new Set(keys);
+    for (const k of keys) { const segs = k.split('/'); for (let i = 1; i < segs.length; i++) if (set.has(segs.slice(0, i).join('/'))) return res.status(409).json({ ok:false, err:'«' + segs.slice(0, i).join('/') + '» es archivo y carpeta a la vez' }); }
+    if (replace) for (const k of Object.keys(map.appFiles || {})) if (!seen.has(k)) appRemoveFile(map, k);
+    const ups = [];
+    for (const e of entries) ups.push(appWriteFile(map, e.path, e.data));
+    await settleUpload(Promise.all(ups.map(u => Promise.resolve(u).catch(() => false))), 60000);
+    if (map.appEntry && !appHas(map, map.appEntry)) delete map.appEntry;
+    appChanged(map);
+    res.json({ ok:true, imported: entries.length, count: appCount(map), entry: appEntryOf(map) });
+  } catch (e) { res.status(500).json({ ok:false, err: e.message }); }
+});
+app.get('/api/maps/:id/files.zip', async (req, res) => {
+  try {
+    const user = readSession(req) || userFromToken(req.query.t), map = DB.maps[req.params.id];
+    if (!map || !MAP_ID_RE.test(req.params.id) || !appCount(map) || !canReadMap(map, user) || !canEnterAdult(map, user)) return res.status(404).json({ ok:false, err:'No encontrado' });
+    if (!(canEditMap(map, user) || map.allowViewCode === true)) return res.status(403).json({ ok:false, err:'Su creador no habilitó ver o descargar el código' });
+    const out = [];
+    for (const rel of Object.keys(map.appFiles).sort()) { const buf = await appReadFile(map, rel); if (buf) out.push({ path: rel, data: buf }); }
+    const zip = appfiles.writeZip(out), nm = String(map.name || 'app').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60) || 'app';
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="app.zip"; filename*=UTF-8''${encodeURIComponent(nm)}.zip` }).send(zip);
+  } catch (e) { res.status(500).json({ ok:false, err: e.message }); }
+});
+
+// ── Entrada para jugar: la dirección lleva un sello firmado (HMAC) que ata app + cuenta + vencimiento. Así las rutas RELATIVAS de la app
+//    (css/estilo.css, ./js/main.js, img/…) funcionan sin cabeceras ni cookies, y vale en cualquier instancia del servidor. ──
+function appSecret() {
+  if (process.env.CRIX_APP_SECRET) return String(process.env.CRIX_APP_SECRET);
+  if (!DB.appSecret) { DB.appSecret = crypto.randomBytes(32).toString('hex'); saveDB(); }
+  return DB.appSecret;
+}
+const appSign = (mapId, uid, exp) => crypto.createHmac('sha256', appSecret()).update(`app|${mapId}|${uid}|${exp}`).digest('base64url').slice(0, 32);
+function makeAppTicket(mapId, userId) { const uid = userId || '-', exp = Date.now() + APP_TICKET_TTL_MS; return Buffer.from(JSON.stringify([uid, exp])).toString('base64url') + '.' + appSign(mapId, uid, exp); }
+function checkAppTicket(mapId, ticket) {   // → { user } (user puede ser null = invitado) o null si no vale
+  const [a, sig] = String(ticket || '').split('.'); if (!a || !sig) return null;
+  let uid, exp; try { [uid, exp] = JSON.parse(Buffer.from(a, 'base64url').toString('utf8')); } catch { return null; }
+  uid = String(uid || ''); exp = Number(exp); if (!uid || !Number.isFinite(exp) || exp < Date.now()) return null;
+  const good = appSign(mapId, uid, exp); if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
+  if (uid === '-') return { user: null };
+  const user = DB.users[uid]; return user && !banActive(user) ? { user } : null;
+}
+app.post('/api/maps/:id/app-ticket', (req, res) => {
+  const user = readSession(req), map = DB.maps[req.params.id];
+  if (!map || !MAP_ID_RE.test(req.params.id) || !canReadMap(map, user)) return res.status(404).json({ ok:false, err:'App no encontrada' });
+  if (!canEnterAdult(map, user)) return ageRequired(res);
+  const entry = appEntryOf(map); if (!entry) return res.status(404).json({ ok:false, err:'Esta app todavía no tiene archivos' });
+  const tk = makeAppTicket(map.id, user && user.id);
+  res.json({ ok:true, url: `/appfs/${encodeURIComponent(map.id)}/${tk}/${entry.split('/').map(encodeURIComponent).join('/')}`, entry });
+});
+async function serveAppFile(req, res) {
+  const id = req.params.id, map = DB.maps[id], t = MAP_ID_RE.test(id) ? checkAppTicket(id, req.params.tk) : null;
+  const nf = () => res.status(404).set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').send('No encontrado');
+  if (!map || !t || !canReadMap(map, t.user) || !canEnterAdult(map, t.user) || !appCount(map)) return nf();
+  const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  let rel = [].concat(req.params.rel || []).join('/');
+  const isDir = !rel || req.path.endsWith('/');
+  if (!rel) rel = appEntryOf(map) || '';
+  else if (isDir) rel = rel.replace(/\/+$/, '') + '/index.html';
+  rel = appfiles.cleanPath(rel);
+  if (!rel) return nf();
+  if (!appHas(map, rel)) {
+    if (!isDir && appHas(map, rel + '/index.html')) return res.redirect(302, req.path + '/' + q);   // carpeta pedida sin «/»: las rutas relativas necesitan la barra
+    return nf();
+  }
+  if (!req.params.rel && !req.path.endsWith('/')) return res.redirect(302, req.path + '/' + q);   // raíz sin «/» final
+  const file = appLocal(id, rel); if (!file) return nf();
+  if (!fs.existsSync(file) && !(await persist.ensureLocal(appKey(id, rel), file))) return nf();
+  res.set({
+    'Content-Type': appfiles.mimeOf(rel), 'X-Content-Type-Options': 'nosniff',
+    'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': APP_SANDBOX,   // aunque se abra la dirección directamente, el código de la app corre aislado de Crix (sin cookies ni sesión)
+  });
+  if (appfiles.isHtmlPath(rel)) {
+    let html; try { html = fs.readFileSync(file, 'utf8'); } catch { return nf(); }
+    return res.send(html.includes('data-crix-sdk') ? html : appfiles.injectIntoHtml(html, APP_SDK_TAG));
+  }
+  res.sendFile(file, { dotfiles: 'allow', cacheControl: false }, err => { if (err && !res.headersSent) res.status(err.status || 500).end(); });
+}
+app.get(['/appfs/:id/:tk', '/appfs/:id/:tk/*rel'], serveAppFile);
+// Código de la app para la página pública de código (solo archivos de texto que ya están en el disco).
+function appCodeParts(m) {
+  const out = [], entry = appEntryOf(m);
+  for (const rel of Object.keys(m.appFiles || {}).sort((a, b) => (b === entry) - (a === entry) || a.localeCompare(b))) {
+    if (!appfiles.isTextPath(rel) || (Number(m.appFiles[rel].s) || 0) > 400000) continue;
+    try { const f = appLocal(m.id, rel); if (f && fs.existsSync(f)) out.push({ name: rel, code: fs.readFileSync(f, 'utf8') }); } catch {}
+  }
+  return out;
+}
+
 app.post('/api/maps', (req, res) => {
   try {
     const user = readSession(req);
@@ -2649,6 +2892,8 @@ app.post('/api/maps', (req, res) => {
     }
     const next = { ...body, assetsId: old?.assetsId, likedBy:old?.likedBy || m.likedBy || [], plays:old?.plays ?? m.plays ?? 0, likes:old?.likes ?? m.likes ?? 0, authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, textureIds: old?.textureIds || [], sounds: old?.sounds || {}, rigs: old?.rigs || {}, collaborators: old?.collaborators || [], comments: old?.comments || [] };
     next.rev = (Number(old?.rev) || 0) + 1;   // revisión de contenido: la decide solo el servidor
+    if (old && old.appFiles) next.appFiles = old.appFiles; else delete next.appFiles;   // archivos de la app: solo por /api/maps/:id/files (el cliente no los pisa)
+    if (old && old.appEntry) next.appEntry = old.appEntry; else delete next.appEntry;
     delete next.force; delete next.auto;
     // En una sesión de equipo activa, las partes/scripts/luces ya llegan por cambios en vivo: un guardado completo no las pisa.
     if (old && teamInSession(m.id, user.id)) for (const k of TEAM_PROTECTED) if (old[k] !== undefined) next[k] = old[k];
@@ -2723,6 +2968,7 @@ app.delete('/api/maps/:id', async (req, res) => {
   if (DB.appData) delete DB.appData[req.params.id];
   if (DB.appScores) delete DB.appScores[req.params.id];
   scriptDataStore.removeMap(req.params.id);
+  if (MAP_ID_RE.test(aid)) { try { fs.rmSync(path.join(APP_DIR, aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`apps/${aid}/`); }
   if (MAP_ID_RE.test(aid)) { try { fs.rmSync(texDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`textures/${aid}/`); try { fs.rmSync(soundDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`sounds/${aid}/`); try { fs.rmSync(rigDir(aid), { recursive:true, force:true }); } catch {} persist.delPrefix(`rigs/${aid}/`); }
   // Borrar es definitivo: se guarda YA (no «en unos segundos») y se espera a que la base nueva llegue al bucket antes de confirmar.
   // Antes se confirmaba enseguida y el guardado quedaba agendado; si el servidor se reiniciaba antes, arrancaba con la base vieja del

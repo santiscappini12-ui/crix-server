@@ -41,6 +41,7 @@ const VIDEO_DIR = DATA_BASE + '_videos';
 const TEX_DIR = DATA_BASE + '_textures';
 const SOUND_DIR = DATA_BASE + '_sounds';
 const RIG_DIR = DATA_BASE + '_rigs';   // modelos .glb con huesos (personajes) de cada juego
+const APP_DIR = DATA_BASE + '_apps';   // archivos de las apps «tipo repositorio» (index.html, css/, js/, img/…)
 const ACC_DIR = DATA_BASE + '_accessories';   // modelos .glb importados en accesorios de avatar
 
 const DB_KEY = 'db/crix_data.json.gz';
@@ -695,12 +696,14 @@ async function restore() {
     const remoteSnd = await retry(() => driver.list('sounds/'), 3, 1000);
     const remoteAcc = await retry(() => driver.list('accessories/'), 3, 1000);
     const remoteRig = await retry(() => driver.list('rigs/'), 3, 1000);
-    const have = new Set([...remoteTex, ...remoteVid, ...remoteSnd, ...remoteAcc, ...remoteRig].map(o => o.key));
+    const remoteApp = await retry(() => driver.list('apps/'), 3, 1000);
+    const have = new Set([...remoteTex, ...remoteVid, ...remoteSnd, ...remoteAcc, ...remoteRig, ...remoteApp].map(o => o.key));
     const local = [
       ...walkLocal(VIDEO_DIR).map(f => ({ key: 'videos/' + f.split(path.sep).join('/'), file: path.join(VIDEO_DIR, f) })),
       ...walkLocal(TEX_DIR).map(f => ({ key: 'textures/' + f.split(path.sep).join('/'), file: path.join(TEX_DIR, f) })),
       ...walkLocal(SOUND_DIR).map(f => ({ key: 'sounds/' + f.split(path.sep).join('/'), file: path.join(SOUND_DIR, f) })),
       ...walkLocal(RIG_DIR).map(f => ({ key: 'rigs/' + f.split(path.sep).join('/'), file: path.join(RIG_DIR, f) })),
+      ...walkLocal(APP_DIR).map(f => ({ key: 'apps/' + f.split(path.sep).join('/'), file: path.join(APP_DIR, f) })),
       ...walkLocal(ACC_DIR).map(f => ({ key: 'accessories/' + f.split(path.sep).join('/'), file: path.join(ACC_DIR, f) })),
     ].filter(x => !have.has(x.key) && !x.file.endsWith('.part'));
     if (local.length) console.log(`[PERSIST] Subiendo ${local.length} archivo(s) locales que faltaban en el bucket`);
@@ -711,7 +714,7 @@ async function restore() {
 }
 
 module.exports = {
-  DATA_FILE, VIDEO_DIR, TEX_DIR, SOUND_DIR, ACC_DIR, RIG_DIR,
+  DATA_FILE, VIDEO_DIR, TEX_DIR, SOUND_DIR, ACC_DIR, RIG_DIR, APP_DIR,
   get enabled() { return !!driver; },
   get restored() { return restored; },
   loadRoomSnapshots, saveRoomSnapshots, takeLoadedRoomSnapshots: () => roomSnapsLoaded,

@@ -790,7 +790,7 @@ window.CrixSplash = (() => {
       <button class="btn btn-g" style="font-size:12px;padding:6px 14px" onclick="createNewApp()">📱 Nueva app</button>
       <label class="btn btn-g" style="font-size:12px;padding:6px 14px;cursor:pointer">
         📁 Importar
-        <input type="file" style="display:none" id="upload-file" accept=".html,.crix,.json,image/*" onchange="handleUpload(event)">
+        <input type="file" style="display:none" id="upload-file" accept=".html,.zip,.crix,.json,image/*" onchange="handleUpload(event)">
       </label>
     </div>
   </div>
@@ -858,12 +858,57 @@ const CrixLoading = (() => {
   <iframe id="game-iframe" style="width:100%;height:100%;border:none" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock allow-presentation allow-orientation-lock allow-top-navigation-by-user-activation" allow="accelerometer; ambient-light-sensor; autoplay; battery; bluetooth; camera; clipboard-read; clipboard-write; display-capture; encrypted-media; fullscreen; gamepad; geolocation; gyroscope; hid; idle-detection; local-fonts; magnetometer; microphone; midi; payment; picture-in-picture; publickey-credentials-get; screen-wake-lock; serial; speaker-selection; usb; web-share; xr-spatial-tracking" allowfullscreen referrerpolicy="no-referrer"></iframe>
 </div>
 <div class="mo-overlay" id="mo-app-editor">
-  <div class="mo-box" style="width:min(900px,96vw);max-height:92vh;display:flex;flex-direction:column">
-    <h3>📱 Editor de app</h3>
-    <div class="field-grp"><label class="field-lbl">Nombre</label><input class="inp" id="app-name" maxlength="80"></div>
-    <div class="field-grp"><label class="field-lbl">Visibilidad</label><select class="inp" id="app-privacy"><option value="public">🌍 Público</option><option value="private">🔒 Privado</option></select></div>
-    <div class="field-grp" style="flex:1;min-height:0"><label class="field-lbl">Código HTML de la app</label><textarea class="inp" id="app-source" spellcheck="false" maxlength="1000000" style="height:48vh;resize:vertical;font-family:var(--mono);font-size:12px"></textarea></div>
-    <div class="mo-btns"><button class="btn btn-g" onclick="teamOpenModal()">👥 Equipo</button><button class="btn btn-g" onclick="closeModal('mo-app-editor')">Cancelar</button><button class="btn btn-g" onclick="saveAppSource()">💾 Guardar</button><button class="btn btn-p" onclick="publishAppFromEditor()">🚀 Publicar</button></div>
+  <div class="mo-box" id="ae-box" style="width:min(1180px,98vw);height:min(92vh,920px);max-height:92vh;display:flex;flex-direction:column;gap:8px;padding:14px">
+    <style>
+      #ae-box .ae-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+      #ae-box .ae-tb{display:flex;gap:4px;flex-wrap:wrap;padding:6px;background:var(--bg3);border:1px solid var(--border);border-radius:8px}
+      #ae-box .ae-tb button{background:var(--bg4);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:5px 9px;font:600 12px var(--font);cursor:pointer;white-space:nowrap}
+      #ae-box .ae-tb button:hover{background:var(--bg5)}
+      #ae-box .ae-tb .sep{width:1px;background:var(--border);margin:0 3px}
+      #ae-body{flex:1;min-height:0;display:grid;grid-template-columns:260px 1fr;gap:8px}
+      #ae-tree{overflow:auto;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:4px 0;font:12px var(--mono);min-height:120px}
+      #ae-tree .it{display:flex;align-items:center;gap:5px;padding:4px 8px;cursor:pointer;white-space:nowrap;user-select:none}
+      #ae-tree .it:hover{background:var(--bg4)} #ae-tree .it.sel{background:var(--acc2);color:#fff}
+      #ae-tree .it .dot{color:var(--yellow)} #ae-tree .it .st{color:var(--yellow);margin-left:auto}
+      #ae-pane{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+      #ae-path{padding:6px 10px;font:12px var(--mono);color:var(--text2);border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center}
+      #ae-src{flex:1;min-height:0;width:100%;resize:none;border:0;outline:0;background:transparent;color:var(--text);padding:10px;font:12px/1.5 var(--mono);tab-size:2;white-space:pre}
+      #ae-media{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;color:var(--text2);font-size:13px;text-align:center}
+      #ae-media img,#ae-media video{max-width:100%;max-height:60vh;background:repeating-conic-gradient(#1a2a55 0 25%,#13204a 0 50%) 0 0/16px 16px}
+      #ae-drop{outline:2px dashed var(--acc);outline-offset:-6px}
+      @media (max-width:760px){#ae-body{grid-template-columns:1fr;grid-template-rows:minmax(90px,30%) 1fr}#ae-box .ae-tb button{padding:7px 9px}}
+    </style>
+    <div class="ae-row"><h3 style="margin:0;flex:0 0 auto">📱 Editor de app</h3><span id="ae-status" style="font-size:11px;color:var(--text2)"></span></div>
+    <div class="ae-row">
+      <input class="inp" id="app-name" maxlength="80" placeholder="Nombre de la app" style="flex:2 1 180px;width:auto">
+      <select class="inp" id="app-privacy" style="flex:1 1 120px;width:auto"><option value="public">🌍 Público</option><option value="private">🔒 Privado</option></select>
+    </div>
+    <div class="ae-tb">
+      <button onclick="appEdNewFile()" title="Nuevo archivo (podés escribir carpeta/archivo.js)">📄 Archivo</button>
+      <button onclick="appEdNewFolder()" title="Nueva carpeta">📁 Carpeta</button>
+      <span class="sep"></span>
+      <button onclick="document.getElementById('ae-up-files').click()" title="Subir archivos (imágenes, sonidos, JSON, código…)">⬆ Archivos</button>
+      <button onclick="document.getElementById('ae-up-dir').click()" title="Subir una carpeta entera con todo lo que tenga adentro">⬆ Carpeta</button>
+      <button onclick="document.getElementById('ae-up-zip').click()" title="Importar un ZIP (también sirve el ZIP de un repo de GitHub)">🗜 Importar ZIP</button>
+      <button onclick="appEdExportZip()" title="Descargar toda la app en un ZIP">⬇ ZIP</button>
+      <span class="sep"></span>
+      <button onclick="appEdRename()" title="Renombrar o mover">✏️ Renombrar</button>
+      <button onclick="appEdDelete()" title="Borrar el archivo o carpeta elegido">🗑 Borrar</button>
+      <button onclick="appEdSetEntry()" title="El HTML que se abre al jugar">⭐ Entrada</button>
+      <button onclick="appEdTest()" title="Guarda y abre la app para probarla">▶ Probar</button>
+    </div>
+    <div id="ae-body">
+      <div id="ae-tree"></div>
+      <div id="ae-pane">
+        <div id="ae-path"></div>
+        <textarea id="ae-src" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" style="display:none" oninput="appEdInput()" onkeydown="appEdKey(event)"></textarea>
+        <div id="ae-media" style="display:none"></div>
+      </div>
+    </div>
+    <input type="file" id="ae-up-files" multiple style="display:none" onchange="appEdUploadFiles(this.files,false);this.value=''">
+    <input type="file" id="ae-up-dir" webkitdirectory directory multiple style="display:none" onchange="appEdUploadFiles(this.files,true);this.value=''">
+    <input type="file" id="ae-up-zip" accept=".zip,application/zip" style="display:none" onchange="appEdImportZip(this.files[0]);this.value=''">
+    <div class="mo-btns" style="flex:0 0 auto"><button class="btn btn-g" onclick="teamOpenModal()">👥 Equipo</button><button class="btn btn-g" onclick="appEdClose()">Cerrar</button><button class="btn btn-g" onclick="saveAppSource()">💾 Guardar</button><button class="btn btn-p" onclick="publishAppFromEditor()">🚀 Publicar</button></div>
   </div>
 </div>
 <div class="mo-overlay" id="mo-team">
@@ -1378,6 +1423,7 @@ const CrixLoading = (() => {
 <div id="toast"></div>
 <script src="/crix-console.js"></script>
 <script src="/crix-native.js"></script>
+<script src="/crix-app-sdk.js"></script>
 <script src="/crix-report.js" defer></script>
 <script src="/crix-rules-v2.js" defer onerror="var s=document.createElement('script');s.src='/crix-rules.js?v=3';document.head.appendChild(s)"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -3469,6 +3515,7 @@ function handleUpload(e) {
     const id = newMapId();
     const isImg = file.type.startsWith('image/');
     const isHtml = file.name.toLowerCase().endsWith('.html') || file.type === 'text/html';
+    const isZip = /\.zip$/i.test(file.name) || file.type === 'application/zip' || file.type === 'application/x-zip-compressed';
     let mapData = {
       id, name: file.name.replace(/\.[^.]+$/, ''),
       desc: 'Juego importado', genre: 'other',
@@ -3477,7 +3524,9 @@ function handleUpload(e) {
       parts: defaultParts(), scripts: [], thumb: null,
       htmlContent: null, isHtmlGame: false
     };
-    if (isImg) {
+    if (isZip) {   // ZIP = app con archivos (también sirve el ZIP de un repo de GitHub)
+      mapData.kind = 'app'; mapData.isHtmlGame = true; mapData.privacy = 'public'; mapData.desc = 'App importada desde un ZIP'; mapData.parts = []; mapData.htmlContent = '';
+    } else if (isImg) {
       mapData.thumb = ev.target.result;
     } else if (isHtml) {
       // Guardar el HTML real del juego
@@ -3493,14 +3542,25 @@ function handleUpload(e) {
       } catch {}
     }
     // El juego importado se sube entero: primero se clasifica; si se cancela queda como borrador oculto.
-    const cls = await classifyMedia('game');
+    const cls = await classifyMedia(isZip ? 'app' : 'game');
     if (cls) mapData.classification = cls;
     const maps = getMaps();
     maps[id] = mapData; setMaps(maps);
     ME.games = ME.games || []; ME.games.push(id); saveMe();
+    if (isZip) {
+      try {
+        const up = await (MAP_UPLOADS[id] || queueMapUpload(id)); if (up && up.ok === false) throw new Error(up.err || 'no se pudo crear la app');
+        const r = await aeApi('POST', '/api/maps/' + encodeURIComponent(id) + '/files-import', file, { raw: true });
+        const lst = await aeApi('GET', '/api/maps/' + encodeURIComponent(id) + '/files');
+        const ms = getMaps(); if (ms[id]) { ms[id].appFiles = lst.files; ms[id].appEntry = lst.entry || undefined; DB.set('maps', ms); }
+        showToast('🗜 App importada: ' + r.imported + ' archivo(s)' + (lst.entry ? '' : ' · ⚠️ no tiene ningún .html'), 4500);
+      } catch (err) { showToast('⚠️ No se pudo importar el ZIP: ' + err.message, 6000); }
+      renderHome(); return;
+    }
     showToast('✅ Importado: ' + mapData.name + (cls ? '' : ' · ' + clsT('draft')), cls ? 3000 : 5000); renderHome();
   };
   if (file.type.startsWith('image/')) reader.readAsDataURL(file);
+  else if (/\.zip$/i.test(file.name)) reader.readAsArrayBuffer(file.slice(0, 1));   // el ZIP se sube entero al servidor, no hace falta leerlo acá
   else reader.readAsText(file);
   e.target.value = '';
 }
@@ -3528,48 +3588,330 @@ function createNewApp() {
   const app = { id, kind:'app', name, desc:'App creada con Crix', genre:'other', authorId:ME.id, authorName:ME.username, privacy:'public', plays:0, likes:0, created:new Date().toISOString(), parts:[], scripts:[], thumb:null, htmlContent, isHtmlGame:true };
   maps[id] = app; setMaps(maps);
   ME.games = ME.games || []; ME.games.push(id); saveMe();
-  openAppEditor(id);
+  openAppEditor(id, { starter: true });
 }
-function openAppEditor(id) {
+// ═══ APPS «TIPO REPOSITORIO»: varios archivos y carpetas por app ═══
+// Una app puede ser un árbol de archivos (index.html, css/, js/, img/, sonidos, JSON, WASM…) servido por el servidor de Crix.
+// Las apps viejas de un solo HTML (map.htmlContent) se siguen abriendo igual; al abrirlas en el editor aparecen como index.html
+// y, al guardar, pasan a ser archivos. API: /api/maps/:id/files… (ver server.js).
+var AE = null;   // estado del editor: { id, files:Map(ruta → {server,dirty,size,text,buf,isText,loaded}), dirs:Set, sel, entry, collapsed:Set, busy }
+const AE_TEXT_EXT = /\.(html?|xhtml|css|js|mjs|cjs|jsx|ts|tsx|json|map|webmanifest|txt|md|csv|tsv|xml|svg|ya?ml|toml|glsl|vert|frag|ini|cfg|log|obj|mtl|gltf)$/i;
+const AE_IMG_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i, AE_AUD_EXT = /\.(mp3|ogg|oga|wav|flac|m4a|aac|opus)$/i, AE_VID_EXT = /\.(mp4|webm|ogv|mov)$/i;
+const AE_STARTER = {
+  'index.html': '<!doctype html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>Mi app Crix</title>\n<link rel="stylesheet" href="style.css">\n</head>\n<body>\n<main>\n  <h1>Mi primera app Crix</h1>\n  <p id="msg">Editá estos archivos para empezar.</p>\n  <button id="btn">Probar</button>\n</main>\n<script src="script.js"><\/script>\n</body>\n</html>\n',
+  'style.css': 'body{font:16px system-ui;margin:0;padding:32px;background:#101522;color:#eef}\nmain{max-width:720px;margin:auto}\nbutton{padding:10px 16px;border:0;border-radius:8px;background:#2f80ff;color:#fff}\n',
+  'script.js': "document.getElementById('btn').onclick = () => {\n  document.getElementById('msg').textContent = '¡Funciona!';\n};\n"
+};
+const aeIsText = p => AE_TEXT_EXT.test(p) || /(^|\/)(\.gitignore|LICENSE|README|Makefile)$/i.test(p);
+const aeClean = p => { let s = String(p || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); if (!s || s.length > 240 || s.split('/').some(x => !x || x === '.' || x === '..' || x.length > 100 || /[\u0000-\u001f<>:"|?*]/.test(x) || /[. ]$/.test(x))) return null; return s; };
+async function aeApi(method, url, body, opts) {
+  const headers = {}, token = DB.get('token'); if (token) headers.Authorization = 'Bearer ' + token;
+  const init = { method, headers };
+  if (body !== undefined && !(opts && opts.raw)) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+  if (opts && opts.raw) { headers['Content-Type'] = 'application/octet-stream'; init.body = body; }
+  const r = await fetch(url, init);
+  if (opts && opts.blob) { if (!r.ok) { let d = {}; try { d = await r.json(); } catch {} throw new Error(d.err || 'Error ' + r.status); } return r.blob(); }
+  let d = {}; try { d = await r.json(); } catch {}
+  if (!r.ok || d.ok === false) { const e = new Error(d.err || 'Error ' + r.status); e.status = r.status; throw e; }
+  return d;
+}
+const aeUrl = (suffix) => '/api/maps/' + encodeURIComponent(AE.id) + suffix;
+const aeFileUrl = p => aeUrl('/files/' + p.split('/').map(encodeURIComponent).join('/'));
+function aeStatus(t) { const el = document.getElementById('ae-status'); if (el) el.textContent = t || ''; }
+function aeDirty() { return AE ? [...AE.files.values()].some(f => f.dirty) : false; }
+function aeUpdateStatus() { if (!AE) return; const n = AE.files.size, d = [...AE.files.values()].filter(f => f.dirty).length; aeStatus(n + ' archivo' + (n === 1 ? '' : 's') + (d ? ' · ' + d + ' sin guardar' : ' · todo guardado')); }
+
+async function openAppEditor(id, opts) {
   const app = getMaps()[id];
   if (!app || !teamCanEdit(app)) { showToast('No podés editar esta app'); return; }
   stMapId = id;
+  AE = { id, files: new Map(), dirs: new Set(), sel: null, entry: null, collapsed: new Set(), busy: false };
   document.getElementById('app-name').value = app.name || 'Mi App';
-  document.getElementById('app-source').value = app.htmlContent || '';
   document.getElementById('app-privacy').value = app.privacy === 'private' ? 'private' : 'public';
+  document.getElementById('ae-tree').innerHTML = '<div style="padding:10px;color:var(--text2)">Cargando archivos…</div>';
+  aeShowPane(null);
   openModal('mo-app-editor');
+  const canSync = !!(ME && DB.get('token'));
+  try {
+    if (canSync && MAP_UPLOADS[id]) await MAP_UPLOADS[id].catch(() => {});   // si hay un guardado en curso, que termine primero
+    let r = canSync ? await aeApi('GET', aeUrl('/files')).catch(e => e) : null;
+    if (r instanceof Error) {   // la app todavía no existe en el servidor (recién creada): se sube y se vuelve a pedir
+      if (r.status === 404) { const up = await queueMapUpload(id); if (up && up.ok === false && up.err) showToast('⚠️ ' + up.err, 4000); r = await aeApi('GET', aeUrl('/files')).catch(() => null); }
+      else r = null;
+    }
+    if (!AE || AE.id !== id) return;
+    if (r) { AE.entry = r.entry || null; for (const [p, m] of Object.entries(r.files || {})) AE.files.set(p, { server: true, dirty: false, size: m.s || 0, loaded: false, isText: aeIsText(p) }); }
+  } catch (_) {}
+  // App vieja de un solo HTML → aparece como index.html (se vuelve archivo al guardar). App nueva y vacía → archivos de ejemplo.
+  if (!AE.files.size) {
+    if (app.htmlContent && app.htmlContent.trim() && !(opts && opts.starter)) AE.files.set('index.html', { server: false, dirty: true, size: app.htmlContent.length, text: app.htmlContent, loaded: true, isText: true });
+    else for (const [p, t] of Object.entries(AE_STARTER)) AE.files.set(p, { server: false, dirty: true, size: t.length, text: t, loaded: true, isText: true });
+  }
+  if (!AE.entry) AE.entry = AE.files.has('index.html') ? 'index.html' : ([...AE.files.keys()].find(p => /\.html?$/i.test(p)) || null);
+  aeRender();
+  aeSelect(AE.files.has(AE.entry) ? AE.entry : [...AE.files.keys()].sort()[0] || null);
 }
-// Publicar una app/juego HTML: guarda el código y abre el mismo formulario que los juegos del estudio
-// (nombre, descripción, miniatura, ícono del acceso directo y clasificación por edad). Antes solo guardaba.
-function publishAppFromEditor() {
-  let maps = getMaps(); const app = maps[stMapId];
-  if (!app || !teamCanEdit(app)) { showToast('No podés editar esta app'); return; }
-  const source = document.getElementById('app-source').value;
-  if (!source.trim()) { showToast('La app necesita código HTML'); return; }
-  app.kind = 'app'; app.isHtmlGame = true; app.htmlContent = source;
+function appEdClose() {
+  if (AE && aeDirty() && !confirm('Hay cambios sin guardar. ¿Cerrar igual?')) return;
+  closeModal('mo-app-editor'); AE = null;
+}
+// ── Árbol ──
+function aeTree() {
+  const root = { dirs: {}, files: [] };
+  const ensure = path => { let n = root; for (const seg of path.split('/')) n = n.dirs[seg] || (n.dirs[seg] = { dirs: {}, files: [] }); return n; };
+  for (const d of AE.dirs) ensure(d);
+  for (const p of AE.files.keys()) { const i = p.lastIndexOf('/'); (i < 0 ? root : ensure(p.slice(0, i))).files.push(p); }
+  return root;
+}
+function aeIcon(p) { return AE_IMG_EXT.test(p) ? '🖼' : AE_AUD_EXT.test(p) ? '🎵' : AE_VID_EXT.test(p) ? '🎬' : /\.html?$/i.test(p) ? '🌐' : /\.css$/i.test(p) ? '🎨' : /\.(m?js|jsx|ts|tsx)$/i.test(p) ? '📜' : /\.json$/i.test(p) ? '🧾' : aeIsText(p) ? '📄' : '📦'; }
+function aeRender() {
+  if (!AE) return;
+  const out = [];
+  const walk = (node, prefix, depth) => {
+    for (const name of Object.keys(node.dirs).sort((a, b) => a.localeCompare(b))) {
+      const full = prefix + name, closed = AE.collapsed.has(full), sel = AE.sel === full;
+      out.push('<div class="it' + (sel ? ' sel' : '') + '" style="padding-left:' + (8 + depth * 14) + 'px" data-k="d" data-p="' + esc(full) + '"><span>' + (closed ? '▸' : '▾') + '</span><span>📁</span><span>' + esc(name) + '</span></div>');
+      if (!closed) walk(node.dirs[name], full + '/', depth + 1);
+    }
+    for (const p of node.files.sort((a, b) => a.localeCompare(b))) {
+      const f = AE.files.get(p), name = p.slice(p.lastIndexOf('/') + 1);
+      out.push('<div class="it' + (AE.sel === p ? ' sel' : '') + '" style="padding-left:' + (8 + depth * 14 + 14) + 'px" data-k="f" data-p="' + esc(p) + '"><span>' + aeIcon(p) + '</span><span>' + esc(name) + '</span>' + (p === AE.entry ? '<span title="Entrada: se abre al jugar">⭐</span>' : '') + (f && f.dirty ? '<span class="st" title="Sin guardar">●</span>' : '') + '</div>');
+    }
+  };
+  walk(aeTree(), '', 0);
+  const el = document.getElementById('ae-tree');
+  el.innerHTML = out.length ? out.join('') : '<div style="padding:10px;color:var(--text2)">Sin archivos. Creá uno o subí una carpeta / ZIP.</div>';
+  el.onclick = ev => {
+    const it = ev.target.closest('.it'); if (!it) return;
+    const p = it.dataset.p;
+    if (it.dataset.k === 'd') { AE.collapsed.has(p) ? AE.collapsed.delete(p) : AE.collapsed.add(p); AE.sel = p; aeRender(); aeShowPane(null, p); }
+    else aeSelect(p);
+  };
+  aeUpdateStatus();
+}
+function aeShowPane(p, dirLabel) {
+  const src = document.getElementById('ae-src'), med = document.getElementById('ae-media'), pt = document.getElementById('ae-path');
+  src.style.display = 'none'; med.style.display = 'none';
+  pt.textContent = p || (dirLabel ? '📁 ' + dirLabel + '/' : 'Elegí un archivo');
+  return { src, med };
+}
+async function aeLoad(p) {   // trae el contenido del servidor si todavía no se bajó
+  const f = AE.files.get(p); if (!f || f.loaded) return f;
+  const r = await fetch(aeFileUrl(p), { headers: { Authorization: 'Bearer ' + DB.get('token') } });
+  if (!r.ok) throw new Error('No se pudo abrir «' + p + '»');
+  f.buf = await r.arrayBuffer(); f.size = f.buf.byteLength; f.loaded = true;
+  if (f.isText) { f.text = new TextDecoder('utf-8').decode(f.buf); f.buf = null; }
+  return f;
+}
+async function aeSelect(p) {
+  if (!AE) return;
+  aeCommitEditor();
+  AE.sel = p; aeRender();
+  if (!p) { aeShowPane(null); return; }
+  const { src, med } = aeShowPane(p);
+  let f; try { f = await aeLoad(p); } catch (e) { med.style.display = 'flex'; med.textContent = e.message; return; }
+  if (!AE || AE.sel !== p || !f) return;
+  if (f.isText) { src.style.display = 'block'; src.value = f.text || ''; src.dataset.p = p; src.scrollTop = 0; return; }
+  med.style.display = 'flex'; med.innerHTML = '';
+  const blob = f.blob || new Blob([f.buf || new ArrayBuffer(0)]), url = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  const info = document.createElement('div'); info.textContent = p.split('/').pop() + ' · ' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB');
+  let node = null;
+  if (AE_IMG_EXT.test(p)) { node = document.createElement('img'); node.src = url; }
+  else if (AE_AUD_EXT.test(p)) { node = document.createElement('audio'); node.controls = true; node.src = url; }
+  else if (AE_VID_EXT.test(p)) { node = document.createElement('video'); node.controls = true; node.src = url; }
+  if (node) med.appendChild(node);
+  med.appendChild(info);
+  const a = document.createElement('a'); a.href = url; a.download = p.split('/').pop(); a.textContent = '⬇ Descargar'; a.style.color = 'var(--acc)'; med.appendChild(a);
+}
+function aeCommitEditor() {   // vuelca el textarea al archivo abierto
+  if (!AE) return; const src = document.getElementById('ae-src'), p = src.dataset.p; if (!p || src.style.display === 'none') return;
+  const f = AE.files.get(p); if (f && f.isText && f.text !== src.value) { f.text = src.value; f.size = src.value.length; f.dirty = true; }
+}
+function appEdInput() { const p = document.getElementById('ae-src').dataset.p, f = AE && AE.files.get(p); if (!f) return; const was = f.dirty; f.text = document.getElementById('ae-src').value; f.size = f.text.length; f.dirty = true; if (!was) aeRender(); else aeUpdateStatus(); }
+function appEdKey(e) {
+  const ta = e.target;
+  if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart, en = ta.selectionEnd; ta.setRangeText('  ', s, en, 'end'); appEdInput(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveAppSource(); }
+}
+// ── Operaciones de estructura ──
+const aeFolderOfSel = () => { if (!AE || !AE.sel) return ''; return AE.files.has(AE.sel) ? (AE.sel.includes('/') ? AE.sel.slice(0, AE.sel.lastIndexOf('/') + 1) : '') : AE.sel + '/'; };
+function appEdNewFile() {
+  if (!AE) return;
+  const raw = prompt('Nombre del archivo (podés poner carpetas: js/juego.js)', aeFolderOfSel() + 'nuevo.js'); if (raw === null) return;
+  const p = aeClean(raw); if (!p) { showToast('Nombre no válido'); return; }
+  if (AE.files.has(p)) { showToast('Ya existe «' + p + '»'); return; }
+  AE.files.set(p, { server: false, dirty: true, size: 0, text: '', loaded: true, isText: true });
+  const i = p.lastIndexOf('/'); if (i > 0) { let d = ''; for (const s of p.slice(0, i).split('/')) { d += (d ? '/' : '') + s; AE.collapsed.delete(d); } }
+  aeSelect(p);
+}
+function appEdNewFolder() {
+  if (!AE) return;
+  const raw = prompt('Nombre de la carpeta', aeFolderOfSel() + 'carpeta'); if (raw === null) return;
+  const p = aeClean(raw); if (!p) { showToast('Nombre no válido'); return; }
+  if ([...AE.files.keys()].some(k => k === p)) { showToast('Ya existe un archivo con ese nombre'); return; }
+  AE.dirs.add(p); AE.collapsed.delete(p); AE.sel = p; aeRender(); aeShowPane(null, p);
+  showToast('📁 La carpeta aparece en el servidor cuando le agregues un archivo', 3500);
+}
+async function appEdRename() {
+  if (!AE || !AE.sel) { showToast('Elegí un archivo o carpeta'); return; }
+  aeCommitEditor();
+  const from = AE.sel, isFile = AE.files.has(from);
+  const raw = prompt('Nueva ruta para «' + from + '»', from); if (raw === null) return;
+  const to = aeClean(raw); if (!to || to === from) return;
+  if (to.startsWith(from + '/')) { showToast('No se puede mover una carpeta adentro de sí misma'); return; }
+  const srcs = isFile ? [from] : [...AE.files.keys()].filter(k => k.startsWith(from + '/'));
+  const pairs = srcs.map(k => [k, to + k.slice(from.length)]);
+  for (const [, d] of pairs) if (AE.files.has(d)) { showToast('Ya existe «' + d + '»'); return; }
+  try {
+    if (pairs.some(([k]) => AE.files.get(k).server)) await aeApi('POST', aeUrl('/files-move'), { from, to });   // el servidor mueve lo que ya tiene
+  } catch (e) { showToast('⚠️ ' + e.message, 4000); return; }
+  for (const [k, d] of pairs) { const f = AE.files.get(k); AE.files.delete(k); AE.files.set(d, f); if (AE.entry === k) AE.entry = d; }
+  if (!isFile) { for (const d of [...AE.dirs]) if (d === from || d.startsWith(from + '/')) { AE.dirs.delete(d); AE.dirs.add(to + d.slice(from.length)); } if (!pairs.length) { AE.dirs.delete(from); AE.dirs.add(to); } }
+  AE.sel = to; aeRender(); if (isFile) aeSelect(to); else aeShowPane(null, to);
+}
+async function appEdDelete() {
+  if (!AE || !AE.sel) { showToast('Elegí un archivo o carpeta'); return; }
+  const p = AE.sel, isFile = AE.files.has(p);
+  const victims = isFile ? [p] : [...AE.files.keys()].filter(k => k.startsWith(p + '/'));
+  if (!confirm(isFile ? '¿Borrar «' + p + '»?' : '¿Borrar la carpeta «' + p + '» y sus ' + victims.length + ' archivo(s)?')) return;
+  try {
+    if (victims.some(k => AE.files.get(k).server)) await aeApi('DELETE', aeFileUrl(p) + (isFile ? '' : '?dir=1'));
+  } catch (e) { if (e.status !== 404) { showToast('⚠️ ' + e.message, 4000); return; } }
+  for (const k of victims) AE.files.delete(k);
+  for (const d of [...AE.dirs]) if (d === p || d.startsWith(p + '/')) AE.dirs.delete(d);
+  if (AE.entry && !AE.files.has(AE.entry)) AE.entry = [...AE.files.keys()].find(k => /\.html?$/i.test(k)) || null;
+  document.getElementById('ae-src').dataset.p = ''; AE.sel = null; aeRender(); aeShowPane(null);
+}
+async function appEdSetEntry() {
+  if (!AE || !AE.sel || !AE.files.has(AE.sel) || !/\.html?$/i.test(AE.sel)) { showToast('Elegí el archivo .html que se abre al jugar'); return; }
+  AE.entry = AE.sel; aeRender();
+  const f = AE.files.get(AE.sel);
+  if (f.server) { try { await aeApi('PUT', aeUrl('/app-entry'), { entry: AE.sel }); showToast('⭐ «' + AE.sel + '» es la entrada de la app'); } catch (e) { showToast('⚠️ ' + e.message, 4000); } }
+  else showToast('⭐ Será la entrada al guardar');
+}
+// ── Subidas ──
+async function appEdUploadFiles(list, isDir) {
+  if (!AE || !list || !list.length) return;
+  aeCommitEditor();
+  const prefix = isDir ? '' : aeFolderOfSel();
+  let skipTop = false;
+  if (isDir) { const tops = new Set([...list].map(f => (f.webkitRelativePath || '').split('/')[0])); skipTop = tops.size === 1 && [...list].every(f => (f.webkitRelativePath || '').includes('/')); }
+  let n = 0, bad = 0;
+  for (const file of list) {
+    let rel = isDir ? (file.webkitRelativePath || file.name) : file.name;
+    if (skipTop) rel = rel.split('/').slice(1).join('/');
+    if (/(^|\/)(\.DS_Store|Thumbs\.db|\.git)(\/|$)/.test(rel)) continue;
+    const p = aeClean(prefix + rel); if (!p) { bad++; continue; }
+    const text = aeIsText(p);
+    const entry = { server: AE.files.has(p) ? AE.files.get(p).server : false, dirty: true, size: file.size, loaded: true, isText: text };
+    if (text) entry.text = await file.text(); else entry.blob = file;
+    AE.files.set(p, entry); n++;
+  }
+  if (!AE.entry) AE.entry = AE.files.has('index.html') ? 'index.html' : ([...AE.files.keys()].find(k => /\.html?$/i.test(k)) || null);
+  aeRender(); showToast('⬆ ' + n + ' archivo(s) listos' + (bad ? ' · ' + bad + ' con nombre no válido' : '') + '. Tocá 💾 Guardar para subirlos.', 4500);
+}
+async function aePushFile(p, f) {
+  const body = f.isText ? new Blob([f.text || ''], { type: 'application/octet-stream' }) : (f.blob || new Blob([f.buf || new ArrayBuffer(0)]));
+  try { await aeApi('PUT', aeFileUrl(p), body, { raw: true }); }
+  catch (e) {
+    if (e.status !== 404) throw e;   // la app todavía no está en el servidor: se sube y se reintenta una vez
+    const up = await queueMapUpload(AE.id); if (up && up.ok === false && !up.skipped) throw new Error(up.err || 'No se pudo crear la app en el servidor');
+    await aeApi('PUT', aeFileUrl(p), body, { raw: true });
+  }
+  f.server = true; f.dirty = false;
+}
+// Guarda en el servidor todo lo modificado. Devuelve true si quedó todo guardado.
+async function appEdSaveAll(silent) {
+  if (!AE || AE.busy) return false;
+  if (!ME || !DB.get('token')) { showToast('Iniciá sesión para guardar la app'); return false; }
+  aeCommitEditor();
+  const id = AE.id, todo = [...AE.files.entries()].filter(([, f]) => f.dirty);
+  AE.busy = true;
+  try {
+    if (MAP_UPLOADS[id]) await MAP_UPLOADS[id].catch(() => {});
+    let i = 0;
+    for (const [p, f] of todo) { aeStatus('Subiendo ' + (++i) + '/' + todo.length + ' · ' + p); await aePushFile(p, f); }
+    if (AE.entry && AE.files.get(AE.entry) && AE.files.get(AE.entry).server) { try { await aeApi('PUT', aeUrl('/app-entry'), { entry: AE.entry }); } catch (_) {} }
+    const lst = await aeApi('GET', aeUrl('/files'));
+    const ms = getMaps(), m = ms[id];
+    const hadLegacy = !!(m && m.htmlContent);
+    if (m) { m.appFiles = lst.files; if (lst.entry) m.appEntry = lst.entry; m.kind = 'app'; m.isHtmlGame = true; if (Object.keys(lst.files).length) m.htmlContent = ''; DB.set('maps', ms); }
+    if (hadLegacy && m && !m.htmlContent) { UNSYNCED_MAPS.add(id); queueMapUpload(id); }   // el HTML suelto ya es un archivo: se limpia también en el servidor
+    aeRender();
+    if (!silent) showToast('✅ ' + todo.length + ' archivo(s) guardado(s)');
+    return true;
+  } catch (e) { showToast('⚠️ No se pudo guardar: ' + e.message, 5000); aeUpdateStatus(); return false; }
+  finally { if (AE) AE.busy = false; }
+}
+async function appEdImportZip(file) {
+  if (!AE || !file) return;
+  const replace = AE.files.size > 0 && confirm('¿Reemplazar los archivos actuales por los del ZIP?\n\nAceptar = reemplazar todo\nCancelar = sumar los del ZIP a los que ya hay');
+  if (!await appEdSaveAll(true)) return;
+  try {
+    aeStatus('Importando ZIP…');
+    const r = await aeApi('POST', aeUrl('/files-import' + (replace ? '?replace=1' : '')), file, { raw: true });
+    const lst = await aeApi('GET', aeUrl('/files'));
+    AE.files.clear(); AE.dirs.clear(); AE.entry = lst.entry || null;
+    for (const [p, m] of Object.entries(lst.files || {})) AE.files.set(p, { server: true, dirty: false, size: m.s || 0, loaded: false, isText: aeIsText(p) });
+    const ms = getMaps(), m = ms[AE.id]; if (m) { m.appFiles = lst.files; m.appEntry = lst.entry || m.appEntry; m.kind = 'app'; m.isHtmlGame = true; m.htmlContent = ''; DB.set('maps', ms); }
+    aeRender(); aeSelect(AE.entry || null); showToast('🗜 ZIP importado: ' + r.imported + ' archivo(s)');
+  } catch (e) { showToast('⚠️ ' + e.message, 5000); aeUpdateStatus(); }
+}
+async function appEdExportZip() {
+  if (!AE) return;
+  if (!await appEdSaveAll(true)) return;
+  try {
+    const blob = await aeApi('GET', aeUrl('/files.zip'), undefined, { blob: true });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = (document.getElementById('app-name').value.trim() || 'app').replace(/[^\p{L}\p{N} ._-]/gu, '') + '.zip';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  } catch (e) { showToast('⚠️ ' + e.message, 4000); }
+}
+async function appEdTest() {
+  if (!AE) return;
+  const id = AE.id;
+  if (!await appEdSaveAll(true)) return;
+  const entry = AE.entry; if (!entry || !/\.html?$/i.test(entry)) { showToast('Falta un archivo .html de entrada (⭐)'); return; }
+  syncAppMeta(); closeModal('mo-app-editor'); AE = null;
+  window.__appEdReturn = id; window.__crixPreviewPlay = true; playMap(id);
+}
+function syncAppMeta() {   // nombre y visibilidad del formulario → mapa (se sube por el camino normal)
+  const maps = getMaps(), app = maps[stMapId]; if (!app || !teamCanEdit(app)) return null;
+  app.kind = 'app'; app.isHtmlGame = true;
   app.name = document.getElementById('app-name').value.trim().slice(0, 80) || app.name || 'Mi App';
   app.privacy = document.getElementById('app-privacy').value === 'private' ? 'private' : 'public';
   app.updated = new Date().toISOString();
-  setMaps(maps); closeModal('mo-app-editor');
+  setMaps(maps); return app;
+}
+// Publicar: guarda los archivos y abre el mismo formulario que los juegos (nombre, descripción, miniatura, clasificación).
+async function publishAppFromEditor() {
+  if (!AE) return;
+  if (!AE.entry || !/\.html?$/i.test(AE.entry)) { showToast('La app necesita un archivo .html de entrada (⭐)'); return; }
+  if (!await appEdSaveAll(true)) return;
+  if (!syncAppMeta()) { showToast('No podés editar esta app'); return; }
+  closeModal('mo-app-editor'); AE = null;
   openPublish();
 }
 async function saveAppSource() {
-  let maps = getMaps(); let app = maps[stMapId];
-  if (!app || !teamCanEdit(app)) { showToast('No podés editar esta app'); return; }
-  const source = document.getElementById('app-source').value;
-  if (!source.trim()) { showToast('La app necesita código HTML'); return; }
-  const name = document.getElementById('app-name').value.trim().slice(0,80) || 'Mi App';
-  const privacy = document.getElementById('app-privacy').value === 'private' ? 'private' : 'public';
+  if (!AE) return;
+  if (!AE.entry || !/\.html?$/i.test(AE.entry)) { showToast('La app necesita un archivo .html de entrada (⭐)'); return; }
+  const id = AE.id;
+  if (!await appEdSaveAll(true)) return;
+  syncAppMeta();
   // Antes de subir la app entera hay que clasificarla; si se cancela queda como borrador oculto.
-  let cls = app.classification || null, draft = false;
+  let app = getMaps()[id], cls = app && app.classification || null, draft = false;
   if (!cls) { cls = await classifyMedia('app'); if (!cls) draft = true; }
-  maps = getMaps(); app = maps[stMapId]; if (!app) return;
-  app.kind = 'app'; app.isHtmlGame = true; app.htmlContent = source;
-  app.name = name; app.privacy = privacy;
+  const maps = getMaps(); app = maps[id]; if (!app) return;
   if (cls) app.classification = cls;
-  app.updated = new Date().toISOString();
-  setMaps(maps); closeModal('mo-app-editor'); renderHome(); showToast(draft ? '📝 App guardada. ' + clsT('draft') : '✅ App guardada', draft ? 5000 : 3000);
+  setMaps(maps); aeRender(); renderHome(); showToast(draft ? '📝 App guardada. ' + clsT('draft') : '✅ App guardada', draft ? 5000 : 3000);
 }
+// Autoguardado antes de reiniciar por una actualización de Crix.
+async function appEdAutosave() { try { if (AE && aeDirty()) { await appEdSaveAll(true); syncAppMeta(); } } catch (_) {} }
+(function () {   // arrastrar y soltar archivos sobre el panel
+  document.addEventListener('dragover', e => { if (AE && e.target.closest && e.target.closest('#ae-box')) e.preventDefault(); });
+  document.addEventListener('drop', e => { if (AE && e.target.closest && e.target.closest('#ae-box') && e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); const fs = [...e.dataTransfer.files]; if (fs.length === 1 && /\.zip$/i.test(fs[0].name)) appEdImportZip(fs[0]); else appEdUploadFiles(fs, false); } });
+})();
 function exitIframe() {
   crixApp.active = false; try { if (typeof netLeaveGame === 'function') netLeaveGame(); } catch {}
   try { window.CrixNative && CrixNative.release('iframe'); } catch (_) {}
@@ -3577,6 +3919,8 @@ function exitIframe() {
   document.getElementById('game-iframe').src = '';
   document.getElementById('s-home').classList.add('active');
   document.getElementById('nav').style.display = 'flex';
+  const back = window.__appEdReturn; window.__appEdReturn = null;
+  if (back && getMaps()[back]) openAppEditor(back);   // venía de ▶ Probar en el editor de apps
 }
 let discCurrentFilter = 'all', discPage = 1, discQuery = '', creatorQuery = '';
 function renderDiscover(filter) {
@@ -5510,10 +5854,25 @@ function playMap(mapId) {
   if (!canPlayMap(m)) { showToast('🔒 No tenés acceso a este juego'); return; }
   currentGameSession++; stopGameScripts();
   window.__crixPlaying = { id:String(mapId), name:String(m.name || 'Crix') };
+  const _preview = !!window.__crixPreviewPlay; window.__crixPreviewPlay = false;   // ▶ Probar desde el editor: no suma visitas
+  if (!_preview) {
   m.plays = (m.plays||0) + 1; setMaps(maps); ME.visits = (ME.visits||0) + 1; saveMe(); contRecordGame(mapId);
   apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/play', { method:'POST', body:{} }).then(result => {
     const current = getMaps(); if (!current[mapId]) return; current[mapId].plays = result.plays; DB.set('maps', current);
   }).catch(() => {});
+  }
+  // App con archivos (tipo repositorio): se abre desde el servidor, así funcionan las rutas relativas (css/, js/, img/…)
+  if (m.isHtmlGame && ((m.appFiles && Object.keys(m.appFiles).length) || m.appFileCount > 0)) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('nav').style.display = 'none';
+    document.getElementById('s-iframe').classList.add('active');
+    const _gf = document.getElementById('game-iframe');
+    window.__crixIframeLoaded = new Promise(res => { _gf.onload = () => res(true); setTimeout(() => res(false), 15000); });
+    apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/app-ticket', { method:'POST', body:{} })
+      .then(r => { _gf.src = r.url; })
+      .catch(err => { showToast('No se pudo abrir la app: ' + err.message); exitIframe(); });
+    return;
+  }
   // Si es un juego HTML importado, lanzarlo en iframe
   if (m.isHtmlGame && m.htmlContent) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -6169,94 +6528,6 @@ async function _playMapLoading(mapId, instanceId, _lt) {
 // ═══ SDK Crix para apps y juegos HTML (window.Crix) ═══
 // Las apps corren en un iframe aislado (sin permisos de red ni de la cuenta). Este puente les presta, por postMessage,
 // la sala de multijugador, el estado compartido, el guardado por persona y los rankings del servidor, sin darles nunca el token.
-function crixSdkMain() {   // se ejecuta DENTRO del iframe de la app
-  if (window.Crix) return;
-  var seq = 0, pending = {}, handlers = {}, info = null, players = [], state = {}, readyDone = false, resolveReady, lastHost = null;
-  var ready = new Promise(function (r) { resolveReady = r; });
-  function post(m) { m.crix = 1; try { parent.postMessage(m, '*'); } catch (e) {} }
-  function call(op, args, ms) {
-    return new Promise(function (res) {
-      var id = ++seq; pending[id] = res; post({ id: id, op: op, args: args || {} });
-      setTimeout(function () { if (pending[id]) { delete pending[id]; res({ ok: false, err: 'Sin respuesta del servidor' }); } }, ms || 12000);
-    });
-  }
-  function emit(ev, a, b) { (handlers[ev] || []).slice().forEach(function (fn) { try { fn(a, b); } catch (e) { console.error('[Crix]', e); } }); }
-  function sorted() { return players.slice().sort(function (a, b) { return (a.joinedAt - b.joinedAt) || (a.socketId < b.socketId ? -1 : 1); }); }
-  function checkHost() { var s = sorted(), h = s.length ? s[0].socketId : null; if (h !== lastHost) { lastHost = h; emit('host', api.isHost, s[0] || null); } }
-  var api = {
-    ready: ready,
-    get me() { return info ? info.me : null; },
-    get online() { return !!(info && info.online); },
-    get room() { return info ? info.room : null; },
-    get players() { return players.slice(); },
-    get host() { var s = sorted(); return s.length ? s[0] : null; },
-    get isHost() { var s = sorted(); return !!info && s.length > 0 && s[0].socketId === info.me.socketId; },
-    on: function (ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); return api; },
-    off: function (ev, fn) { handlers[ev] = (handlers[ev] || []).filter(function (f) { return f !== fn; }); return api; },
-    send: function (type, data, to) { return call('send', { type: type, data: data, to: to }); },
-    state: {
-      get: function (k) { return state[k]; },
-      all: function () { return JSON.parse(JSON.stringify(state)); },
-      set: function (k, v) { return call('stateSet', { key: k, value: v }); },
-      remove: function (k) { return call('stateSet', { key: k, value: null }); }
-    },
-    save: {
-      get: function () { return call('dataGet').then(function (r) { return r.ok ? r.data : null; }); },
-      set: function (d) { return call('dataSet', { data: d }); }
-    },
-    leaderboard: {
-      submit: function (board, score, mode) { return call('scoreSubmit', { board: board, score: score, mode: mode }); },
-      top: function (board, n) { return call('scoreTop', { board: board, n: n }); }
-    }
-  };
-  window.addEventListener('message', function (e) {
-    if (e.source !== parent) return;
-    var m = e.data; if (!m || m.crix !== 1) return;
-    if (m.reply) { var r = pending[m.id]; if (r) { delete pending[m.id]; r(m.result); } return; }
-    if (m.ev === 'hello') {
-      info = m.info; players = m.players || []; state = m.state || {};
-      if (!readyDone) { readyDone = true; resolveReady(api); emit('ready', api); } else emit('reconnect', api);
-      emit('players', api.players); checkHost();
-    } else if (m.ev === 'join' && m.player) {
-      if (!players.some(function (p) { return p.socketId === m.player.socketId; })) players.push(m.player);
-      emit('join', m.player); emit('players', api.players); checkHost();
-    } else if (m.ev === 'leave') {
-      var gone = players.filter(function (p) { return p.socketId === m.socketId; })[0] || { socketId: m.socketId };
-      players = players.filter(function (p) { return p.socketId !== m.socketId; });
-      emit('leave', gone); emit('players', api.players); checkHost();
-    } else if (m.ev === 'message' && m.msg) {
-      emit('message', m.msg); emit('message:' + m.msg.type, m.msg.data, m.msg.from);
-    } else if (m.ev === 'state') {
-      if (m.value === null) delete state[m.key]; else state[m.key] = m.value;
-      emit('state', m.key, m.value); emit('state:' + m.key, m.value);
-    } else if (m.ev === 'native') {
-      emit('device:' + m.name, m.data);
-    }
-  });
-  // Crix.device: vibración, notificaciones, sensores… (los mismos nombres que `device` en los LocalScript, siempre con promesas)
-  function nat(op, args) { return call('native', { op: op, args: args || {} }, op === 'dialog' ? 3600000 : 80000).then(function (r) { return r && r.ok ? r.result : null; }); }
-  function mix(o, extra) { var a = {}, k; o = o || {}; for (k in o) a[k] = o[k]; for (k in extra) a[k] = extra[k]; return a; }
-  api.device = {
-    capabilities: function () { return nat('caps'); }, info: function () { return nat('info'); },
-    vibrate: function (p) { return nat('vibrate', { pattern: p }); }, stopVibrate: function () { return nat('vibrate', { pattern: 0 }); },
-    haptic: function (k) { return nat('haptic', { kind: k || 'medium' }); }, rumble: function (ms, s, w) { return nat('rumble', { ms: ms, strong: s, weak: w }); },
-    notify: function (title, o) { return nat('notify', mix(o, { title: title })); }, requestNotifications: function () { return nat('notifyPermission'); },
-    closeNotifications: function (tag) { return nat('closeNotifications', { tag: tag || '' }); },
-    setBadge: function (n) { return nat('badge', { count: n }); }, clearBadge: function () { return nat('badge', { count: 0 }); },
-    keepAwake: function (on) { return nat('wake', { on: on !== false }); }, share: function (o) { return nat('share', o || {}); },
-    copy: function (t) { return nat('copy', { text: t }); }, paste: function () { return nat('paste'); },
-    fullscreen: function (on) { return nat('fullscreen', { on: on !== false }); }, lockOrientation: function (m) { return nat('orientation', { mode: m || 'any' }); },
-    getLocation: function (o) { return nat('location', o || {}); }, battery: function () { return nat('battery'); }, network: function () { return nat('network'); },
-    speak: function (t, o) { return nat('speak', mix(o, { text: t })); }, stopSpeaking: function () { return nat('speakStop'); }, listen: function (o) { return nat('listen', o || {}); },
-    install: function () { return nat('install'); }, saveFile: function (n, c, m) { return nat('saveFile', { name: n, content: c, mime: m }); },
-    permission: function (n) { return nat('permission', { name: n }); },
-    alert: function (m, o) { return nat('dialog', mix(o, { kind: 'alert', message: m })); }, confirm: function (m, o) { return nat('dialog', mix(o, { kind: 'confirm', message: m })); }, prompt: function (m, o) { return nat('dialog', mix(o, { kind: 'prompt', message: m })); },
-    on: function (n, fn) { (handlers['device:' + n] = handlers['device:' + n] || []).push(fn); return nat('subscribe', { name: n }); },
-    off: function (n) { handlers['device:' + n] = []; return nat('unsubscribe', { name: n }); }
-  };
-  window.Crix = api;
-  post({ op: 'hello' });
-}
 function crixInjectSdk(html) {
   html = String(html || ''); if (html.indexOf('data-crix-sdk') >= 0) return html;
   const tag = '<script data-crix-sdk>(' + crixSdkMain.toString() + ')();<\/script>';
@@ -7759,16 +8030,8 @@ async function crixSaveEditsBeforeReload() {
     }
   } catch (e) { console.warn('[AUTOGUARDADO] juego:', e && e.message); }
   try {
-    // Editor de apps HTML (ventana abierta): se guarda el código tal como está, sin pasar por el formulario de clasificación.
-    if (document.getElementById('mo-app-editor')?.classList.contains('open') && typeof stMapId !== 'undefined' && stMapId) {
-      const maps = getMaps(), app = maps[stMapId], src = document.getElementById('app-source')?.value || '';
-      if (app && teamCanEdit(app) && src.trim()) {
-        app.kind = 'app'; app.isHtmlGame = true; app.htmlContent = src;
-        app.name = (document.getElementById('app-name')?.value || '').trim().slice(0, 80) || app.name || 'Mi App';
-        app.privacy = document.getElementById('app-privacy')?.value === 'private' ? 'private' : 'public';
-        app.updated = new Date().toISOString(); setMaps(maps);
-      }
-    }
+    // Editor de apps (ventana abierta): se suben los archivos modificados.
+    if (document.getElementById('mo-app-editor')?.classList.contains('open')) await appEdAutosave();
   } catch (e) { console.warn('[AUTOGUARDADO] app:', e && e.message); }
   // Espera (máx. 8 s) a que terminen las subidas en curso: si se reinicia antes, el servidor se queda con la copia vieja.
   try {

@@ -4,7 +4,7 @@
 //   · Solo se indexa contenido público, visible y no +18. Lo demás recibe "noindex".
 //   · Cuentas: solo si no están baneadas, no pidieron ocultarse (hideFromSearch) y tienen algo que mostrar (bio o juegos públicos).
 //   · Código: solo si el creador lo habilitó (allowViewCode para HTML y scripts del cliente, allowViewServerCode para scripts de servidor).
-module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, canEditMap }) {
+module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, canEditMap, appCodeParts }) {
   const SITEMAP_MAX = 50000;          // límite del protocolo por archivo
   const CODE_MAX = 300000;            // caracteres de código que muestra la página pública
   const CLIENT_TYPES = ['LocalScript', 'ModuleScript'];
@@ -125,6 +125,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
     const showClient = m.allowViewCode === true || own, showServer = m.allowViewServerCode === true || own;
     const parts = [];
     if (typeof m.htmlContent === 'string' && m.htmlContent) parts.push({ name: 'HTML del juego', code: m.htmlContent });
+    if (m.appFiles && appCodeParts) { try { for (const f of appCodeParts(m)) parts.push({ name: 'Archivo ' + f.name, code: f.code }); } catch (_) {} }   // app con archivos (tipo repositorio)
     for (const sc of Array.isArray(m.scripts) ? m.scripts : []) {
       if (!sc || typeof sc.code !== 'string' || !sc.code) continue;
       const server = sc.type === 'Script';
