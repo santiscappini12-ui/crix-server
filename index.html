@@ -876,7 +876,24 @@ const CrixLoading = (() => {
       #ae-media{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;color:var(--text2);font-size:13px;text-align:center}
       #ae-media img,#ae-media video{max-width:100%;max-height:60vh;background:repeating-conic-gradient(#1a2a55 0 25%,#13204a 0 50%) 0 0/16px 16px}
       #ae-drop{outline:2px dashed var(--acc);outline-offset:-6px}
-      @media (max-width:760px){#ae-body{grid-template-columns:1fr;grid-template-rows:minmax(90px,30%) 1fr}#ae-box .ae-tb button{padding:7px 9px}}
+      /* El editor usa toda la altura visible (dvh descuenta la barra del navegador en el celular) y el código nunca queda aplastado ni cortado. */
+      #ae-box{height:min(92vh,920px)!important;max-height:92vh!important;overflow:hidden!important;box-sizing:border-box}
+      @supports (height:1dvh){#ae-box{height:min(92dvh,920px)!important;max-height:92dvh!important}}
+      #ae-box>*{flex-shrink:0}
+      #ae-box>#ae-body{flex:1 1 0;min-height:220px;min-width:0}
+      #ae-box>.mo-btns{flex-wrap:wrap;justify-content:flex-end}
+      #ae-src{overflow:auto!important;-webkit-overflow-scrolling:touch;box-sizing:border-box;height:100%;min-height:0}
+      #ae-path{flex:0 0 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
+      @media (max-width:760px){
+        #mo-app-editor{padding:0!important}
+        #ae-box{width:100vw!important;height:100vh!important;max-height:100vh!important;border-radius:0!important;padding:8px!important;gap:6px!important}
+        @supports (height:1dvh){#ae-box{height:100dvh!important;max-height:100dvh!important}}
+        #ae-box .ae-tb{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+        #ae-box .ae-tb::-webkit-scrollbar{display:none}
+        #ae-box .ae-tb button{flex:0 0 auto;padding:7px 9px}
+        #ae-body{grid-template-columns:1fr;grid-template-rows:minmax(80px,22%) minmax(0,1fr)}
+        #ae-src{font-size:13px;padding:8px}
+      }
     </style>
     <div class="ae-row"><h3 style="margin:0;flex:0 0 auto">📱 Editor de app</h3><span id="ae-status" style="font-size:11px;color:var(--text2)"></span></div>
     <div class="ae-row">
