@@ -14,8 +14,8 @@
   'use strict';
   const CACHE = 'crix-offline-v1', INDEX_KEY = 'crix_offline_index';
   const KINDS = { map: { icon: '🎮', label: 'Juego' }, app: { icon: '📱', label: 'App' }, video: { icon: '🎬', label: 'Video' }, accessory: { icon: '🎩', label: 'Accesorio' } };
-  const DISABLED = true;   // Crix ya no guarda nada en el dispositivo: las descargas sin conexión están desactivadas
-  const supported = false;
+  const DISABLED = false;   // descargas sin conexión reactivadas
+  const supported = !!(window.caches && 'serviceWorker' in navigator);
   const busy = {};   // 'kind:id' → true mientras se descarga
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, d) => { try { showToast(m, d || 3500); } catch (_) {} };
