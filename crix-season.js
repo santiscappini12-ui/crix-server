@@ -58,17 +58,24 @@
   const RED = '#e63946', RED_D = '#b81d34', FUR = '#ffffff', FUR_S = '#d6e2fb';
 
   function santaHat() {
-    return '<g class="csn csn-navidad" transform="translate(1125 16) rotate(-13)">'
-      // cuerpo (con el borde blanco del logo) — cae hacia la derecha con el pompón colgando
-      + '<path d="M-128-20C-124-82-62-122 14-126C86-130 142-104 170-54C180-36 182-18 178-2L128-14C126-48 100-70 56-72C0-74-58-58-84-18Z" fill="' + RED + '" stroke="#fff" stroke-width="20" stroke-linejoin="round"/>'
-      + '<path d="M-128-20C-124-82-62-122 14-126C86-130 142-104 170-54C180-36 182-18 178-2L128-14C126-48 100-70 56-72C0-74-58-58-84-18Z" fill="' + RED + '"/>'
-      + '<path d="M-70-58C-30-100 40-112 96-92C130-80 150-58 156-32C130-62 80-80 30-76C-14-72-50-58-70-58Z" fill="' + RED_D + '" opacity=".55"/>'
-      // pompón
-      + '<circle cx="178" cy="12" r="38" fill="' + FUR + '" stroke="#fff" stroke-width="10"/>'
-      + '<circle cx="168" cy="2" r="14" fill="' + FUR_S + '" opacity=".8"/>'
-      // piel
-      + '<rect x="-152" y="-34" width="304" height="62" rx="31" fill="' + FUR + '" stroke="#fff" stroke-width="10"/>'
-      + '<path d="M-126 14C-60 24 60 24 126 14C112 24 90 28 60 28L-60 28C-90 28-112 24-126 14Z" fill="' + FUR_S + '" opacity=".9"/>'
+    // cono alto que se dobla hacia la derecha y deja colgar el pompón; todo con el borde blanco del logo
+    const body = 'M-132 4C-130-92-72-178 26-190C104-199 170-164 196-90L166-62C142-108 104-132 64-124C98-84 122-40 132 4Z';
+    return '<g class="csn csn-navidad" transform="translate(1122 14) rotate(-14)">'
+      + '<path d="' + body + '" fill="' + RED + '" stroke="#fff" stroke-width="22" stroke-linejoin="round"/>'
+      + '<path d="' + body + '" fill="' + RED + '"/>'
+      // sombra del pliegue y brillo
+      + '<path d="M64-124C98-84 122-40 132 4L96 4C92-34 78-78 40-112Z" fill="' + RED_D + '" opacity=".6"/>'
+      + '<path d="M-96-20C-92-84-50-142 14-160C-20-120-52-78-60-20Z" fill="#ff7a85" opacity=".55"/>'
+      // pompón esponjoso (cuelga de la punta)
+      + '<g fill="' + FUR + '" stroke="#fff" stroke-width="10"><circle cx="194" cy="-56" r="48"/></g>'
+      + '<g fill="' + FUR + '"><circle cx="164" cy="-62" r="24"/><circle cx="224" cy="-34" r="23"/><circle cx="190" cy="-12" r="22"/><circle cx="226" cy="-80" r="23"/><circle cx="172" cy="-92" r="22"/></g>'
+      + '<circle cx="186" cy="-50" r="17" fill="' + FUR_S + '" opacity=".7"/>'
+      // ribete de piel con bordes esponjosos
+      + '<g fill="' + FUR + '" stroke="#fff" stroke-width="10" stroke-linejoin="round"><rect x="-156" y="-30" width="312" height="60" rx="30"/>'
+      + '<circle cx="-140" cy="0" r="34"/><circle cx="140" cy="0" r="34"/></g>'
+      + '<g fill="' + FUR + '"><rect x="-156" y="-30" width="312" height="60" rx="30"/><circle cx="-140" cy="0" r="34"/><circle cx="140" cy="0" r="34"/></g>'
+      + '<path d="M-130 14C-70 28 70 28 130 14C110 30 70 36 0 36C-70 36-110 30-130 14Z" fill="' + FUR_S + '"/>'
+      + '<g fill="' + FUR_S + '" opacity=".9"><circle cx="-70" cy="-8" r="6"/><circle cx="-10" cy="-14" r="5"/><circle cx="62" cy="-6" r="6"/></g>'
       + '</g>';
   }
 
@@ -144,7 +151,7 @@
   // Cuánto sobresale el adorno por arriba/abajo/los lados de la burbuja (para centrarlo y que entre en la zona segura del ícono "maskable").
   const EXTENT = {
     '': { t: -27, b: 460, l: 931, r: 1547 },
-    navidad: { t: -135, b: 460, l: 931, r: 1547 },
+    navidad: { t: -230, b: 460, l: 931, r: 1547 },
     nuevo: { t: -330, b: 460, l: 931, r: 1547 },
     pascua: { t: -27, b: 560, l: 931, r: 1547 },
   };
