@@ -964,6 +964,26 @@ function emitPresence(userId) {
   io.emit('presence_update', { userId, username:user.username, color:user.color, ...presenceInfo(userId) });
 }
 
+// Última actividad de cada cuenta: cuándo entró, cuándo se fue y a qué jugó por última vez.
+// Se guarda en la cuenta (lastJoinAt, lastSeenAt, lastGame) pero NO sale en publicUser(): solo la ven la propia cuenta, un admin y sus amigos
+// (salvo que la persona active hideLastSeen). El juego solo se nombra si quien mira puede abrirlo (un juego privado no se filtra).
+function recordJoin(userId) { const u = DB.users[userId]; if (!u) return; u.lastJoinAt = Date.now(); saveDB(); }
+function recordGame(userId, mapId) {
+  const u = DB.users[userId]; if (!u || !DB.maps[mapId]) return;
+  u.lastGame = { id:mapId, at:Date.now() }; saveDB();
+}
+function recordGameEnd(userId) { const u = DB.users[userId]; if (u?.lastGame) { u.lastGame.at = Date.now(); saveDB(); } }
+function recordSeen(userId) { const u = DB.users[userId]; if (!u) return; u.lastSeenAt = Date.now(); saveDB(); }
+function activityInfo(u, viewer) {
+  if (!u || !viewer) return null;
+  const self = viewer.id === u.id;
+  if (!self && !viewer.isAdmin && (!areFriends(viewer.id, u.id) || u.hideLastSeen)) return null;
+  const out = { lastJoinAt:u.lastJoinAt || null, lastSeenAt:u.lastSeenAt || null };
+  const g = u.lastGame, map = g && DB.maps[g.id];
+  if (g && map && canReadMap(map, viewer)) out.lastGame = { id:g.id, name:map.name || g.id, at:g.at };
+  return out;
+}
+
 // ¿El ban sigue vigente? Un ban con fecha vencida se limpia solo (antes bloqueaba la sesión hasta volver a loguearse).
 function banActive(u) {
   const b = u && u.banned; if (!b) return false;
@@ -977,7 +997,7 @@ function banActive(u) {
 function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,...s}=u; s.passwordless = !!u.googleSub; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
 function publicUser(u) {
   if (!u) return null;
-  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, ...profile } = u;
+  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, lastJoinAt:______________, lastSeenAt:_______________, lastGame:________________, ...profile } = u;
   if (profile.look && typeof profile.look === 'object') profile.look = CrixAvatar.profileLook(profile.look);
   return profile;
 }
@@ -1823,7 +1843,9 @@ app.post('/api/handoff/redeem', (req, res) => {
 app.get('/api/user/:id', (req, res) => {
   const u = DB.users[req.params.id];
   if (!u) return res.json({ ok:false, err:'No encontrado' });
-  res.json({ ok:true, user: readSession(req)?.id === u.id ? safeUser(u) : publicUser(u) });
+  const viewer = readSession(req);
+  const activity = activityInfo(u, viewer);
+  res.json({ ok:true, user: viewer?.id === u.id ? safeUser(u) : publicUser(u), ...(activity ? { activity } : {}) });
 });
 
 // ── UPDATE usuario ──
@@ -1844,7 +1866,7 @@ app.post('/api/user/:id', (req, res) => {
       else if (typeof req.body.look !== 'object' || JSON.stringify(req.body.look).length > 1200) return res.status(400).json({ ok:false, err:'Aspecto de avatar inválido' });
       else u.look = CrixAvatar.profileLook(req.body.look);   // sin expresión ni tamaño: eso lo hacen solo las animaciones
     }
-    const allowed = ['bio','color','games','visits','following','liked','onlineAt','avatar','hideFromSearch'];
+    const allowed = ['bio','color','games','visits','following','liked','onlineAt','avatar','hideFromSearch','hideLastSeen'];
     // Solo un admin pone/quita bans. Poner: objeto. Quitar: banned:null (o false). Antes un cuerpo SIN 'banned' (lo que mandaba
     // "Desbanear" tras hacer delete u.banned) se ignoraba, y el ban seguía en el servidor y volvía en la próxima sincronización.
     let unbanned = false;
@@ -1990,12 +2012,14 @@ app.get('/api/users', (req, res) => {
     const presence = presenceOf(id);
     const activeMap = presence?.mapId ? DB.maps[presence.mapId] : null;
     const canSeeGame = !!presence?.instanceId && !!activeMap && (viewer?.id === id || viewer?.isAdmin || canReadMap(activeMap, viewer));
+    const activity = activityInfo(u, viewer);
     if (!viewer?.isAdmin && u.banned && u.banned.permanent) {
       out[id] = { id, username:'Banned User', color:'#333344', banned:true, created:u.created };
     } else {
       out[id] = {
         ...(viewer?.isAdmin ? adminView(u, viewer) : publicUser(u)),
         online: !!presence,
+        ...(activity ? { activity } : {}),
         ...(canSeeGame ? {
           currentGameId: presence.mapId,
           currentInstanceId: presence.instanceId,
@@ -2206,6 +2230,20 @@ app.get('/api/online', (req, res) => {
     return { id, username:u.username, color:u.color, avatar:u.avatar || '', ...presenceInfo(id, viewer) };
   }).filter(Boolean);
   res.json({ ok:true, users:list });
+});
+
+// ── Actividad de tus amigos: quién está en línea (y a qué juega) y, si no, cuándo entró y qué jugó por última vez ──
+app.get('/api/friends/activity', requireAuth, (req, res) => {
+  const me = req.user;
+  const list = (me.friends || []).map(id => {
+    const u = DB.users[id]; if (!u || u.banned || !areFriends(me.id, id)) return null;
+    const info = presenceInfo(id, me), act = activityInfo(u, me) || {};
+    return { id, username:u.username, color:u.color, avatar:u.avatar || '', ...info,
+      lastJoinAt:act.lastJoinAt || null, lastSeenAt:act.lastSeenAt || null, ...(act.lastGame ? { lastGame:act.lastGame } : {}) };
+  }).filter(Boolean);
+  const stamp = f => f.online ? Infinity : (f.lastSeenAt || f.lastJoinAt || 0);
+  list.sort((a, b) => stamp(b) - stamp(a));
+  res.json({ ok:true, friends:list });
 });
 
 // ── Unirse al servidor de cualquier persona que esté jugando ──
@@ -3963,6 +4001,7 @@ function finishRemoteLeave(socket) {
   const meta = connSockets[socket.id]; if (meta) { meta.mapId = null; meta.instanceId = null; }
   const uid = meta?.userId;
   if (uid && onlineUsers[uid]?.socketId === socket.id) {
+    if (onlineUsers[uid].mapId) recordGameEnd(uid);
     delete onlineUsers[uid].mapId; delete onlineUsers[uid].instanceId;
     io.emit('online_update', { userId:uid, online:true }); emitPresence(uid);
   }
@@ -4041,6 +4080,7 @@ cluster.on('joined', msg => {
   if (user) {
     onlineUsers[user.id] = { ...(onlineUsers[user.id] || {}), socketId:s.id, username:user.username, color:user.color, mapId:msg.mapId, instanceId:msg.instanceId };
     io.emit('online_update', { userId:user.id, online:true, mapId:msg.mapId, instanceId:msg.instanceId });
+    recordGame(user.id, msg.mapId);
     emitPresence(user.id);
   }
 });
@@ -4201,6 +4241,7 @@ G('join_game', (socket, data) => {
     if (user && !socket.isProxy) {
       onlineUsers[user.id] = { ...(onlineUsers[user.id]||{}), socketId:socket.id, username, color, mapId, instanceId };
       io.emit('online_update', { userId:user.id, online:true, mapId, instanceId });
+      if (!room.playtest) recordGame(user.id, mapId);
       emitPresence(user.id);
     }
     if (socket.isProxy) pd.homeNode = socket.homeNode;
@@ -4528,6 +4569,7 @@ io.on('connection', socket => {
     const user = socket.data.user;
     if (!user || user.id !== userId) return;
     socket.join(userRoom(user.id));
+    if (!onlineUsers[user.id]) recordJoin(user.id);   // entró de verdad (no es una pestaña más ni una vuelta de segundo plano)
     onlineUsers[user.id] = { ...(onlineUsers[user.id]||{}), socketId: socket.id, username:user.username, color:user.color };
     connSockets[socket.id] = { ...(connSockets[socket.id]||{}), userId:user.id, username:user.username, color:user.color };
     // Persistir onlineAt en DB para que el cliente lo vea
@@ -4643,6 +4685,8 @@ io.on('connection', socket => {
           push.send(meta.userId, { type:'call', from:ringing.peer, fromName:caller?.username || 'Alguien', callType:ringing.type || 'audio',
             tag:'call-' + ringing.peer, url:'/?n=call&u=' + encodeURIComponent(ringing.peer) }, { ttl:40, urgency:'high', topic:'call' + String(ringing.peer).slice(0,20) }).catch(() => {});
         }
+        if (presence.mapId) recordGameEnd(meta.userId);
+        recordSeen(meta.userId);
         delete onlineUsers[meta.userId];
         publishPresence(meta.userId);
         if (DB.users[meta.userId]) { DB.users[meta.userId].onlineAt = null; }
@@ -4718,6 +4762,7 @@ function leaveRoom(socket, mapId, instanceId, opts) {
   if (meta) { meta.mapId = null; meta.instanceId = null; }
   if (socket.isProxy) { delete connSockets[socket.id]; remoteSockets.delete(socket.id); return; }
   if (meta?.userId && onlineUsers[meta.userId]?.socketId === socket.id) {
+    if (onlineUsers[meta.userId].mapId) recordGameEnd(meta.userId);
     delete onlineUsers[meta.userId].mapId;
     delete onlineUsers[meta.userId].instanceId;
     io.emit('online_update', { userId:meta.userId, online:true });
