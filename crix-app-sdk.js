@@ -66,7 +66,7 @@ function crixSdkMain() {   // se ejecuta DENTRO del iframe de la app
       emit('device:' + m.name, m.data);
     }
   });
-  // Crix.device: vibración, notificaciones, sensores… (los mismos nombres que `device` en los LocalScript, siempre con promesas)
+  // Crix.device: vibración, notificaciones, sensores… (los mismos nombres que `device` en los ScriptCliente, siempre con promesas)
   function nat(op, args) { return call('native', { op: op, args: args || {} }, op === 'dialog' ? 3600000 : 80000).then(function (r) { return r && r.ok ? r.result : null; }); }
   function mix(o, extra) { var a = {}, k; o = o || {}; for (k in o) a[k] = o[k]; for (k in extra) a[k] = extra[k]; return a; }
   api.device = {

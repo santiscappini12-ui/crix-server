@@ -14,9 +14,10 @@ const CrixRigid = require('./crix-rigid');   // física realista (Rapier); mient
 let rapierLib = null;
 try { rapierLib = require('@dimforge/rapier3d-compat'); } catch (err) { console.warn('[FÍSICA] Rapier no instalado, se usa la física clásica:', err.message); }
 if (rapierLib) CrixRigid.init(rapierLib).then(() => console.log('[FÍSICA] Rapier listo: física realista activa')).catch(err => console.warn('[FÍSICA] No se pudo iniciar Rapier:', err.message));
+const CrixNames = require('./crix-names.js');   // nombres de Crix + conversión de los nombres anteriores (juegos ya guardados)
 const CrixJoints = require('./crix-joints.js');
 const CrixObjects = require('./crix-objects.js');
-const CrixAnim = require('./crix-anim.js');   // uniones Weld / Motor6D / Hinge… (el mismo módulo que usa el cliente)
+const CrixAnim = require('./crix-anim.js');   // uniones Soldadura / Articulacion / Bisagra… (el mismo módulo que usa el cliente)
 const classification = require('./classification');   // cuestionario de clasificación por país (juegos, apps y videos)
 
 if (persist.enabled && !persist.restored) {
@@ -153,6 +154,7 @@ function loadDB() {
       const parsed = JSON.parse(raw);
       DB = { users:{}, maps:{}, convs:{}, videos:[], posts:[], sessions:{}, apiKeys:{}, accessories:{}, datastores:{}, push:{}, _v:0, ...parsed };
       DB.users = DB.users || {}; DB.maps = DB.maps || {}; DB.convs = DB.convs || {};
+      for (const savedMap of Object.values(DB.maps)) CrixNames.migrateMap(savedMap);   // nombres anteriores (Motor6D, LocalScript…) → los de Crix
       DB.news = DB.news || {}; DB.videos = DB.videos || []; DB.posts = DB.posts || []; DB.sessions = DB.sessions || {}; DB.apiKeys = DB.apiKeys || {}; DB.accessories = DB.accessories || {}; DB.datastores = DB.datastores || {};
       // Los mensajes anteriores al cifrado E2EE no se pueden proteger retroactivamente.
       // Eliminarlos evita volver a servir o conservar conversaciones en texto plano.
@@ -415,11 +417,11 @@ function roomKey(mapId, instanceId) { return JSON.stringify([mapId, instanceId])
 function gameChannel(mapId, instanceId) { return `game:${encodeURIComponent(mapId)}:${instanceId}`; }
 function getRoom(mapId, instanceId) {
   const key = roomKey(mapId, instanceId);
-  if (!rooms[key]) rooms[key] = { mapId, instanceId, createdAt:Date.now(), players:{}, avatars:{}, npcs:{}, chat:[], worldParts:null, basePartIds:new Set(), changedPartIds:new Set(), removedPartIds:new Set(), physicsVelocities:{}, scriptStarted:false, scriptStatus:'stopped', pendingReset:false, commandTimes:[], watched:new Set(), appliedSeq:0, phys:null, collectedIds:new Set() };
+  if (!rooms[key]) rooms[key] = { mapId, instanceId, createdAt:Date.now(), players:{}, avatars:{}, npcs:{}, chat:[], worldParts:null, baseIds:new Set(), changedPartIds:new Set(), removedPartIds:new Set(), physicsVelocities:{}, scriptStarted:false, scriptStatus:'stopped', pendingReset:false, commandTimes:[], watched:new Set(), appliedSeq:0, phys:null, collectedIds:new Set() };
   return rooms[key];
 }
 function roomPlayers(room) { return Object.values(room.players); }
-// Velocidad de cada jugador (studs/s), estimada con sus últimas posiciones; no viaja a los demás clientes.
+// Velocidad de cada jugador (u/s), estimada con sus últimas posiciones; no viaja a los demás clientes.
 const playerVelocity = new WeakMap();
 function playersForRunner(room) { return roomPlayers(room).map(player => { const v = playerVelocity.get(player) || {x:0,y:0,z:0}; return { ...player, vx:v.x, vy:v.y, vz:v.z }; }); }
 function log(t,d) { console.log(`[${new Date().toLocaleTimeString()}] ${t}:`, d); }
@@ -427,11 +429,11 @@ function log(t,d) { console.log(`[${new Date().toLocaleTimeString()}] ${t}:`, d)
 function normalizeRoomPart(id, source = {}) {
   const pos=source.position||{}, size=source.size||{};
   const number=(value,fallback=0,min=-1e9,max=1e9)=>{const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;};
-  const types=['Block','Sphere','Cylinder','Wedge','TrussPart','Spawn','ImportedMesh'];
+  const types=['Block','Sphere','Cylinder','Wedge','Andamio','Spawn','ImportedMesh'];
   const materials=['SmoothPlastic','Plastic','Brick','Wood','WoodPlanks','Metal','DiamondPlate','Neon','Glass','Ice','Grass','Sand','Concrete','Rock','Marble','Cobblestone','Fabric'];
-  const type=types.includes(source.type)?source.type:'Block';
+  const srcType=CrixNames.canonPartType(source.type), type=types.includes(srcType)?srcType:'Block';
   const part={
-    id:String(id).slice(0,120), name:String(source.name||'Part').slice(0,80), type,
+    id:String(id).slice(0,120), name:String(source.name||'Pieza').slice(0,80), type,
     x:number(source.x??pos.x??pos.X),y:number(source.y??pos.y??pos.Y),z:number(source.z??pos.z??pos.Z),
     sx:number(source.sx??size.x??size.X,4,0.001,1e9),sy:number(source.sy??size.y??size.Y,4,0.001,1e9),sz:number(source.sz??size.z??size.Z,4,0.001,1e9),
     rx:number(source.rx),ry:number(source.ry),rz:number(source.rz),
@@ -444,7 +446,7 @@ function normalizeRoomPart(id, source = {}) {
   };
   for(const [key,lo,hi,fallback] of [['friction',0,1,0.15],['bounce',0,1,0.05],['drag',0,1,0.003],['gravityScale',-5,5,1]])if(source[key]!==undefined&&source[key]!==null)part[key]=number(source[key],fallback,lo,hi);
   if(Array.isArray(source.tags))part.tags=source.tags.map(tag=>String(tag).slice(0,40));
-  // Propiedades extra estilo Roblox (BasePart). Solo se guardan las que vienen definidas.
+  // Propiedades extra de la pieza. Solo se guardan las que vienen definidas.
   if(source.reflectance!==undefined)part.reflectance=number(source.reflectance,0,0,1);
   if(source.density!==undefined)part.density=number(source.density,0.7,0.01,100);
   for(const key of ['castShadow','canTouch','canQuery','massless','locked','negate'])if(source[key]!==undefined)part[key]=source[key]!==false;
@@ -460,16 +462,17 @@ function normalizeRoomPart(id, source = {}) {
 }
 
 function initializeRoomWorld(room, map) {
+  CrixNames.migrateMap(map);
   { const legacy=CrixObjects.migrateLegacyNpcs(map||{});if(legacy.converted)map={...map,parts:legacy.parts,joints:legacy.joints,instances:legacy.instances}; }   // NPC antiguos → Model sin comportamiento
   room.avatars={}; room.npcs={};
   worldPhysics.disposeRoom(room);
   room.physicsMode=(map&&(map.physicsMode==='classic'||(map.settings&&map.settings.physicsMode==='classic')))?'classic':'realistic';
-  room.worldParts={}; room.basePartIds=new Set(); room.changedPartIds=new Set(); room.removedPartIds=new Set(); room.physicsVelocities={};
+  room.worldParts={}; room.baseIds=new Set(); room.changedPartIds=new Set(); room.removedPartIds=new Set(); room.physicsVelocities={};
   for(const [index,source] of (Array.isArray(map?.parts)?map.parts:[]).entries()){
     if(source&&source.isNPC){const nid=String(source.id||`map-part-${index}`);room.npcs[nid]={id:nid,name:String(source.name||'NPC').slice(0,80),x:Number(source.x)||0,y:Number(source.y)||0,z:Number(source.z)||0,look:source.look&&typeof source.look==='object'?CrixAvatar.sanitizeLook(source.look,{}):null,still:!!source.still};continue;}
     if(!source)continue;
     const id=String(source.id||`map-part-${index}`),part=normalizeRoomPart(id,source);
-    room.worldParts[id]=part;room.basePartIds.add(id);
+    room.worldParts[id]=part;room.baseIds.add(id);
   }
   room.joints=(Array.isArray(map?.joints)?map.joints:[]).map((joint,index)=>CrixJoints.sanitize(joint,'joint-'+index));
   room.jointState={};room.jointVel={};room.jointDriven=null;room.jointAt=0;room.jointErrors=new Set();
@@ -481,7 +484,7 @@ function initializeRoomWorld(room, map) {
 }
 
 function roomWorldSnapshot(room) {
-  const runtimeParts=Object.values(room.worldParts||{}).filter(part=>!room.basePartIds.has(part.id)&&part.type!=='Spawn');
+  const runtimeParts=Object.values(room.worldParts||{}).filter(part=>!room.baseIds.has(part.id)&&part.type!=='Spawn');
   const worldChanges=Array.from(room.changedPartIds).map(id=>room.worldParts[id]).filter(part=>part&&part.type!=='Spawn');
   return {runtimeParts,worldChanges,removedParts:[...room.removedPartIds],collectedParts:[...(room.collectedIds||[])]};
 }
@@ -646,13 +649,13 @@ function applyServerScriptCommand(room,command,payload,sink) {
       for(const key of Object.keys(part))if(key!=='id'&&!sameVal(current[key],part[key]))(slot||(slot={}))[key]=part[key];
       if(!slot)return;
       room.worldParts[id]=part;
-      if(room.basePartIds.has(id))room.changedPartIds.add(id);
+      if(room.baseIds.has(id))room.changedPartIds.add(id);
       if(part.anchored||part.y!==current.y)worldPhysics.resetBody(room,id);
       const acc=sink.ups.get(id)||sink.ups.set(id,{id}).get(id);Object.assign(acc,slot);
       return;
     }
     room.worldParts[id]=part;
-    if(room.basePartIds.has(id))room.changedPartIds.add(id);
+    if(room.baseIds.has(id))room.changedPartIds.add(id);
     if(part.anchored||part.y!==current.y)worldPhysics.resetBody(room,id);
     scriptRunner?.send({type:'worldPart',roomId:roomKey(room.mapId,room.instanceId),part,appliedSeq:room.appliedSeq||0});
     io.to(gameChannel(room.mapId,room.instanceId)).emit('runtime_scene',{command:'upsertPart',payload:{part},t:Date.now()});   // `t`: hora del servidor, el cliente predice el movimiento con ella (crix-predict.js)
@@ -662,7 +665,7 @@ function applyServerScriptCommand(room,command,payload,sink) {
     if(!room.worldParts?.[id])return;
     delete room.worldParts[id];delete room.physicsVelocities[id];
     if(sink){sink.ups.delete(id);if(room.scriptCarry)room.scriptCarry.delete(id);}
-    if(room.basePartIds.has(id))room.removedPartIds.add(id);
+    if(room.baseIds.has(id))room.removedPartIds.add(id);
     scriptRunner?.send({type:'worldRemove',roomId:roomKey(room.mapId,room.instanceId),id});
     io.to(gameChannel(room.mapId,room.instanceId)).emit('runtime_scene',{command:'destroyPart',payload:{id}});
   }
@@ -742,7 +745,7 @@ function stepRoomJoints(room,now,channel,roomId,mark,sink) {
   const r3=v=>Math.round(v*1000)/1000,list=[],update=[];
   for(const id of moved){
     const part=room.worldParts[id];if(!part)continue;
-    if(room.basePartIds.has(id))room.changedPartIds.add(id);
+    if(room.baseIds.has(id))room.changedPartIds.add(id);
     list.push([id,r3(part.x),r3(part.y),r3(part.z),r3(part.rx||0),r3(part.ry||0),r3(part.rz||0)]);
     update.push({id,x:part.x,y:part.y,z:part.z});
   }
@@ -769,8 +772,8 @@ function stepRoomJoints(room,now,channel,roomId,mark,sink) {
 // CRIX_PRED_ARBITER=0 lo desactiva.
 // ══════════════════════════════════════════════
 const PRED_ON = process.env.CRIX_PRED_ARBITER !== '0';
-const PRED_TOL = Math.max(0.2, Number(process.env.CRIX_PRED_TOL) || 1.0);   // studs: diferencia tolerada entre predicción y servidor (el cliente corrige sin avisar por debajo de 0,8)
-const PRED_MAX_DIFF = 60;        // studs: un informe más lejos que esto es un teletransporte o un intento de trampa: gana el servidor
+const PRED_TOL = Math.max(0.2, Number(process.env.CRIX_PRED_TOL) || 1.0);   // unidades: diferencia tolerada entre predicción y servidor (el cliente corrige sin avisar por debajo de 0,8)
+const PRED_MAX_DIFF = 60;        // unidades: un informe más lejos que esto es un teletransporte o un intento de trampa: gana el servidor
 const PRED_HIST_MS = 1500, PRED_CLAIM_MS = 600, PRED_RUN_MS = 50, PRED_VERDICT_GAP_MS = 250;
 const PRED_COLLECT_MS = 150;     // ventana para juntar los informes de TODOS los jugadores sobre una pieza antes de decidir (los clientes informan a ≤10 Hz)
 const predFinite = (...v) => v.every(n => Number.isFinite(n));
@@ -844,7 +847,7 @@ function arbitratePredictions(room, now) {
       const dt = Math.max(0, Math.min(0.5, (now - rep.t) / 1000));
       part.x = rep.x + (rep.vx || 0) * dt; part.y = rep.y + (rep.vy || 0) * dt; part.z = rep.z + (rep.vz || 0) * dt;
       part.rx = rep.rx; part.ry = rep.ry; part.rz = rep.rz;
-      if (room.basePartIds.has(id)) room.changedPartIds.add(id);
+      if (room.baseIds.has(id)) room.changedPartIds.add(id);
       worldPhysics.resetBody(room, id);
       if (rep.hasV) { try { worldPhysics.setVelocity(room, id, { x: rep.vx, y: rep.vy, z: rep.vz }); } catch (_) {} }
       scriptRunner?.send({ type: 'worldPositions', roomId, parts: [{ id, x: part.x, y: part.y, z: part.z }], appliedSeq: room.appliedSeq || 0 });
@@ -874,7 +877,7 @@ function stepRoomPhysicsSafe(room,now) {
     const result=worldPhysics.stepRoom(room,now,()=>playersForRunner(room));   // función: la lista solo se construye si hay piezas sueltas que simular
     stepRoomJoints(room,now,channel,roomId,false);
     if(result.changed.length){
-      for(const update of result.changed)if(room.basePartIds.has(update.id))room.changedPartIds.add(update.id);
+      for(const update of result.changed)if(room.baseIds.has(update.id))room.changedPartIds.add(update.id);
       recordPartHistory(room,now,result.changed);
       // Un único paquete por tick con todas las piezas que se movieron (antes era uno por pieza).
       // `t` permite al cliente interpolar y descartar paquetes viejos.
@@ -1317,7 +1320,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
+const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
   '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => {
@@ -2386,6 +2389,7 @@ app.get('/api/maps/:id', (req, res) => {
   const viewer = readSession(req);
   if (!m || !canReadMap(m, viewer)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
   if (!canEnterAdult(m, viewer)) return ageRequired(res);
+  CrixNames.migrateMap(m);
   res.json({ ok:true, map: publicMapRecord(m) });
 });
 // ── Descarga para usar sin conexión (PWA) ──
@@ -2901,6 +2905,7 @@ app.post('/api/maps', (req, res) => {
     if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para guardar juegos' });
     const m = req.body;
     if (!m || !m.id) return res.json({ ok:false });
+    CrixNames.migrateMap(m);   // un cliente viejo puede mandar los nombres anteriores
     if (m.partial) return res.status(400).json({ ok:false, err:'Juego incompleto (catálogo liviano): se descarga completo antes de guardarlo' });
     const old = DB.maps[m.id];
     if (!old && rejectIfDeleted(res, 'maps', m.id)) return;
@@ -4599,11 +4604,11 @@ io.on('connection', socket => {
 
 
 
-  // Evento remoto LocalScript → Script de servidor (game.fireServer en el cliente, game.onClientEvent en el servidor).
+  // Evento remoto ScriptCliente → Script de servidor (game.fireServer en el cliente, game.onClientEvent en el servidor).
   // Coleccionables compartidos: cuando alguien recoge una moneda, desaparece para todos en la sala.
 
   // ── Avatares: huesos, animaciones, cara y accesorios ───────────────────────────────────────────────────────────
-  // Un cliente puede controlar SU PROPIO avatar (LocalScript, emotes); los Script de servidor controlan a cualquiera.
+  // Un cliente puede controlar SU PROPIO avatar (ScriptCliente, emotes); los Script de servidor controlan a cualquiera.
   // Todo se valida con las reglas compartidas de crix-avatar.js, se guarda en room.avatars (para quien entra tarde) y se replica.
 
 
@@ -4854,7 +4859,7 @@ function serializeRoom(room) {
   const runtimeParts = [], changedParts = [];
   for (const part of Object.values(room.worldParts || {})) {
     if (!part || part.type === 'Spawn') continue;
-    if (!room.basePartIds.has(part.id)) runtimeParts.push(part);
+    if (!room.baseIds.has(part.id)) runtimeParts.push(part);
     else if (room.changedPartIds.has(part.id)) changedParts.push(part);
   }
   const npcAvatars = {};
@@ -4895,15 +4900,15 @@ function restoreRoomFromSnapshot(room) {
   if (Date.now() - (snap.at || 0) > ROOM_SNAP_TTL) return;
   try {
     const parts = room.worldParts;
-    for (const raw of snap.removedParts || []) { const id = String(raw); delete parts[id]; if (room.basePartIds.has(id)) room.removedPartIds.add(id); }
+    for (const raw of snap.removedParts || []) { const id = String(raw); delete parts[id]; if (room.baseIds.has(id)) room.removedPartIds.add(id); }
     for (const src of snap.changedParts || []) {
       const id = src && String(src.id);
-      if (!id || !room.basePartIds.has(id) || !parts[id]) continue;   // la pieza ya no existe en el mapa (se editó el juego): se ignora
+      if (!id || !room.baseIds.has(id) || !parts[id]) continue;   // la pieza ya no existe en el mapa (se editó el juego): se ignora
       parts[id] = normalizeRoomPart(id, src); room.changedPartIds.add(id);
     }
     for (const src of snap.runtimeParts || []) {
       const id = src && String(src.id);
-      if (!id || room.basePartIds.has(id)) continue;
+      if (!id || room.baseIds.has(id)) continue;
       parts[id] = normalizeRoomPart(id, src);
     }
     room.collectedIds = new Set((snap.collectedParts || []).map(String));

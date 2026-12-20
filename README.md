@@ -105,7 +105,7 @@ Dos módulos de cliente, `crix-post.js` (imagen) y `crix-engine.js` (movimiento,
 - **Hace reales los ajustes del Hub** que antes eran marcadores: *BloomEffect*, *SunRaysEffect*, *blur*, y el nuevo *AmbientOcclusion (SSAO)* (activado por defecto). La corrección de color (brillo/contraste/saturación) pasó del filtro CSS al shader con el mismo resultado (verificado contra `ctx.filter` del navegador).
 - **Calidad:** Configuración → **Gráficos** (*Automática*, *Ultra*, *Alta*, *Media*, *Clásica*) o `localStorage.setItem('crix_post', 'auto|ultra|high|medium|off')`; `?post=off` en la dirección lo apaga. *Automática* usa un gobernador que sube/baja la **resolución interna** (100 % → 50 %) y el nivel de efectos para sostener ~60 FPS, con histéresis y «prohibiciones» crecientes para no oscilar. `crix_gfx=high` limita el tope a *Alta*.
 - **Seguridad:** sin WebGL2 / half-float, con un shader que no compila, con un error en pleno juego o con la pantalla negra, se apaga solo (y la corrección de color vuelve al filtro CSS).
-- **Límites conocidos:** el SSAO se desvanece entre ~24 y 65 studs (lejos la profundidad pierde precisión); las piezas transparentes no escriben profundidad (no ocluyen AO ni rayos); FXAA reemplaza al MSAA del canvas; el editor no usa el post-proceso.
+- **Límites conocidos:** el SSAO se desvanece entre ~24 y 65 unidades (lejos la profundidad pierde precisión); las piezas transparentes no escriben profundidad (no ocluyen AO ni rayos); FXAA reemplaza al MSAA del canvas; el editor no usa el post-proceso.
 
 ### Movimiento, cámara y mando (`crix-engine.js`)
 - **Interpolación del paso fijo:** la física sigue a 1/60 s (idéntica bit a bit), pero lo que se **dibuja** se interpola entre el paso anterior y el actual. En pantallas de 75/90/120/144 Hz desaparecen los tirones (a 144 Hz, de ~58 % de fotogramas quietos a 0). Los teletransportes y reapariciones no se interpolan.
@@ -271,7 +271,7 @@ Al instalar Crix como aplicación (o desde el navegador) aparece un aviso para *
 
 ## Funciones nativas del dispositivo para juegos (`device`)
 
-Los juegos pueden vibrar, mandar notificaciones y usar el resto de funciones nativas del teléfono, tablet o PC desde sus scripts. En un **LocalScript** (y en ▶ Probar) existe el objeto global `device` (también `game.device`); en un **juego HTML** es `Crix.device`. Todo devuelve una **promesa** (`false`/`null` si el dispositivo no lo soporta o la persona dijo que no), así que un juego nunca se rompe por una función que falte. `device.supports("vibrate")` y `device.capabilities` dicen qué hay; `device.info` trae `platform`, `standalone`, `touch`, `language`, `screen`…
+Los juegos pueden vibrar, mandar notificaciones y usar el resto de funciones nativas del teléfono, tablet o PC desde sus scripts. En un **ScriptCliente** (y en ▶ Probar) existe el objeto global `device` (también `game.device`); en un **juego HTML** es `Crix.device`. Todo devuelve una **promesa** (`false`/`null` si el dispositivo no lo soporta o la persona dijo que no), así que un juego nunca se rompe por una función que falte. `device.supports("vibrate")` y `device.capabilities` dicen qué hay; `device.info` trae `platform`, `standalone`, `touch`, `language`, `screen`…
 
 ```js
 function onStart() {
@@ -315,7 +315,7 @@ await device.notify("Tu cosecha está lista", { body: "Volvé a jugar", tag: "co
 
 - `notify` usa el service worker (`registration.showNotification`), así que funciona en Android con la app instalada; en **iPhone/iPad** solo con la app instalada (iOS 16.4+). Son avisos **locales**: se muestran mientras Crix está abierto o en segundo plano. Para avisar con Crix cerrado hace falta Web Push desde el servidor (ver *Notificaciones (PWA)*).
 - `notificationclick` se entrega si Crix sigue abierto o en segundo plano; si el toque abre Crix desde cero, el juego se abre pero el evento no se repite.
-- Un **Script de servidor** no tiene `device` (corre en el servidor). Para vibrar a un jugador: `game.fireClient(jugador, "vibrar", [200])` en el servidor y `game.onServerEvent("vibrar", p => device.vibrate(p))` en un LocalScript.
+- Un **Script de servidor** no tiene `device` (corre en el servidor). Para vibrar a un jugador: `game.fireClient(jugador, "vibrar", [200])` en el servidor y `game.onServerEvent("vibrar", p => device.vibrate(p))` en un ScriptCliente.
 - No incluido a propósito: cámara/micrófono en bruto, Bluetooth, USB, serie, NFC y MIDI (requieren selector de dispositivo, solo existen en algunos navegadores y tienen riesgos de privacidad que merecen su propio permiso).
 - Archivos: `crix-native.js` (nuevo; ejecuta las operaciones en la página), `index.html` (objeto `device` del worker, puente de comandos, `Crix.device`, editor y ejemplos), `service-worker.js` (pasa los datos del toque a la página), `server.js` (publica `/crix-native.js`).
 
@@ -467,20 +467,20 @@ Cada pieza tiene un **Comportamiento**: ☠ lava/daño, ⬆ trampolín, 🚩 che
 
 ### Editor de GUI
 
-**🖼 GUI** abre un editor visual (arrastrar, redimensionar, flechas para ajustar, Ctrl+D duplica, Supr borra) con Marcos, Textos, Botones, **Botones con imagen** (imagen propia + texto opcional + las mismas acciones que un Botón; se hunden al presionar y se aclaran al pasar el mouse; `gui.get("Nombre").onClick(fn)` también funciona), Imágenes, Barras de progreso y Cajas de texto, varias pantallas por juego y plantillas (HUD, menú, contador con script). Los textos admiten `{coins}`, `{health}`, `{maxHealth}`, `{deaths}` y `{time}`; una Barra puede enlazarse a la vida; un Botón puede mostrar/ocultar pantallas, teletransportar, reaparecer, mostrar un mensaje o salir, sin escribir código. Los elementos se controlan desde un `LocalScript` con `gui.get("Nombre")`. Las imágenes se guardan dentro del proyecto (máx. ~380 KB) y el texto nunca se interpreta como HTML.
+**🖼 GUI** abre un editor visual (arrastrar, redimensionar, flechas para ajustar, Ctrl+D duplica, Supr borra) con Marcos, Textos, Botones, **Botones con imagen** (imagen propia + texto opcional + las mismas acciones que un Botón; se hunden al presionar y se aclaran al pasar el mouse; `gui.get("Nombre").onClick(fn)` también funciona), Imágenes, Barras de progreso y Cajas de texto, varias pantallas por juego y plantillas (HUD, menú, contador con script). Los textos admiten `{coins}`, `{health}`, `{maxHealth}`, `{deaths}` y `{time}`; una Barra puede enlazarse a la vida; un Botón puede mostrar/ocultar pantallas, teletransportar, reaparecer, mostrar un mensaje o salir, sin escribir código. Los elementos se controlan desde un `ScriptCliente` con `gui.get("Nombre")`. Las imágenes se guardan dentro del proyecto (máx. ~380 KB) y el texto nunca se interpreta como HTML.
 
 ### Editor de código
 
 Resaltado de sintaxis, autocompletado de la API (Ctrl+Espacio), plantillas (`onStart`, `onTouched`…), autoindentado, cierre automático de paréntesis/comillas, Tab/Shift+Tab, Ctrl+/ para comentar, Ctrl+S guardar, Ctrl+Enter ejecutar, chequeo de sintaxis en vivo, ejemplos listos y un panel **📖 API** con la documentación.
 
-El lenguaje con ejecución completa es **JavaScript**. En el modo **Probar** del editor, los scripts corren en un Web Worker local. En una partida publicada, los `Script` corren una sola vez por instancia en `script-runner.js`, un proceso aparte con un isolate de V8; los `LocalScript` siguen corriendo en cada navegador. `onStart(player, players)` inicia el script, `onUpdate(dt, player, players)` corre hasta 20 veces por segundo mientras hay jugadores y `onStop(player, players)` se llama al cerrar la instancia. Los cambios de mundo del servidor se validan, se replican a todos los jugadores de esa instancia y se envían como estado inicial a quienes entran más tarde. Partidas distintas mantienen estados distintos. `ModuleScript` se carga con `require("Nombre")` o `require("id")`; `task.wait(segundos)` y `task.delay(segundos, fn)` permiten programar trabajo dentro del ciclo del servidor. Los `LocalScript` (y los `Script` en ▶ Probar) disponen además de: `gui` (`gui.get(nombre).text/.visible/.value/.onClick(fn)/.onSubmit(fn)`, `gui.show/hide/toast`), `localPlayer` (`setSpeed`, `setJump`, `teleport`, `damage`, `heal`, `setHealth`, `kill`, `addCoins`, `setCheckpoint`, `say`, y las propiedades `health`, `maxHealth`, `coins`, `deaths`, `position`), eventos (`game.onTouched(pieza, fn)`, `game.onKey(tecla, fn)`, `game.on("died"|"won"|"coin", fn)`), `task.every(segundos, fn)` / `task.cancel(id)`, `time()` y `math.lerp/clamp/dist/tan/atan2/log/exp/sign`. Los `Script` de servidor no tienen `gui`, `localPlayer` ni teclas: para eso son los `LocalScript`.
+El lenguaje con ejecución completa es **JavaScript**. En el modo **Probar** del editor, los scripts corren en un Web Worker local. En una partida publicada, los `Script` corren una sola vez por instancia en `script-runner.js`, un proceso aparte con un isolate de V8; los `ScriptCliente` siguen corriendo en cada navegador. `onStart(player, players)` inicia el script, `onUpdate(dt, player, players)` corre hasta 20 veces por segundo mientras hay jugadores y `onStop(player, players)` se llama al cerrar la instancia. Los cambios de mundo del servidor se validan, se replican a todos los jugadores de esa instancia y se envían como estado inicial a quienes entran más tarde. Partidas distintas mantienen estados distintos. `Modulo` se carga con `require("Nombre")` o `require("id")`; `task.wait(segundos)` y `task.delay(segundos, fn)` permiten programar trabajo dentro del ciclo del servidor. Los `ScriptCliente` (y los `Script` en ▶ Probar) disponen además de: `gui` (`gui.get(nombre).text/.visible/.value/.onClick(fn)/.onSubmit(fn)`, `gui.show/hide/toast`), `localPlayer` (`setSpeed`, `setJump`, `teleport`, `damage`, `heal`, `setHealth`, `kill`, `addCoins`, `setCheckpoint`, `say`, y las propiedades `health`, `maxHealth`, `coins`, `deaths`, `position`), eventos (`game.onTouched(pieza, fn)`, `game.onKey(tecla, fn)`, `game.on("died"|"won"|"coin", fn)`), `task.every(segundos, fn)` / `task.cancel(id)`, `time()` y `math.lerp/clamp/dist/tan/atan2/log/exp/sign`. Los `Script` de servidor no tienen `gui`, `localPlayer` ni teclas: para eso son los `ScriptCliente`.
 
 La API disponible incluye:
 
 ```js
 const id = game.createPart({
   name: "Plataforma",
-  type: "Block", // Block, Sphere, Cylinder, Wedge o TrussPart
+  type: "Block", // Block, Sphere, Cylinder, Wedge o Andamio
   position: { x: 0, y: 8, z: 0 },
   size: { x: 4, y: 1, z: 4 },
   color: "#5b8def",
@@ -498,26 +498,26 @@ const ground = workspace.findFirstChild("Suelo");
 
 Las piezas con `anchored: false` reciben gravedad del servidor; las piezas con `canCollide: false` atraviesan el escenario y el jugador. Las posiciones de piezas se sincronizan con los demás jugadores. La física actual resuelve gravedad y colisiones verticales sencillas; todavía no es un sistema físico completo. El proceso limita cada instancia a 8 `Script`, 500 piezas, 16 MB de memoria de isolate como referencia, 25 ms por evento y 20 instancias con scripts activas por proceso. Cada callback tiene presupuesto de CPU para que un bucle infinito no congele el servidor web.
 
-**Física realista (Rapier).** Las piezas con `anchored: false` y colisión se simulan con [Rapier](https://rapier.rs) (`crix-rigid.js`), el mismo código en el servidor y en la prueba local del Hub: rotación 3D completa (las cajas vuelcan y ruedan), masa = densidad × volumen, fricción de Coulomb y rebote por material, apilamiento estable, cuerpos que se duermen en reposo y detección continua de colisiones (nada atraviesa paredes finas). Formas: `Block`, `Sphere`, `Cylinder`, `Cone`, `Wedge` (casco convexo), `TrussPart` e `ImportedMesh` (caja de su tamaño). Una pieza anclada que un script mueve (plataforma, ascensor) arrastra y empuja lo que tiene encima. Propiedades opcionales de pieza: `density`, `friction`, `bounce`, `drag`, `gravityScale`. Un jugador que camina contra una pieza suelta la empuja con una fuerza limitada: las livianas ceden y las pesadas no. Para volver a la física clásica, el mapa define `physicsMode: "classic"` (también se usa si Rapier no cargó). Scripts de servidor: `setVelocity`, `addImpulse` y `getVelocity` siguen igual; la masa y la velocidad angular están en `worldPhysics.getMass/getAngularVelocity/setAngularVelocity`. Límites actuales: los jugadores colisionan con la caja que envuelve a una pieza que está girando (no con su forma exacta), y las piezas `ImportedMesh` usan una caja.
+**Física realista (Rapier).** Las piezas con `anchored: false` y colisión se simulan con [Rapier](https://rapier.rs) (`crix-rigid.js`), el mismo código en el servidor y en la prueba local del Hub: rotación 3D completa (las cajas vuelcan y ruedan), masa = densidad × volumen, fricción de Coulomb y rebote por material, apilamiento estable, cuerpos que se duermen en reposo y detección continua de colisiones (nada atraviesa paredes finas). Formas: `Block`, `Sphere`, `Cylinder`, `Cone`, `Wedge` (casco convexo), `Andamio` e `ImportedMesh` (caja de su tamaño). Una pieza anclada que un script mueve (plataforma, ascensor) arrastra y empuja lo que tiene encima. Propiedades opcionales de pieza: `density`, `friction`, `bounce`, `drag`, `gravityScale`. Un jugador que camina contra una pieza suelta la empuja con una fuerza limitada: las livianas ceden y las pesadas no. Para volver a la física clásica, el mapa define `physicsMode: "classic"` (también se usa si Rapier no cargó). Scripts de servidor: `setVelocity`, `addImpulse` y `getVelocity` siguen igual; la masa y la velocidad angular están en `worldPhysics.getMass/getAngularVelocity/setAngularVelocity`. Límites actuales: los jugadores colisionan con la caja que envuelve a una pieza que está girando (no con su forma exacta), y las piezas `ImportedMesh` usan una caja.
 
 **Física y contactos en el servidor.** La gravedad de las piezas con `anchored: false` corre en `world-physics.js` a 60 pasos por segundo (los mismos valores que el cliente) y usa la caja de cada pieza tal como se dibuja: con su rotación y con el origen real de cada forma (la cuña tiene el origen en la base). Una pieza apoyada acompaña a su soporte, así que ascensores y plataformas movidas con `updatePart` la llevan consigo; si un script cambia a mano la posición de una pieza dinámica, se descarta su velocidad. Los `Script` pueden enterarse de los choques:
 
 ```js
 game.onTouched("Lava", (jugador, info) => { });   // jugador es null si la toca otra pieza
 game.onTouchEnded("Lava", (jugador, info) => { });
-game.onImpact("Caja", info => { }, 5);            // solo golpes de al menos 5 studs/s (por defecto 2)
+game.onImpact("Caja", info => { }, 5);            // solo golpes de al menos 5 u/s (por defecto 2)
 const caja = game.getPart("Caja");                // estado actual, también por id
 ```
 
-`info` trae `speed` (velocidad relativa en studs/s; en un aterrizaje es la velocidad exacta de caída), `normal` (de la otra pieza hacia esta), `velocity` (relativa), `part` y `other` (`{ kind: "player" | "part", name, x, y, z… }`). Los toques se calculan solo para las piezas que algún script registró por nombre o id, usan la caja barrida entre ticks (una bala rápida no atraviesa una pared fina; un salto de más de 16 studs en un tick se considera teletransporte) y no se disparan por solapamientos que ya existían al crear la pieza. Los jugadores que llegan a `onUpdate` incluyen `velocity`, `height`, `size` y `bounds` (el origen `x, y, z` está en los pies).
+`info` trae `speed` (velocidad relativa en u/s; en un aterrizaje es la velocidad exacta de caída), `normal` (de la otra pieza hacia esta), `velocity` (relativa), `part` y `other` (`{ kind: "player" | "part", name, x, y, z… }`). Los toques se calculan solo para las piezas que algún script registró por nombre o id, usan la caja barrida entre ticks (una bala rápida no atraviesa una pared fina; un salto de más de 16 unidades en un tick se considera teletransporte) y no se disparan por solapamientos que ya existían al crear la pieza. Los jugadores que llegan a `onUpdate` incluyen `velocity`, `height`, `size` y `bounds` (el origen `x, y, z` está en los pies).
 
-**Límites actuales:** JavaScript es el lenguaje con soporte completo. CrixScript conserva una conversión básica de sintaxis tipo Lua; no es un intérprete completo. Los `Script` sí se ejecutan en el servidor y replican el mundo de su instancia; `LocalScript` es local, por lo que el estado que crean (GUI, monedas, piezas creadas por un LocalScript) es de cada jugador y no se comparte con los demás. Todavía no hay `RemoteEvent` reales entre cliente y servidor, animaciones personalizadas guardables (el almacenamiento persistente existe como `game.getDataStore`, ver *DataStore, fetch y NPC en movimiento*); los elementos *Sound*, *Bloom*, *Blur* y *SunRays* del Explorador son marcadores. `ServerScriptService` y `LocalScriptService` distinguen el tipo de ejecución, aunque la jerarquía de servicios todavía es básica. `isolated-vm` limita memoria y tiempo, pero ejecutar código público requiere mantener Node y el módulo nativo actualizados; para alojar scripts de personas desconocidas a gran escala conviene correr `script-runner.js` en un contenedor sin privilegios separado del servidor web. Esto todavía no incluye todas las capacidades de Roblox Studio o Unity, ni intérpretes para todos los lenguajes, binario o ensamblador.
+**Límites actuales:** JavaScript es el lenguaje con soporte completo. CrixScript conserva una conversión básica de sintaxis tipo Lua; no es un intérprete completo. Los `Script` sí se ejecutan en el servidor y replican el mundo de su instancia; `ScriptCliente` es local, por lo que el estado que crean (GUI, monedas, piezas creadas por un ScriptCliente) es de cada jugador y no se comparte con los demás. Todavía no hay `Senal` reales entre cliente y servidor, animaciones personalizadas guardables (el almacenamiento persistente existe como `game.getDataStore`, ver *DataStore, fetch y NPC en movimiento*); los elementos *Sound*, *Bloom*, *Blur* y *SunRays* del Explorador son marcadores. `ScriptsServidor` y `ScriptsCliente` distinguen el tipo de ejecución, aunque la jerarquía de servicios todavía es básica. `isolated-vm` limita memoria y tiempo, pero ejecutar código público requiere mantener Node y el módulo nativo actualizados; para alojar scripts de personas desconocidas a gran escala conviene correr `script-runner.js` en un contenedor sin privilegios separado del servidor web. Esto todavía no incluye todas las capacidades de Roblox Studio o Unity, ni intérpretes para todos los lenguajes, binario o ensamblador.
 
 Hay un solo tipo de NPC (🧍 Personaje) y es el mismo cuerpo que el del jugador; se construye como humanoide 3D con articulaciones básicas y animación procedural; todavía no hay editor visual de rigging, huesos ni animación (ver *Lo que todavía no existe en avatares y NPC*).
 
 ### Asistente de IA en Crix Hub
 
-El botón **🤖 Asistente** de Crix Hub abre una ventana flotante (se mueve, se redimensiona, se minimiza y se cierra; recuerda su posición) donde se le pide al modelo que edite el proyecto abierto: **piezas** (crear, modificar, borrar), **scripts** (crear o reescribir `Script`, `LocalScript` y `ModuleScript`), **iluminación**, **ajustes del juego**, **pantallas de GUI** y el nombre del proyecto. Los cambios se aplican directo en el editor, por el mismo camino que los cambios manuales: se pueden deshacer con Ctrl+Z (o con el botón *Deshacer estos cambios* del chat), viajan por el modo equipo y se guardan con 💾. No se guarda nada en el servidor hasta que la persona guarda. El asistente ve el estado actual del proyecto (piezas, scripts, ajustes, GUI) en cada mensaje.
+El botón **🤖 Asistente** de Crix Hub abre una ventana flotante (se mueve, se redimensiona, se minimiza y se cierra; recuerda su posición) donde se le pide al modelo que edite el proyecto abierto: **piezas** (crear, modificar, borrar), **scripts** (crear o reescribir `Script`, `ScriptCliente` y `Modulo`), **iluminación**, **ajustes del juego**, **pantallas de GUI** y el nombre del proyecto. Los cambios se aplican directo en el editor, por el mismo camino que los cambios manuales: se pueden deshacer con Ctrl+Z (o con el botón *Deshacer estos cambios* del chat), viajan por el modo equipo y se guardan con 💾. No se guarda nada en el servidor hasta que la persona guarda. El asistente ve el estado actual del proyecto (piezas, scripts, ajustes, GUI) en cada mensaje.
 
 El servidor no ejecuta el modelo: reenvía la conversación a cualquier endpoint compatible con la API de OpenAI (`/v1/chat/completions`) y la clave queda en el servidor. Variables de entorno:
 
@@ -542,24 +542,46 @@ El asistente no usa *tool calling* nativo: el modelo escribe bloques ` ```crix:a
 Al ser un modelo sin filtros, cualquier persona con sesión podría usarlo para generar lo que quiera dentro de sus propios proyectos: el asistente está abierto a todas las cuentas, sin límite de pedidos por persona.
 
 
-## Objetos estilo Roblox, uniones y Output
+## Nombres y unidad de medida
 
-Crix Hub ahora tiene un modelo de objetos parecido al de Roblox Studio. **Nada trae comportamiento propio**: todo se programa con Scripts.
+Crix usa nombres propios (no los de otros motores) y una escala pensada para ser realista.
 
-**Menú 🧩 Objetos** (barra del Hub, junto a NPC): inserta `Model`, `Folder`, `Humanoid` (solo datos), `Attachment`, uniones (`Weld`, `WeldConstraint`, `Motor6D`, `Hinge`, `BallSocket`, `Prismatic`, `Rod`, `Rope`, `Spring`), luces (`PointLight`, `SpotLight`, `SurfaceLight`) y efectos (`ParticleEmitter`, `Fire`, `Smoke`, `Sparkles`). Para uniones, luces y efectos primero se selecciona la pieza (Part0 / padre). Al elegir Part1 en el inspector la unión conserva la pose actual (nada salta).
+**Unidad.** No hay «studs»: la unidad se llama **unidad** (`u`). **1 u ≈ 0,57 m**, así que el avatar (3,05 u de alto) mide unos 1,75 m. Velocidades en `u/s`, gravedad 64,8 `u/s²`. Es solo el nombre y la equivalencia: la física y los juegos guardados no cambian.
 
-**NPC = Model.** Los NPC de la biblioteca ya no son una pieza con IA: son un `Model` con el esqueleto completo del avatar: HumanoidRootPart + 25 piezas (Hips, Spine, Chest, Neck, Head, Jaw, Teeth, EyeL/R, ShoulderL/R, UpperArmL/R, LowerArmL/R, HandL/R, UpperLegL/R, LowerLegL/R, FootL/R, ToesL/R) unidas por 25 `Motor6D` con el nombre del hueso. Las 16 piezas del cuerpo usan la malla real de `crix-avatar.glb` (propiedad de pieza `avatarMesh`) y un `Humanoid` con sus valores. No caminan, no tienen vida ni dañan: eso lo escribe el script. Los mapas viejos con `isNPC` se convierten solos a Model al abrirlos o jugarlos (nombre, posición, color y vida pasan al Model/Humanoid; ya no hay IA). Los personajes se insertan desde 🧩 Objetos → Personajes y viven dentro de Workspace como cualquier Model.
+**Nombres.** Los juegos guardados con los nombres anteriores se convierten solos al cargarlos (`crix-names.js`, en el navegador y en el servidor), y los scripts viejos siguen funcionando (`game.motor6d`, `game.weld`, `game.createJoint('Motor6D', …)`, `workspace`, `HumanoidRootPart` y `humanoid` se traducen a los nombres nuevos).
 
-**El jugador también es un Model.** Cada jugador tiene el mismo Model que un NPC: `HumanoidRootPart` + 25 piezas con los nombres de los huesos del avatar + 25 `Motor6D` + `Humanoid`. Desde un Script de servidor (`game.getModel("NombreOId")`) o un LocalScript (`game.getModel("me")`) devuelve `{ id, name, isPlayer, userId, root, rootPart, parts:{Hips:"pp:<id>:Hips",…}, joints:{UpperArmL:"pj:<id>:UpperArmL",…}, humanoid:{Health,MaxHealth,WalkSpeed,JumpPower,HipHeight,DisplayName} }`. Las uniones del jugador se mueven con la misma API que las de cualquier Model: `game.updateJoint(model.joints.UpperArmL, { targetAngle: 1.2 })` (radianes; también `transform:{rx,ry,rz}` y `duration`), y el avatar se anima igual que antes (`playAnimation`, `setBone`, `setPose` siguen funcionando y se replican a todos). El cuerpo del jugador se dibuja con el esqueleto de `crix-avatar.js`, que es la misma tabla de huesos que usa el rig de los NPC.
+| Antes | Ahora |
+| --- | --- |
+| `Motor6D` | `Articulacion` (`game.articulacion(a, b, props)`) |
+| `Weld` / `WeldConstraint` | `Soldadura` / `SoldaduraFija` (`game.soldar(a, b)`) |
+| `Hinge` / `BallSocket` / `Prismatic` | `Bisagra` / `Rotula` / `Deslizador` |
+| `Rod` / `Rope` / `Spring` | `Varilla` / `Cuerda` / `Resorte` |
+| `Humanoid` | `Cuerpo` (en `game.getModel(...)`: `cuerpo`) |
+| `HumanoidRootPart` | `RaizCuerpo` |
+| `Part0` / `Part1` (uniones) | `PiezaA` / `PiezaB` |
+| `TrussPart` | `Andamio` |
+| `LocalScript` / `ModuleScript` / `RemoteEvent` | `ScriptCliente` / `Modulo` / `Senal` |
+| `Workspace` | `Mundo` (en scripts: `game.mundo.buscar(nombre)`, `game.mundo.piezas()`) |
+| `ServerScriptService` / `LocalScriptService` / `StarterPlayerScripts` / `ReplicatedStorage` | `ScriptsServidor` / `ScriptsCliente` / `ScriptsJugador` / `AlmacenCompartido` |
 
-**Propiedades de pieza** (sección «Propiedades Roblox» del inspector): Shape, Reflectance, CastShadow, CanCollide, CanTouch, CanQuery, CollisionGroup, Density, Friction, Elasticity, Drag, GravityScale, Massless, Locked, Tags y Attributes.
+## Objetos, uniones y Output
+
+Crix Hub tiene un modelo de objetos propio (ver *Nombres y unidad de medida* más abajo). **Nada trae comportamiento propio**: todo se programa con Scripts.
+
+**Menú 🧩 Objetos** (barra del Hub, junto a NPC): inserta `Model`, `Folder`, `Cuerpo` (solo datos), `Attachment`, uniones (`Soldadura`, `SoldaduraFija`, `Articulacion`, `Bisagra`, `Rotula`, `Deslizador`, `Varilla`, `Cuerda`, `Resorte`), luces (`PointLight`, `SpotLight`, `SurfaceLight`) y efectos (`ParticleEmitter`, `Fire`, `Smoke`, `Sparkles`). Para uniones, luces y efectos primero se selecciona la pieza (PiezaA / padre). Al elegir PiezaB en el inspector la unión conserva la pose actual (nada salta).
+
+**NPC = Model.** Los NPC de la biblioteca ya no son una pieza con IA: son un `Model` con el esqueleto completo del avatar: RaizCuerpo + 25 piezas (Hips, Spine, Chest, Neck, Head, Jaw, Teeth, EyeL/R, ShoulderL/R, UpperArmL/R, LowerArmL/R, HandL/R, UpperLegL/R, LowerLegL/R, FootL/R, ToesL/R) unidas por 25 `Articulacion` con el nombre del hueso. Las 16 piezas del cuerpo usan la malla real de `crix-avatar.glb` (propiedad de pieza `avatarMesh`) y un `Cuerpo` con sus valores. No caminan, no tienen vida ni dañan: eso lo escribe el script. Los mapas viejos con `isNPC` se convierten solos a Model al abrirlos o jugarlos (nombre, posición, color y vida pasan al Model/Cuerpo; ya no hay IA). Los personajes se insertan desde 🧩 Objetos → Personajes y viven dentro de Mundo como cualquier Model.
+
+**El jugador también es un Model.** Cada jugador tiene el mismo Model que un NPC: `RaizCuerpo` + 25 piezas con los nombres de los huesos del avatar + 25 `Articulacion` + `Cuerpo`. Desde un Script de servidor (`game.getModel("NombreOId")`) o un ScriptCliente (`game.getModel("me")`) devuelve `{ id, name, isPlayer, userId, root, rootPart, parts:{Hips:"pp:<id>:Hips",…}, joints:{UpperArmL:"pj:<id>:UpperArmL",…}, humanoid:{Health,MaxHealth,WalkSpeed,JumpPower,HipHeight,DisplayName} }`. Las uniones del jugador se mueven con la misma API que las de cualquier Model: `game.updateJoint(model.joints.UpperArmL, { targetAngle: 1.2 })` (radianes; también `transform:{rx,ry,rz}` y `duration`), y el avatar se anima igual que antes (`playAnimation`, `setBone`, `setPose` siguen funcionando y se replican a todos). El cuerpo del jugador se dibuja con el esqueleto de `crix-avatar.js`, que es la misma tabla de huesos que usa el rig de los NPC.
+
+**Propiedades de pieza** (sección «Propiedades de la pieza» del inspector): Shape, Reflectance, CastShadow, CanCollide, CanTouch, CanQuery, CollisionGroup, Density, Friction, Elasticity, Drag, GravityScale, Massless, Locked, Tags y Attributes.
 
 **🔗 Uniones** (botón de la barra) prueba motores y bisagras en el editor y al parar vuelve todo a su sitio. **🩺 Revisar** busca uniones rotas, modelos sin PrimaryPart, nombres repetidos, etc.
 
-**API de scripts** (Script de servidor, LocalScript y ▶ Probar):
+**API de scripts** (Script de servidor, ScriptCliente y ▶ Probar):
 ```js
 const npc = game.getModel("Guardia");          // { id, name, root, rootPart, parts:{nombre:id}, joints:{nombre:id}, humanoid:{Health,…} }
-const j = game.createJoint("Motor6D", a, b, { axis: "y", mode: "velocity", angularVelocity: 3 });
+const j = game.createJoint("Articulacion", a, b, { axis: "y", mode: "velocity", angularVelocity: 3 });
 game.updateJoint(npc.joints["UpperArmL"], { mode: "servo", targetAngle: 1.2, maxVelocity: 20 });
 game.destroyJoint(j);   game.weld(a, b);   game.motor6d(a, b, props);
 game.setAttribute(id, "equipo", "rojo");   game.getAttribute(id, "equipo");
@@ -574,7 +596,7 @@ Archivos nuevos: `crix-joints.js`, `crix-objects.js`, `crix-fx.js`, `crix-ext.js
 
 Todo lo que cambia en una partida online se ve igual para todos los jugadores de la instancia:
 
-- **Piezas con física** (`anchored:false`): el servidor simula y emite un único paquete `world_delta` por tick (20 Hz) con todas las piezas que se movieron. El cliente **interpola** hacia esas posiciones a 60 Hz (`_stepNetInterp`), así que si alguien empuja una caja, una esfera rueda o un script mueve una plataforma, los demás lo ven fluido y no a saltos. Los saltos grandes (más de 12 studs) y el snapshot inicial se colocan directamente.
+- **Piezas con física** (`anchored:false`): el servidor simula y emite un único paquete `world_delta` por tick (20 Hz) con todas las piezas que se movieron. El cliente **interpola** hacia esas posiciones a 60 Hz (`_stepNetInterp`), así que si alguien empuja una caja, una esfera rueda o un script mueve una plataforma, los demás lo ven fluido y no a saltos. Los saltos grandes (más de 12 unidades) y el snapshot inicial se colocan directamente.
 - **Resincronización de seguridad:** cada 2 s el servidor manda `world_sync` con la posición autoritativa de las piezas con física; el cliente corrige suavemente las que ya tiene. Nunca crea piezas nuevas por esta vía.
 - **Jugadores nuevos** reciben el estado actual (`room_state`): piezas movidas, creadas/destruidas por scripts y coleccionables ya recogidos.
 - **Coleccionables compartidos** (`behavior: coin`): el cliente avisa con `part_collect`; el servidor valida que la pieza exista, que no esté recogida y que el jugador esté cerca, y avisa al resto con `part_collected`. La moneda desaparece para todos y no reaparece para quien entra después.
@@ -583,18 +605,18 @@ Todo lo que cambia en una partida online se ve igual para todos los jugadores de
 ## Motor de físicas y scripts (v2)
 
 ### Físicas
-- **Jugador a paso fijo (60 Hz):** el movimiento ya no depende de los FPS (antes iba más rápido en monitores de 120/144 Hz). Incluye aceleración, inercia en el aire, *coyote time* y salto guardado, subida automática de escalones (hasta 0.7 studs), deslizamiento por las paredes (ya no se queda pegado), plataformas móviles que llevan al jugador, y las cajas de colisión solo se recalculan cuando una pieza se mueve.
+- **Jugador a paso fijo (60 Hz):** el movimiento ya no depende de los FPS (antes iba más rápido en monitores de 120/144 Hz). Incluye aceleración, inercia en el aire, *coyote time* y salto guardado, subida automática de escalones (hasta 0.7 unidades), deslizamiento por las paredes (ya no se queda pegado), plataformas móviles que llevan al jugador, y las cajas de colisión solo se recalculan cuando una pieza se mueve.
 - **Piezas sueltas (`anchored:false`, servidor):** velocidad en los 3 ejes, fricción según material (hielo desliza, arena frena), rebote, arrastre, gravedad por pieza, choques con paredes y otras piezas, apilado, plataformas móviles que arrastran lo que llevan encima, y el jugador puede empujar piezas ligeras.
 - Propiedades por pieza (opcionales): `friction`, `bounce`, `drag` (0–1) y `gravityScale` (-5…5). Si no se indican, se usan los del material.
 - Los eventos de contacto (`onTouched`, etc.) ahora también se detectan en choques rápidos que ocurren entre dos ticks.
 
 ### Scripts de servidor (nuevas funciones de `game`)
-- Física: `setVelocity(id, v)`, `applyImpulse(id, v)`, `getVelocity(id)`, `setPhysics(id, {friction, bounce, drag, gravityScale})` (velocidades en studs/s).
+- Física: `setVelocity(id, v)`, `applyImpulse(id, v)`, `getVelocity(id)`, `setPhysics(id, {friction, bounce, drag, gravityScale})` (velocidades en u/s).
 - `raycast(origen, dirección, {maxDistance, ignore:[…], players:true})` → `{id, name, distance, point, normal}` o `null`.
 - `tween(id, {position, size, x, y, z, sx, sy, sz, rx, ry, rz, transparent}, segundos, easing, alTerminar)`; easings: `linear, quadIn, quadOut, quadInOut, sine, cubicOut, back, bounce`.
 - Búsqueda: `findParts(nombre|función)`, `getPartsByTag`, `addTag/removeTag/hasTag`, `getPartsInRadius`, `getPlayersInRadius`, `clonePart`, `destroyAfter`.
 - Jugadores: `onPlayerAdded(fn)`, `onPlayerRemoved(fn)` (o funciones globales `onPlayerAdded/onPlayerRemoved`), `teleportPlayer`, `launchPlayer`, `setPlayerSpeed`, `setPlayerJump`, `damagePlayer`, `healPlayer`, `setPlayerHealth`, `killPlayer`, `giveCoins`, `setPlayerCheckpoint`, `message`, `broadcast`.
-- Eventos entre cliente y servidor: en un LocalScript `game.fireServer("nombre", datos)` y `game.onServerEvent("nombre", fn)`; en el Script de servidor `game.onClientEvent("nombre", (jugador, datos) => …)`, `game.fireClient(jugador, "nombre", datos)` y `game.fireAllClients("nombre", datos)`. Límites: 4 KB por evento, 30/s por jugador. **Valida siempre los datos que llegan del cliente.**
+- Eventos entre cliente y servidor: en un ScriptCliente `game.fireServer("nombre", datos)` y `game.onServerEvent("nombre", fn)`; en el Script de servidor `game.onClientEvent("nombre", (jugador, datos) => …)`, `game.fireClient(jugador, "nombre", datos)` y `game.fireAllClients("nombre", datos)`. Límites: 4 KB por evento, 30/s por jugador. **Valida siempre los datos que llegan del cliente.**
 - Eventos entre scripts: `game.on(nombre, fn)` / `game.emit(nombre, …)`.
 - Temporizadores: `task.every(segundos, fn)`, `task.cancel(id)`, `task.spawn(fn)`; `task.delay` devuelve un id.
 - Utilidades: `Vector3.new(x,y,z)` (add, sub, mul, dot, cross, lerp, distance, magnitude, unit), `math.lerp/clamp/dist/round/random(a,b)`.
@@ -618,7 +640,7 @@ await puntos.remove(clave);
 await puntos.keys({ prefix: 'j_', limit: 50 });             // claves
 await puntos.top(10);                                       // [{key, value}] de mayor a menor entre los números (rankings)
 ```
-Límites: nombre de DataStore de 1–50 caracteres (letras, números, espacio, `. : _ -`), clave de 1–100, valor de 16 KB, 20 DataStores por juego, 5000 claves por DataStore, 1 MB por juego y 60 pedidos por segundo por instancia. Los errores rechazan la promesa; usá `try/catch`. El DataStore **no** existe en `LocalScript`: el cliente pide con `game.fireServer` y el servidor responde con `fireClient`. Lógica pura y probable en `datastore.js`.
+Límites: nombre de DataStore de 1–50 caracteres (letras, números, espacio, `. : _ -`), clave de 1–100, valor de 16 KB, 20 DataStores por juego, 5000 claves por DataStore, 1 MB por juego y 60 pedidos por segundo por instancia. Los errores rechazan la promesa; usá `try/catch`. El DataStore **no** existe en `ScriptCliente`: el cliente pide con `game.fireServer` y el servidor responde con `fireClient`. Lógica pura y probable en `datastore.js`.
 
 **fetch: HTTP/HTTPS saliente.**
 ```js
@@ -637,8 +659,8 @@ Nunca pongas claves secretas de API dentro de un script: cualquiera que pueda ed
 
 **NPC en movimiento.** Se identifican por el nombre exacto del editor (o su id).
 ```js
-const mov = game.moveNpc('Guardia', { x: 20, z: -5 }, { speed: 8 });  // camina en línea recta (studs/s; 8 por defecto)
-print(mov.eta, mov.distance);                                         // segundos y studs que le faltan
+const mov = game.moveNpc('Guardia', { x: 20, z: -5 }, { speed: 8 });  // camina en línea recta (u/s; 8 por defecto)
+print(mov.eta, mov.distance);                                         // segundos y unidades que le faltan
 if (await mov.done) game.playAnimation('Guardia', 'wave');            // true al llegar, false si otra orden lo interrumpe (también opts.onArrive)
 game.teleportNpc('Guardia', { x: 0, z: 0 });                          // instantáneo
 game.stopNpc('Guardia');                                              // se frena donde está
@@ -657,7 +679,7 @@ async function onStart() {
 ```
 
 ### Avatares: huesos, cara y animaciones
-Todos los personajes (tu avatar, los demás jugadores y los NPC) usan el mismo esqueleto, definido en `crix-avatar.js` (se carga en el navegador y el servidor lo reutiliza para validar). Mide ~3.1 studs, igual que la caja de colisión.
+Todos los personajes (tu avatar, los demás jugadores y los NPC) usan el mismo esqueleto, definido en `crix-avatar.js` (se carga en el navegador y el servidor lo reutiliza para validar). Mide ~3.1 unidades, igual que la caja de colisión.
 
 - **24 huesos con jerarquía real**: `Hips → Spine → Chest → Neck → Head (+ Jaw, EyeL, EyeR)`, `ShoulderL/R → UpperArmL/R → LowerArmL/R → HandL/R`, `UpperLegL/R → LowerLegL/R → FootL/R → ToesL/R`. Rotar un hueso mueve todo lo que cuelga de él. También valen alias (`cabeza`, `brazoDer`, `manoIzq`, `pieDer`, `LeftArm`…).
 - **Un solo aspecto: el muñeco `crix-avatar.glb`** (el `Rigged_Crix_Rig.glb`: cabeza esférica negra, cuerpo blanco articulado de piezas rígidas). Se carga una vez con `GLTFLoader.js` y cada pieza se monta sobre su hueso lógico (con los brazos ya bajados, la T-pose del archivo no se usa), así que todas las animaciones, `setBone`, accesorios y la red funcionan igual que antes. Los avatares creados antes de que termine de cargar aparecen solos al estar listo el modelo; si el `.glb` no carga, se usa el muñeco básico de antes (`CrixAvatar.modelState()` dice `ready` o `failed`). También sin pelo (`FORCE_CLAY`).
@@ -684,7 +706,7 @@ game.moveNpc('Guardia', { x:10, z:5 }, { speed:8 });            // camina hasta 
 ```
 Constantes útiles: `game.BONES`, `game.ANIMATIONS`, `game.FACES`, `game.HAIRS`, `game.SHAPES`.
 
-**LocalScript / ▶ Probar**: `localPlayer.setBone(...)`, `localPlayer.setPose(...)`, `localPlayer.playAnimation(...)`, `setFace`, `setLook`, `addAccessory`, `removeAccessory`, `resetAvatar` controlan TU avatar y se replican a los demás (máx. 20 mensajes/s); `game.setBone(nombreNpc, ...)` en un LocalScript solo cambia lo que ves tú.
+**ScriptCliente / ▶ Probar**: `localPlayer.setBone(...)`, `localPlayer.setPose(...)`, `localPlayer.playAnimation(...)`, `setFace`, `setLook`, `addAccessory`, `removeAccessory`, `resetAvatar` controlan TU avatar y se replican a los demás (máx. 20 mensajes/s); `game.setBone(nombreNpc, ...)` en un ScriptCliente solo cambia lo que ves tú.
 
 **NPC**: ahora son personajes completos. Una parte NPC puede traer `look` (mismo formato que `setLook`); los NPC nuevos de la biblioteca ya traen uno. Los NPC pasean con un reloj compartido, así todos los jugadores los ven en el mismo lugar.
 
@@ -745,7 +767,7 @@ En la ficha de cada juego público hay un botón **📌 Acceso directo**: agrega
 - **Novedades como notificación** (push al PWA cuando la app no está a la vista; con la app abierta se ven como aviso en pantalla): comentario o respuesta en lo tuyo (y en hilos donde ya respondiste), me gusta, seguidor nuevo, juego/app/video/publicación nuevos de a quienes seguís o de tus amigos (lo +18 solo a quien puede abrirlo), te sumaron a un equipo, cambio de tu acceso +18, suspensión o reactivación de tu cuenta; además de lo que ya existía (mensajes, llamadas, solicitudes de amistad). Al tocar el aviso se abre el juego, video, foro o perfil correspondiente. Los avisos repetidos de lo mismo se reemplazan (mismo `tag`) en vez de apilarse.
 
 
-## Animador: prioridades por capa (estilo Roblox, pero por pieza)
+## Animador: prioridades por capa (por pieza)
 
 Cada capa de una animación tiene una **prioridad**: `Core 0 · Idle 1 · Movement 2 · Action 3 · Action2 4 · Action3 5 · Action4 6` (o cualquier número). Como cada pista anima *una pieza o unión*, la prioridad vale **pieza por pieza y canal por canal**: una capa `Action2` que mueve el brazo manda sobre el brazo, y las piernas siguen con la capa `Movement`.
 
@@ -778,9 +800,9 @@ Elementos de la cara (cada uno es su propia pista y se puede poner en otra capa/
 - **Seleccionar varias:** `Shift` (o `Ctrl`) + clic izquierdo en el visor o el Explorador. Shift + arrastrar sigue moviendo la cámara. En pantallas táctiles, el botón **☑ Multi** del visor hace que cada toque sume o quite.
 - **Un Model se selecciona entero** al tocar cualquiera de sus piezas, y el gizmo lo mueve/gira entero. Las piezas de un **Folder** se seleccionan de una en una: el Folder solo organiza. `Alt` + clic entra a una pieza de un Model; en el Explorador siempre se elige exactamente lo que tocás.
 - **Model y Folder sirven para cualquier cosa** (no solo personajes): se anidan entre sí y se arman con cualquier selección (piezas, otros Models, Folders). `game.getModel()` incluye las piezas y uniones de los Models anidados.
-- **Agrupar NO suelda.** Hacer un Model no une las piezas: siguen con físicas separadas. Para que se muevan juntas se pone una unión **dentro del Model**: con varias piezas elegidas, 🔗 Weld, 🧷 WeldConstraint, ⚙ Motor6D u «Otra unión…» (Hinge, BallSocket, Prismatic, Rod, Rope, Spring) crean una unión entre la **primera** pieza que elegiste (Part0) y cada una de las demás, conservando la pose. Si todas están en el mismo Model, la unión queda dentro de él.
+- **Agrupar NO suelda.** Hacer un Model no une las piezas: siguen con físicas separadas. Para que se muevan juntas se pone una unión **dentro del Model**: con varias piezas elegidas, 🔗 Soldadura, 🧷 SoldaduraFija, ⚙ Articulacion u «Otra unión…» (Bisagra, Rotula, Deslizador, Varilla, Cuerda, Resorte) crean una unión entre la **primera** pieza que elegiste (PiezaA) y cada una de las demás, conservando la pose. Si todas están en el mismo Model, la unión queda dentro de él.
 - **Barra del visor:** 🗂 Model · 📁 Folder · ⤴ Sacar del grupo · ⤓ Desagrupar · ⬡ Unir · ➖ Restar · ◐ Negar · uniones · ⧉ Duplicar · ✕ Borrar (todo con Ctrl+Z).
-- **Unión de piezas (como Roblox):** ⬡ **Unir** funde las piezas elegidas en una sola malla; las marcadas ◐ **negativas** (rojas translúcidas) se **restan** al unir. ➖ **Restar** = la primera menos todas las demás. El resultado es una pieza `ImportedMesh` que conserva color/material del primer positivo y **colisiona como su caja envolvente**. Límite de complejidad para que el editor no se cuelgue (si es demasiado, avisa). Las uniones de las piezas originales se quitan.
+- **Unión de piezas:** ⬡ **Unir** funde las piezas elegidas en una sola malla; las marcadas ◐ **negativas** (rojas translúcidas) se **restan** al unir. ➖ **Restar** = la primera menos todas las demás. El resultado es una pieza `ImportedMesh` que conserva color/material del primer positivo y **colisiona como su caja envolvente**. Límite de complejidad para que el editor no se cuelgue (si es demasiado, avisa). Las uniones de las piezas originales se quitan.
 - **Explorador:** árbol de Models y Folders anidados con sus piezas, uniones y objetos.
 
 ## Denunciar mensajes del chat cifrado, respuestas del foro y bloquear
@@ -828,20 +850,20 @@ Al volver, el cliente se reconecta solo a la misma sala y `join_game` la reconst
 ## Árbitro de predicciones (el servidor decide qué es real)
 
 Cada cliente simula en local las piezas sueltas para que se vean fluidas. Cuando esa predicción se aparta de lo último que dijo el
-servidor (más de 0,8 studs), el cliente lo informa (`pred_report`, ≤10/s, ≤24 piezas, con la hora del servidor estimada) y el servidor
+servidor (más de 0,8 unidades), el cliente lo informa (`pred_report`, ≤10/s, ≤24 piezas, con la hora del servidor estimada) y el servidor
 **decide cuál es el estado real**:
 
 1. Compara cada informe con lo que el servidor tenía *en ese instante* (historial de 1,5 s por pieza), no con el estado de ahora.
-2. Si coincide dentro de `CRIX_PRED_TOL` (1 stud por defecto), el cliente solo iba con retraso: el servidor tenía razón.
+2. Si coincide dentro de `CRIX_PRED_TOL` (1 unidad por defecto), el cliente solo iba con retraso: el servidor tenía razón.
 3. Si difiere, junta ~150 ms de informes de todos los jugadores y agrupa los que coinciden entre sí. Un grupo gana solo si tiene
    **más votos** que quienes apoyan al servidor (él mismo + los clientes que coinciden con él): un cliente solo nunca gana.
 4. Gana el servidor → `pred_verdict` solo a quienes divergieron (pieza, rotación y velocidad). Gana un grupo → el servidor adopta ese
    estado, resetea la pieza y lo manda a toda la sala. Las piezas unidas siguen a su raíz con la misma transformación.
 
-Se descartan informes de piezas ancladas, movidas por uniones, a más de 150 studs del jugador o con saltos de más de 60 studs.
+Se descartan informes de piezas ancladas, movidas por uniones, a más de 150 unidades del jugador o con saltos de más de 60 unidades.
 `CRIX_PRED_ARBITER=0` lo desactiva.
 
-**Sincronización de la predicción (sin «caídas repetidas»).** Un paquete del servidor siempre trae un estado pasado (la red tarda), así que una pieza que cae ya va más abajo en el cliente. El cliente guarda la trayectoria que predijo en los últimos ~1,5 s por pieza (`_ph` en `index.html`) y compara al servidor con **esa trayectoria**, no con la posición de ahora: si el servidor está sobre ella solo va con retraso y no se corrige nada (ni se informa al servidor). Solo lo que se sale más de 0,8 studs se corrige, **trasladando** la trayectoria (la pieza sigue su recorrido) y conservando la velocidad: el motor rígido recibe `keepVel` y mueve el cuerpo sin borrarle la velocidad (modo `shift` de `placeBody` en `crix-rigid.js`). Lo mismo vale para los `pred_verdict` del árbitro. Antes se la devolvía a la posición vieja del servidor y se la dejaba sin velocidad, y volvía a caer una y otra vez.
+**Sincronización de la predicción (sin «caídas repetidas»).** Un paquete del servidor siempre trae un estado pasado (la red tarda), así que una pieza que cae ya va más abajo en el cliente. El cliente guarda la trayectoria que predijo en los últimos ~1,5 s por pieza (`_ph` en `index.html`) y compara al servidor con **esa trayectoria**, no con la posición de ahora: si el servidor está sobre ella solo va con retraso y no se corrige nada (ni se informa al servidor). Solo lo que se sale más de 0,8 unidades se corrige, **trasladando** la trayectoria (la pieza sigue su recorrido) y conservando la velocidad: el motor rígido recibe `keepVel` y mueve el cuerpo sin borrarle la velocidad (modo `shift` de `placeBody` en `crix-rigid.js`). Lo mismo vale para los `pred_verdict` del árbitro. Antes se la devolvía a la posición vieja del servidor y se la dejaba sin velocidad, y volvía a caer una y otra vez.
 
 
 ## 🧍 Personaje con huesos, StarterCharacter forzado y Animate reemplazable

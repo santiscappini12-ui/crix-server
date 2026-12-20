@@ -28,7 +28,7 @@
   };
   const DEFAULTS = { crix_step_on: 'on', crix_step_vol: '30', crix_step_style: 'auto', crix_jump_on: 'on', crix_step_others: 'on' };
   const MASTER = 0.2;          // ganancia base: con el volumen por defecto (30 %) las pisadas quedan en ≈ −27 dBFS de pico (bajitas)
-  const STRIDE = 4.2;          // studs recorridos por pisada (≈3,3 pisadas/s a velocidad normal)
+  const STRIDE = 4.2;          // unidades recorridos por pisada (≈3,3 pisadas/s a velocidad normal)
   const MAX_VOICES_PER_S = 14; // tope de sonidos por segundo (evita saturar con muchos jugadores)
 
   let getCtx = () => null, getPref = k => null, setPrefHook = null;
@@ -109,7 +109,7 @@
     burst(c, t + 0.02, { type: 'bandpass', f: 1500, q: 0.4, dur: 0.14, vol: v * 0.3, att: 0.04 });
   }
   // Aterrizaje: dos pisadas juntas (los dos pies) y un golpe grave; más fuerte cuanto más rápida fue la caída
-  // (`impact` en studs por paso de 60 Hz: ≈0,35 un salto normal, 1 la caída máxima).
+  // (`impact` en unidades por paso de 60 Hz: ≈0,35 un salto normal, 1 la caída máxima).
   function land(material, impact) {
     if (!jumpOn() || impact < 0.08 || !budget()) return;
     const c = ctxReady(); if (!c) return;

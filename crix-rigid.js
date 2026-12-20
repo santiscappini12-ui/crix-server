@@ -8,7 +8,7 @@
 //   · masa real = densidad del material × volumen; los choques reparten el impulso según la masa;
 //   · fricción de Coulomb y restitución por material, apilamiento estable, sueño de cuerpos en reposo;
 //   · detección continua de colisiones (nada atraviesa paredes finas aunque vaya rápido);
-//   · formas: Block, Sphere, Cylinder, Cone, Wedge (casco convexo), TrussPart e ImportedMesh (caja de su tamaño);
+//   · formas: Block, Sphere, Cylinder, Cone, Wedge (casco convexo), Andamio e ImportedMesh (caja de su tamaño);
 //   · piezas ancladas que se mueven por script (plataformas, ascensores) arrastran y empujan lo que tienen encima.
 //
 // Si Rapier no está cargado todavía (o el mapa pide physicsMode:'classic'), world-physics.js usa el motor clásico.
@@ -18,8 +18,8 @@
   else root.CrixRigid = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const STEP = 1 / 60;
-  const GRAVITY = 64.8;              // studs/s² (0.018 por paso, igual que el motor clásico)
-  const MAX_SPEED = 180;             // studs/s
+  const GRAVITY = 64.8;              // u/s² (0.018 por paso, igual que el motor clásico)
+  const MAX_SPEED = 180;             // u/s
   const VOID_Y = -500;
   const MIN_SIZE = 0.05;
   const PLAYER_PUSH_MASS = 80;       // masa máxima que un jugador puede empujar «a pulso»
@@ -83,7 +83,7 @@
         const v = new Float32Array([-w, -c, -d, w, -c, -d, w, -c, d, -w, -c, d, -w, h - c, d, w, h - c, d]);
         return R.ColliderDesc.convexHull(v) || R.ColliderDesc.cuboid(sx / 2, sy / 2, sz / 2);
       }
-      case 'TrussPart': return R.ColliderDesc.cuboid(Math.max(MIN_SIZE / 2, sx * 0.125), sy / 2, Math.max(MIN_SIZE / 2, sz * 0.125));
+      case 'Andamio': return R.ColliderDesc.cuboid(Math.max(MIN_SIZE / 2, sx * 0.125), sy / 2, Math.max(MIN_SIZE / 2, sz * 0.125));
       default: return R.ColliderDesc.cuboid(sx / 2, sy / 2, sz / 2);   // Block, ImportedMesh, desconocidos
     }
   }
@@ -209,7 +209,7 @@
         const a = rs.byHandle.get(h1), b = rs.byHandle.get(h2); if (a === undefined || b === undefined) return;
         const ra = rs.bodies.get(a), rb = rs.bodies.get(b);
         const va = ra && ra.kind === 'dynamic' ? ra.v : { x: 0, y: 0, z: 0 }, vb = rb && rb.kind === 'dynamic' ? rb.v : { x: 0, y: 0, z: 0 };
-        landings.push({ a, b, speed: Math.hypot(va.x - vb.x, va.y - vb.y, va.z - vb.z) * STEP });   // en studs/paso, como el clásico
+        landings.push({ a, b, speed: Math.hypot(va.x - vb.x, va.y - vb.y, va.z - vb.z) * STEP });   // en u/paso, como el clásico
       });
     }
 
@@ -237,7 +237,7 @@
     return handled;
   }
 
-  // ── API para scripts (studs/s) ─────────────────────────────────────────────────────────────────
+  // ── API para scripts (u/s) ─────────────────────────────────────────────────────────────────
   const bodyOf = (room, id) => { const rec = room && room.rigid && room.rigid.bodies.get(id); return rec && rec.kind === 'dynamic' ? rec : null; };
   function getVelocity(room, id) { const r = bodyOf(room, id); if (!r) return null; const v = r.body.linvel(); return { x: v.x, y: v.y, z: v.z }; }
   function setVelocity(room, id, v) {
@@ -245,7 +245,7 @@
     const c = r.body.linvel(), f = (n, d) => (n === undefined ? d : clamp(num(n, d), -MAX_SPEED, MAX_SPEED));
     r.body.setLinvel({ x: f(v.x, c.x), y: f(v.y, c.y), z: f(v.z, c.z) }, true); return true;
   }
-  function addImpulse(room, id, v) {   // v en studs/s de cambio de velocidad (como en el clásico), independiente de la masa
+  function addImpulse(room, id, v) {   // v en u/s de cambio de velocidad (como en el clásico), independiente de la masa
     const r = bodyOf(room, id); if (!r) return false;
     const c = r.body.linvel();
     r.body.setLinvel({ x: clamp(c.x + num(v.x, 0), -MAX_SPEED, MAX_SPEED), y: clamp(c.y + num(v.y, 0), -MAX_SPEED, MAX_SPEED), z: clamp(c.z + num(v.z, 0), -MAX_SPEED, MAX_SPEED) }, true); return true;

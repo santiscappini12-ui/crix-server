@@ -20,6 +20,7 @@ const rooms = new Map();
 const MAX_ROOMS = Infinity;
 const CrixAvatar = require('./crix-avatar.js');
 const CrixObjects = require('./crix-objects.js');
+const CrixNames = require('./crix-names.js');   // nombres de Crix + alias de los nombres anteriores
 const scriptFetch = require('./script-fetch');
 const MAX_SCRIPTS_PER_ROOM = Infinity;
 const MAX_SOURCE_CHARS = Infinity;
@@ -52,12 +53,12 @@ function finite(value, fallback = 0, min = -10000, max = 10000) {
 function normalizePart(id, source = {}) {
   const position = source.position || {};
   const size = source.size || {};
-  const types = ['Block','Sphere','Cylinder','Wedge','TrussPart','Spawn','ImportedMesh'];
+  const types = ['Block','Sphere','Cylinder','Wedge','Andamio','Spawn','ImportedMesh'];
   const materials = ['SmoothPlastic','Plastic','Brick','Wood','WoodPlanks','Metal','DiamondPlate','Neon','Glass','Ice','Grass','Sand','Concrete','Rock','Marble','Cobblestone','Fabric'];
-  const type=types.includes(source.type)?source.type:'Block';
+  const srcType=CrixNames.canonPartType(source.type), type=types.includes(srcType)?srcType:'Block';
   const color = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(source.color || '')) ? String(source.color) : '#5b8def';
   const part={
-    id:String(id).slice(0,120), name:String(source.name || 'Part').slice(0,80),
+    id:String(id).slice(0,120), name:String(source.name || 'Pieza').slice(0,80),
     type,
     x:finite(source.x ?? position.x ?? position.X),
     y:finite(source.y ?? position.y ?? position.Y),
@@ -96,7 +97,7 @@ function normalizePlayers(players) {
     x:finite(player.x), y:finite(player.y), z:finite(player.z), ry:finite(player.ry,-0,-1000,1000),
     position:{x:finite(player.x),y:finite(player.y),z:finite(player.z)}, rotationY:finite(player.ry),
     moving:!!player.moving, onGround:!!player.onGround,
-    // Velocidad estimada (studs/s) y caja del jugador (el origen x,y,z está en los pies; mide 1 × 3.05 × 1).
+    // Velocidad estimada (u/s) y caja del jugador (el origen x,y,z está en los pies; mide 1 × 3.05 × 1).
     velocity:{x:finite(player.vx,0,-1e4,1e4),y:finite(player.vy,0,-1e4,1e4),z:finite(player.vz,0,-1e4,1e4)},
     height:PLAYER_HEIGHT, size:{x:2*PLAYER_HALF_W,y:PLAYER_HEIGHT,z:2*PLAYER_HALF_W},
     bounds:{min:{x:finite(player.x)-PLAYER_HALF_W,y:finite(player.y),z:finite(player.z)-PLAYER_HALF_W},max:{x:finite(player.x)+PLAYER_HALF_W,y:finite(player.y)+PLAYER_HEIGHT,z:finite(player.z)+PLAYER_HALF_W}},
@@ -167,7 +168,7 @@ function emitSceneCommand(room, command, payload) {
       for (const key of ['part0','part1']) if (!room.parts.has(String(data[key] || ''))) throw new Error('Unión: no existe ' + key + ' («' + String(data[key] || '') + '»)');
       const suffix = room.instanceId.replace(/[^a-z0-9]/ig,'').slice(-12) || 'room';
       const jid = 'sjoint-' + suffix + '-' + (++room.nextJointId);
-      room.joints.set(jid, { id:jid, class:String(data.class || 'Weld') });
+      room.joints.set(jid, { id:jid, class:String(data.class || 'Soldadura') });
       queueCommand(room, command, ++room.cmdSeq, { id:jid, data });
       return jid;
     }
@@ -214,16 +215,16 @@ function emitSceneCommand(room, command, payload) {
 
 // Código que se evalúa dentro del aislamiento (no tiene acceso al servidor): Vector3, math ampliado, tweens, raycast,
 // eventos de jugadores, eventos remotos cliente↔servidor y control de jugadores. No usar acentos graves ni ${} aquí.
-// APIs que solo existen en el cliente (LocalScript). En un Script de servidor dan un error claro en vez de "x is not defined".
+// APIs que solo existen en el cliente (ScriptCliente). En un Script de servidor dan un error claro en vez de "x is not defined".
 const CLIENT_ONLY_STUBS = String.raw`
-    const __clientOnly = (what, hint) => new Error(what + ' es solo del cliente: este es un Script (corre en el servidor). Movelo a un LocalScript' + (hint ? ' o usá ' + hint : '') + '.');
+    const __clientOnly = (what, hint) => new Error(what + ' es solo del cliente: este es un Script (corre en el servidor). Movelo a un ScriptCliente' + (hint ? ' o usá ' + hint : '') + '.');
     const __clientFn = (what, hint) => function () { throw __clientOnly(what, hint); };
     const __clientObj = (what, hint) => new Proxy({}, { get(_, key) { if (key === 'then' || typeof key === 'symbol') return undefined; throw __clientOnly(what + '.' + String(key), hint); }, set() { throw __clientOnly(what, hint); } });
     const gui = __clientObj('gui');
     const localPlayer = __clientObj('localPlayer', 'game.getPlayer()');
     const device = __clientObj('device');
     const time = () => Date.now() / 1000;
-    game.findPart = name => __getParts().find(part => part.name === String(name)) || null;
+    game.findPart = name => { const n = String(name) === 'HumanoidRootPart' ? 'RaizCuerpo' : String(name); return __getParts().find(part => part.name === n) || null; };
     game.onKey = __clientFn('game.onKey');
     game.fireServer = __clientFn('game.fireServer', 'game.onClientEvent para recibir de los clientes');
     game.onServerEvent = __clientFn('game.onServerEvent', 'game.fireClient para avisarle al cliente');
@@ -271,12 +272,15 @@ const ISOLATE_EXTRAS = String.raw`
     game.setPhysics = (id, props) => { const patch = {}; for (const key of ['friction', 'bounce', 'drag', 'gravityScale', 'anchored', 'canCollide']) if (props && props[key] !== undefined) patch[key] = props[key]; return __emit('updatePart', { id: String(id), patch }); };
     game.raycast = (origin, direction, opts) => { const r = __raycast(JSON.stringify({ o: __v3(origin), d: __v3(direction), opts: opts || {} })); return r ? JSON.parse(r) : null; };
 
-    // ── Uniones (Weld, WeldConstraint, Motor6D, Hinge, BallSocket, Prismatic, Rod, Rope, Spring) ──
-    // game.createJoint('Motor6D', piezaA, piezaB, { axis:'y', mode:'velocity', angularVelocity:3 })  → id
+    // ── Uniones (Soldadura, SoldaduraFija, Articulacion, Bisagra, Rotula, Deslizador, Varilla, Cuerda, Resorte) ──
+    // game.createJoint('Articulacion', piezaA, piezaB, { axis:'y', mode:'velocity', angularVelocity:3 })  → id
     // game.updateJoint(id, { mode:'servo', targetAngle:1.2 })   game.destroyJoint(id)
     const __jid = p => (p && typeof p === 'object') ? String(p.id) : String(p);
-    game.JOINT_CLASSES = ['Weld', 'WeldConstraint', 'Motor6D', 'Hinge', 'BallSocket', 'Prismatic', 'Rod', 'Rope', 'Spring'];
+    game.JOINT_CLASSES = ['Soldadura', 'SoldaduraFija', 'Articulacion', 'Bisagra', 'Rotula', 'Deslizador', 'Varilla', 'Cuerda', 'Resorte'];
+    // Los nombres anteriores de las clases (Motor6D, Weld…) siguen valiendo: se traducen a los de Crix.
+    const __CLASS_ALIAS = ${JSON.stringify(CrixNames.CLASS)};
     game.createJoint = (cls, part0, part1, props) => {
+      cls = Object.prototype.hasOwnProperty.call(__CLASS_ALIAS, String(cls)) ? __CLASS_ALIAS[String(cls)] : cls;
       if (!game.JOINT_CLASSES.includes(String(cls))) throw new Error('Clase de unión desconocida: ' + cls + '. Usá una de: ' + game.JOINT_CLASSES.join(', '));
       return __emit('jointCreate', { data: Object.assign({}, props || {}, { class: String(cls), part0: __jid(part0), part1: __jid(part1) }) });
     };
@@ -296,20 +300,25 @@ const ISOLATE_EXTRAS = String.raw`
       return __emit('jointUpdate', { id: sid, patch: patch || {} });
     };
     game.destroyJoint = id => __emit('jointDestroy', { id: String(id) });
-    // game.getModel('Nombre') → { id, name, root (id de la pieza raíz), rootPart (estado actual), parts:{nombre:id}, joints:{nombre:id}, humanoid:{Health,…} }
+    // game.getModel('Nombre') → { id, name, root (id de la pieza raíz), rootPart (estado actual), parts:{nombre:id}, joints:{nombre:id}, humanoid:{Health,…} (también como cuerpo) }
     const __models = (() => { try { return JSON.parse(__crixModelsJson); } catch (_) { return []; } })();
     game.getModel = name => {
       const m = __models.find(x => x.name === String(name) || x.id === String(name));
-      if (!m) {   // un jugador: su Model con Motor6D y Humanoid
+      if (!m) {   // un jugador: su Model con Articulacion y Cuerpo
         const pl = __getPlayers().find(p => p.username === String(name) || String(p.userId) === String(name) || 'player:' + p.userId === String(name)); if (!pl) return null;
-        const k = String(pl.userId), parts = { HumanoidRootPart: 'pp:' + k + ':HumanoidRootPart' }, joints = {};
+        const k = String(pl.userId), parts = { RaizCuerpo: 'pp:' + k + ':RaizCuerpo' }, joints = {};
         for (const r of __RIG) { parts[r[0]] = 'pp:' + k + ':' + r[0]; joints[r[0]] = 'pj:' + k + ':' + r[0]; }
-        return { id: 'player:' + k, name: pl.username, isPlayer: true, userId: pl.userId, root: parts.HumanoidRootPart, rootPart: { id: parts.HumanoidRootPart, name: 'HumanoidRootPart', x: pl.x, y: pl.y + 1.525, z: pl.z, position: { x: pl.x, y: pl.y + 1.525, z: pl.z } }, parts: parts, joints: joints, humanoid: { Health: pl.health !== undefined ? pl.health : 100, MaxHealth: pl.maxHealth !== undefined ? pl.maxHealth : 100, WalkSpeed: 16, JumpPower: 50, HipHeight: 1.05, DisplayName: pl.username } };
+        return { id: 'player:' + k, name: pl.username, isPlayer: true, userId: pl.userId, root: parts.RaizCuerpo, rootPart: { id: parts.RaizCuerpo, name: 'RaizCuerpo', x: pl.x, y: pl.y + 1.525, z: pl.z, position: { x: pl.x, y: pl.y + 1.525, z: pl.z } }, parts: parts, joints: joints, humanoid: { Health: pl.health !== undefined ? pl.health : 100, MaxHealth: pl.maxHealth !== undefined ? pl.maxHealth : 100, WalkSpeed: 16, JumpPower: 50, HipHeight: 1.05, DisplayName: pl.username } };
       }
       const out = JSON.parse(JSON.stringify(m)); out.rootPart = m.root ? __getPart(m.root) : null; return out;
     };
-    game.weld = (a, b) => game.createJoint('WeldConstraint', a, b);
-    game.motor6d = (a, b, props) => game.createJoint('Motor6D', a, b, props);
+    // cuerpo es el nombre actual de humanoid; el nombre anterior de la pieza raíz (HumanoidRootPart) sigue resolviendo.
+    const __getModelRaw = game.getModel;
+    game.getModel = name => { const m = __getModelRaw(name); if (m) { if (m.humanoid && !m.cuerpo) m.cuerpo = m.humanoid; if (m.parts && m.parts.RaizCuerpo && !m.parts.HumanoidRootPart) m.parts.HumanoidRootPart = m.parts.RaizCuerpo; } return m; };
+    game.soldar = (a, b) => game.createJoint('SoldaduraFija', a, b);
+    game.articulacion = (a, b, props) => game.createJoint('Articulacion', a, b, props);
+    game.weld = game.soldar;            // nombres anteriores, siguen funcionando
+    game.motor6d = game.articulacion;
     game.setAttribute = (id, key, value) => { const part = __getPart(__jid(id)); if (!part) throw new Error('No existe la pieza ' + id); const attrs = Object.assign({}, part.attributes || {}); if (value === undefined || value === null) delete attrs[String(key)]; else attrs[String(key)] = value; return __emit('updatePart', { id: part.id, patch: { attributes: attrs } }); };
     game.getAttribute = (id, key) => { const part = __getPart(__jid(id)); return part && part.attributes ? part.attributes[String(key)] : undefined; };
 
@@ -665,7 +674,7 @@ const ISOLATE_EXTRAS = String.raw`
     game.teleportNpc = (name, pos) => game.moveNpc(name, pos, { instant: true });
     game.stopNpc = name => { const info = game.getNpc(name); if (!info) throw new Error('No existe el NPC «' + name + '»'); const old = __npcTok.get(info.id); const r = game.moveNpc(name, { x: info.x, z: info.z }, { instant: true }); if (old) old.cancel(); return r; };
 
-    // ── Eventos remotos (LocalScript ↔ Script de servidor) ──
+    // ── Eventos remotos (ScriptCliente ↔ Script de servidor) ──
     const __remote = new Map();
     game.onClientEvent = (name, fn) => { if (typeof fn !== 'function') throw new TypeError('onClientEvent necesita una función'); const key = String(name); if (!__remote.has(key)) __remote.set(key, []); __remote.get(key).push(fn); };
     game.fireClient = (p, name, data) => __remoteOut(__uid(p), String(name), JSON.stringify(data === undefined ? null : data));
@@ -732,13 +741,17 @@ function bootstrapSource(modules) {
     game.OnImpact = game.onImpact;
     ${ISOLATE_EXTRAS}
     ${CLIENT_ONLY_STUBS}
-    Object.freeze(game);
-    const workspace = Object.freeze({
+    // game.mundo es el nombre de Crix para las piezas del mundo; «workspace» sigue funcionando (es el mismo objeto).
+    game.mundo = Object.freeze({
+      buscar: name => __getParts().find(part => part.name === String(name)) || null,
+      piezas: () => __getParts(),
       getChildren: () => __getParts(),
       findFirstChild: name => __getParts().find(part => part.name === String(name)) || null,
       createPart: game.createPart, updatePart: game.updatePart, destroyPart: game.destroyPart,
       GetChildren: () => __getParts(), FindFirstChild: name => __getParts().find(part => part.name === String(name)) || null
     });
+    Object.freeze(game);
+    const workspace = game.mundo;
     const __waiters = [];
     let __timerId = 0;
     const task = Object.freeze({
@@ -754,7 +767,7 @@ function bootstrapSource(modules) {
     const env = { game, workspace, math, task, print, warn, error, fetch, Vector3, tonumber:value=>Number(value), tostring:value=>String(value) };
     function require(name) {
       const entry = __moduleSources.find(item => item.id === String(name) || item.name === String(name));
-      if (!entry) throw new Error('No existe el ModuleScript: ' + name);
+      if (!entry) throw new Error('No existe el Modulo: ' + name);
       if (__moduleCache.has(entry.id)) return __moduleCache.get(entry.id).exports;
       const module = { exports:{} };
       __moduleCache.set(entry.id, module);
@@ -823,8 +836,8 @@ function createRoom(message) {
     .filter(script => script && script.type === 'Script' && typeof script.code === 'string')
     .slice(0, MAX_SCRIPTS_PER_ROOM);
   const modules = (Array.isArray(message.scripts) ? message.scripts : [])
-    .filter(script => script && script.type === 'ModuleScript' && typeof script.code === 'string')
-    .map(script => ({ id:String(script.id || script.name), name:String(script.name || 'ModuleScript'), code:(script.language === 'crixscript' ? compileCrixScript(script.code) : script.code).slice(0,MAX_SOURCE_CHARS) }));
+    .filter(script => script && script.type === 'Modulo' && typeof script.code === 'string')
+    .map(script => ({ id:String(script.id || script.name), name:String(script.name || 'Modulo'), code:(script.language === 'crixscript' ? compileCrixScript(script.code) : script.code).slice(0,MAX_SOURCE_CHARS) }));
   const isolate = new ivm.Isolate({ memoryLimit:Math.max(16, Number(process.env.CRIX_SCRIPT_MEMORY_MB) || (LOWRES.low ? Math.max(24, Math.round(LOWRES.memMB * 0.12)) : 512)) });
   const context = isolate.createContextSync();
   const room = {
@@ -840,7 +853,7 @@ function createRoom(message) {
     if (!part || part.type === 'Spawn' || part.isNPC) continue;
     const id=String(part.id || 'map-part'); room.parts.set(id,normalizePart(id,part));
   }
-  for (const joint of (Array.isArray(message.joints) ? message.joints : [])) if (joint && joint.id) room.joints.set(String(joint.id), { id:String(joint.id), class:String(joint.class || 'Weld') });
+  for (const joint of (Array.isArray(message.joints) ? message.joints : [])) if (joint && joint.id) room.joints.set(String(joint.id), { id:String(joint.id), class:String(joint.class || 'Soldadura') });
   const jail=context.global;
   jail.setSync('global',jail.derefInto());
   try { jail.setSync('__crixAnimsJson', JSON.stringify(Array.isArray(message.animations) ? message.animations : [])); } catch (_) { jail.setSync('__crixAnimsJson', '[]'); }

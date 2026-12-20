@@ -2,7 +2,7 @@
 /*
  * CrixNative — puente entre los scripts de los juegos y las funciones nativas del dispositivo (PWA).
  *
- * Los LocalScript corren en un Web Worker (sin acceso a navigator.vibrate, Notification, etc.) y los juegos
+ * Los ScriptCliente corren en un Web Worker (sin acceso a navigator.vibrate, Notification, etc.) y los juegos
  * HTML corren en un iframe aislado (sandbox, origen opaco). Los dos le piden las cosas a la página principal
  * por postMessage y este módulo las ejecuta con las APIs reales del navegador.
  *
@@ -73,7 +73,7 @@
   function isGestureErr(e) { return !!e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || /gesture|activation|user/i.test(String(e.message || ''))); }
   function activated() { try { return navigator.userActivation ? navigator.userActivation.isActive : true; } catch (_) { return true; } }
 
-  // ───────────────────────── Estado por dueño (un LocalScript o un juego HTML) ─────────────────────────
+  // ───────────────────────── Estado por dueño (un ScriptCliente o un juego HTML) ─────────────────────────
   const owners = new Map();   // id → { ctx, subs:Map<nombre, parar>, wantWake, wake, rate:{}, vib, spoke }
   function owner(ctx) {
     let o = owners.get(ctx.id);

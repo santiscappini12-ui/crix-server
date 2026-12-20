@@ -27,11 +27,11 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const MAX_SPEED = 150;       // studs/s: más rápido = teletransporte, no se interpola ni se extrapola
+  const MAX_SPEED = 150;       // u/s: más rápido = teletransporte, no se interpola ni se extrapola
   const MAX_SPIN = 40;         // rad/s
   const MIN_DT = 0.004;        // s: paquetes más juntos que esto se ignoran para la velocidad
   const MAX_GAP = 0.5;         // s: un hueco mayor reinicia la velocidad
-  const MAX_ACCEL = 400;       // studs/s²
+  const MAX_ACCEL = 400;       // u/s²
   const ACCEL_GAIN = 0.5;      // cuánto de la aceleración medida se usa (ruido de cuantización)
   const HOLD_GAP = 0.2;        // s: si pasó más que esto sin muestras, la pieza estaba quieta (el servidor solo manda lo que cambia)
   const BUF_MAX = 12;          // muestras por pieza

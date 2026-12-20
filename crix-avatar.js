@@ -2,7 +2,7 @@
  *  CrixAvatar — esqueleto, diseño y animación de avatares (cliente)
  *
  *  Un único módulo que construye el MISMO avatar para el jugador local, los jugadores remotos y los NPC.
- *  El origen del grupo está en los PIES (y = 0 es el suelo) y mide ~3.05 studs, igual que la caja de colisión.
+ *  El origen del grupo está en los PIES (y = 0 es el suelo) y mide ~3.05 unidades, igual que la caja de colisión.
  *
  *  Esqueleto (25 huesos, jerarquía real: cada hueso rota alrededor de su articulación):
  *
@@ -224,7 +224,7 @@
       case 'anims': { if (cmd.slots === null) return { anims: null }; const a = sanitizeAnims(cmd.slots); return a ? { anims: a } : null; }
       // Personaje con huesos del juego (modelo importado en el Studio): id «rg_…» o null para volver al muñeco normal.
       case 'rig': { if (cmd.id === null || cmd.id === '' || cmd.id === undefined) return { rig: null }; const id = String(cmd.id); return /^rg_[a-z0-9]{3,40}$/.test(id) ? { rig: id } : null; }
-      // Mover un NPC (solo lo manda el servidor): de (fx,fz) a (tx,tz) a `speed` studs/s desde la hora del servidor t0. speed 0 = instantáneo.
+      // Mover un NPC (solo lo manda el servidor): de (fx,fz) a (tx,tz) a `speed` u/s desde la hora del servidor t0. speed 0 = instantáneo.
       case 'move': { const c = v => clamp(num(v, 0), -10000, 10000); return { move: { fx: c(cmd.fx), fz: c(cmd.fz), tx: c(cmd.tx), tz: c(cmd.tz), speed: clamp(num(cmd.speed, 0), 0, 200), t0: num(cmd.t0, 0) } }; }
       default: return null;
     }
@@ -275,7 +275,7 @@
   const THREE = global.THREE;
   if (!THREE) { global.CrixAvatarShared = Shared; return; }
   const CLAY = 0xdcdad6;      // color del estilo 'stick' (muñeco de arcilla de un solo color)
-  const BASE_SCALE = 0.83;   // el rig completo mide ~3.1 studs (caja de colisión del juego: 3.05)
+  const BASE_SCALE = 0.83;   // el rig completo mide ~3.1 unidades (caja de colisión del juego: 3.05)
 
   // ══ MODELO 3D (crix-avatar.glb = Rigged_Crix_Rig.glb) ═══════════════════════════════════════════════════════
   // El .glb trae un muñeco articulado de piezas RÍGIDAS (pelvis, abdomen, pecho, 3 piezas por brazo, 3 por pierna) y una cabeza esférica
@@ -284,7 +284,7 @@
   // fuera de la esfera (por eso se veía rota): se descarta y se reconstruye curvada sobre la cabeza (ver buildModelFace).
   const MODEL = { state: 'idle', parts: null, geo: null, callbacks: [] };
   const MODEL_URL = '/crix-avatar.glb';
-  const MK = 3.67 / 0.511;                                  // unidades del .glb → unidades internas del rig (3.67 × BASE_SCALE ≈ 3.05 studs)
+  const MK = 3.67 / 0.511;                                  // unidades del .glb → unidades internas del rig (3.67 × BASE_SCALE ≈ 3.05 unidades)
   const HEAD = { c: [0, 0.515, 0.047], R: 0.614 };          // centro y radio de la esfera de la cabeza, en el espacio del hueso Head
   const LIVE = new Set();
   const MODEL_POS = {
@@ -339,7 +339,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     }, undefined, e => { console.warn('[CrixAvatar] no se pudo cargar el modelo, uso el muñeco básico', e); MODEL.state = 'failed'; done(); });
   }
   // Malla REAL de una pieza del avatar (la del .glb), ya en el espacio del hueso y a escala de juego (BASE_SCALE), para que un Model
-  // de piezas + Motor6D (los NPC) use exactamente las mismas piezas que el jugador. Devuelve null si el modelo aún no cargó.
+  // de piezas + Articulacion (los NPC) use exactamente las mismas piezas que el jugador. Devuelve null si el modelo aún no cargó.
   const BAKED = {};
   function modelBoneGeometry(bone) {
     if (MODEL.state !== 'ready' || !MODEL.parts) return null;
@@ -931,7 +931,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
   // animaciones del Animador del Studio ({t:'crix', id}) o por clips del .glb importado ({t:'clip', n}), por estado:
   //   idle · walk · run · jump · fall   y cualquier gesto/base por nombre (wave, dance, sit, crouch, swim…).
   // Lo que no tiene animación asignada sigue con la pose procedural. Los clips importados los reproduce CrixRig sobre el esqueleto del modelo.
-  const SLOT_REF = { walk: 8, run: 14 };   // studs/s a los que la animación va a velocidad normal
+  const SLOT_REF = { walk: 8, run: 14 };   // u/s a los que la animación va a velocidad normal
   const _lib = { arr: null, n: -1, at: 0, map: null };
   function animLib() {
     const arr = global.CrixAnimLib; if (!arr) return null; const now = Date.now();
@@ -978,8 +978,8 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
   }
 
   // update(av, dt, ctx): avanza la animación.
-  //   ctx.speed    velocidad horizontal en studs/s (13.8 = velocidad normal del juego)
-  //   ctx.onGround ¿apoyado en el suelo?        ctx.vy  velocidad vertical en studs por tick de 60 Hz (como gVelY)
+  //   ctx.speed    velocidad horizontal en u/s (13.8 = velocidad normal del juego)
+  //   ctx.onGround ¿apoyado en el suelo?        ctx.vy  velocidad vertical en unidades por tick de 60 Hz (como gVelY)
   //   ctx.lookX/lookY (opcional) mirada de los ojos −1..1        ctx.snap (opcional) sin suavizado
   const IDENT = new THREE.Quaternion();
   const LEGS = /Leg|Foot|Toes/;

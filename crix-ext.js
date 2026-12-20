@@ -67,7 +67,7 @@
   const rowHtml = (kind, id, icon, name, extra, click, indent) => `<div class="exp-item ${S.sel && S.sel.kind === kind && S.sel.id === id ? 'sel' : ''}" style="${indent ? 'padding-left:' + (12 + indent * 14) + 'px' : ''}" onclick="${click || `CrixExt.select('${kind}','${esc2(id)}')`}"><span style="font-size:10px">${icon}</span><span style="flex:1">${esc2(name)}</span>${extra || ''}<span class="exp-ctx" onclick="event.stopPropagation();CrixExt.remove('${kind}','${esc2(id)}')">✕</span></div>`;
   const isModel = i => i.class === 'Model';
   function isModelMember(p) { return !!p.data.parent && S.instances.some(i => isModel(i) && i.id === p.data.parent); }
-  // Los Model viven dentro de Workspace, con sus piezas, uniones y Humanoid anidados (como en Roblox Studio).
+  // Los Model viven dentro de Mundo, con sus piezas, uniones y Cuerpo anidados.
   function workspaceModelsHtml(query) {
     let h = ''; const q = (query || '').toLowerCase();
     for (const m of S.instances.filter(isModel)) {
@@ -86,7 +86,7 @@
   }
   function toggleModel(id) { if (S.open.has(id)) S.open.delete(id); else S.open.add(id); refreshExplorer(); }
   function explorerHtml() {
-    const inModel = x => S.instances.some(m => (isModel(m) || m.class === 'Folder') && m.id === x.parent);   // el árbol del Workspace (CrixEdit) ya muestra Models y Folders con todo lo que contienen
+    const inModel = x => S.instances.some(m => (isModel(m) || m.class === 'Folder') && m.id === x.parent);   // el árbol del Mundo (CrixEdit) ya muestra Models y Folders con todo lo que contienen
     const joints = S.joints.filter(j => !inModel(j)), others = S.instances.filter(i => !isModel(i) && i.class !== 'Folder' && !inModel(i));
     const total = joints.length + others.length;
     let h = '<div class="exp-folder"><div class="exp-folder-hd open" onclick="toggleFolder(this)"><span class="exp-arrow">▶</span><span>🧩</span><span style="flex:1;font-size:11px">Objetos sueltos</span>' + (total ? `<span style="font-size:9px;color:var(--text3)">${total}</span>` : '') + '<button class="exp-ctx" style="opacity:1;color:var(--acc);font-size:14px;font-weight:700;padding:0 5px;line-height:1" onclick="event.stopPropagation();CrixExt.openCatalog()">+</button></div><div class="exp-children">';
@@ -164,7 +164,7 @@
       const sch = (O.INSTANCE_PROPS[o.class] || []).find(p => p.k === key) || {};
       if (key === 'name') o.name = String(raw).slice(0, 80);
       else { const merged = O.sanitizeInstance({ ...o, props: { ...o.props, [key]: sch.t === 'bool' ? (raw === true || raw === 'true') : raw } }, o.id); o.props = merged.props; }
-      if (o.class === 'Humanoid') syncHumanoid(o);
+      if (o.class === 'Cuerpo') syncHumanoid(o);
       if (FX_CLASSES.includes(o.class)) rebuildEditorFx();
     }
     renderSel(); refreshExplorer();
@@ -172,13 +172,13 @@
   // Al elegir las dos piezas, la unión conserva su pose actual (nada salta de sitio).
   function fitJoint(j) {
     const A = entryOf(j.part0), B = entryOf(j.part1); if (!A || !B) return;
-    if (['Weld', 'WeldConstraint', 'Motor6D', 'Hinge', 'BallSocket', 'Prismatic'].includes(j.class)) { J.preserve(j, A.data, B.data); if (j.class === 'Prismatic') j.position = 0; j.angle = 0; }
-    else { const d = Math.hypot(B.data.x - A.data.x, B.data.y - A.data.y, B.data.z - A.data.z); if (j.class === 'Spring') j.freeLength = +d.toFixed(2); else j.length = Math.max(0.1, +d.toFixed(2)); }
+    if (['Soldadura', 'SoldaduraFija', 'Articulacion', 'Bisagra', 'Rotula', 'Deslizador'].includes(j.class)) { J.preserve(j, A.data, B.data); if (j.class === 'Deslizador') j.position = 0; j.angle = 0; }
+    else { const d = Math.hypot(B.data.x - A.data.x, B.data.y - A.data.y, B.data.z - A.data.z); if (j.class === 'Resorte') j.freeLength = +d.toFixed(2); else j.length = Math.max(0.1, +d.toFixed(2)); }
   }
   function setCf(kind, id, key, comp, raw) {
     const o = getObj(kind, id); if (!o) return; snapshotChange();
     const c = { ...(o[key] || {}) }; c[comp] = /^r/.test(comp) ? rad(raw) : (parseFloat(raw) || 0);
-    Object.assign(o, J.sanitize({ ...o, [key]: c, id: o.id, class: o.class }, o.id)); if (o.class === 'WeldConstraint' && key === 'offset') o.offset = c;
+    Object.assign(o, J.sanitize({ ...o, [key]: c, id: o.id, class: o.class }, o.id)); if (o.class === 'SoldaduraFija' && key === 'offset') o.offset = c;
   }
   function syncHumanoid(h) {
     const m = S.instances.find(i => i.id === h.parent && i.class === 'Model'); const root = m && entryOf(m.props.primaryPart); if (!root) return;
@@ -228,20 +228,20 @@
     const asModelOf = pickedPart && pickedPart.data.parent && S.instances.find(i => i.id === pickedPart.data.parent && i.class === 'Model');
     let created = null;
     if (O.isJoint(cls)) {
-      if (!pickedPart) { showToast('Seleccioná primero la pieza que será Part0'); return; }
+      if (!pickedPart) { showToast('Seleccioná primero la pieza que será PiezaA'); return; }
       const j = J.sanitize({ class: cls, name: cls, part0: pickedPart.data.id, part1: '', id: uid('j') }, uid('j'));
       if (asModelOf) j.parent = asModelOf.id;
       S.joints.push(j); created = { kind: 'joint', id: j.id };
-      showToast('Elegí Part1 en el inspector');
+      showToast('Elegí PiezaB en el inspector');
     } else if (cls === 'Model' || cls === 'Folder') {
       const inst = O.sanitizeInstance({ class: cls, name: cls, id: uid('m'), props: {} });
       if (cls === 'Model' && pickedPart) { pickedPart.data.parent = inst.id; inst.props.primaryPart = pickedPart.data.id; }
       S.instances.push(inst); created = { kind: 'inst', id: inst.id };
-    } else if (cls === 'Humanoid') {
+    } else if (cls === 'Cuerpo') {
       const model = asModelOf || (S.sel && S.sel.kind === 'inst' && S.instances.find(i => i.id === S.sel.id && i.class === 'Model'));
       if (!model) { showToast('Insertá un Model y seleccioná el Model (o una de sus piezas)'); return; }
-      if (S.instances.some(i => i.class === 'Humanoid' && i.parent === model.id)) { showToast('Ese Model ya tiene un Humanoid'); return; }
-      const inst = O.sanitizeInstance({ class: 'Humanoid', name: 'Humanoid', id: uid('h'), parent: model.id, props: { displayName: model.name } });
+      if (S.instances.some(i => i.class === 'Cuerpo' && i.parent === model.id)) { showToast('Ese Model ya tiene un Cuerpo'); return; }
+      const inst = O.sanitizeInstance({ class: 'Cuerpo', name: 'Cuerpo', id: uid('h'), parent: model.id, props: { displayName: model.name } });
       S.instances.push(inst); syncHumanoid(inst); created = { kind: 'inst', id: inst.id };
     } else {
       if (!pickedPart) { showToast('Seleccioná primero la pieza donde va ' + cls); return; }
@@ -257,18 +257,18 @@
     wrap.onclick = e => { if (e.target === wrap) closeCatalog(); };
     const sel = (typeof selPart !== 'undefined' && selPart) ? selPart.data.name : null;
     wrap.innerHTML = `<div style="background:var(--bg2,#12141c);border:1px solid var(--border,#2a3350);border-radius:16px 16px 0 0;width:100%;max-width:520px;max-height:78vh;overflow:auto;padding:14px 14px 22px"><div style="display:flex;align-items:center;margin-bottom:6px"><b style="flex:1;font-size:14px">🧩 Insertar objeto</b><button class="st-btn" onclick="CrixExt.closeCatalog()">✕</button></div><div style="font-size:10px;color:var(--text3);margin-bottom:8px">${sel ? 'Pieza seleccionada: <b>' + esc2(sel) + '</b>' : 'Tip: seleccioná una pieza antes para uniones, luces y efectos'}</div>` +
-      '<div style="font-size:9px;letter-spacing:1px;color:var(--text3);margin:10px 0 4px">PERSONAJES (Model + Motor6D, sin comportamiento)</div><div style=\"display:grid;grid-template-columns:1fr 1fr;gap:6px\"><button class=\"st-btn\" style=\"text-align:left;padding:9px 8px;font-size:11px\" onclick=\"CrixExt.spawnPreset(\'player\')\">🧍 Personaje (igual que el jugador)</button></div>' +
+      '<div style="font-size:9px;letter-spacing:1px;color:var(--text3);margin:10px 0 4px">PERSONAJES (Model + Articulacion, sin comportamiento)</div><div style=\"display:grid;grid-template-columns:1fr 1fr;gap:6px\"><button class=\"st-btn\" style=\"text-align:left;padding:9px 8px;font-size:11px\" onclick=\"CrixExt.spawnPreset(\'player\')\">🧍 Personaje (igual que el jugador)</button></div>' +
       O.CATALOG.map(c => `<div style="font-size:9px;letter-spacing:1px;color:var(--text3);margin:10px 0 4px">${c.cat.toUpperCase()}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${c.items.map(i => `<button class="st-btn" style="text-align:left;padding:9px 8px;font-size:11px" onclick="CrixExt.insert('${i.cls}')">${i.icon} ${esc2(i.es)}</button>`).join('')}</div>`).join('') + '</div>';
     document.body.appendChild(wrap);
   }
   function closeCatalog() { const w = document.getElementById('cx-cat'); if (w) w.remove(); }
 
-  // ── Panel de la pieza: propiedades extra estilo Roblox ──
+  // ── Panel de la pieza: propiedades extra de la pieza ──
   function extraPartHtml(entry) {
     const d = entry.data; const sch = O.PART_PROPS;
     const mdl = d.parent && S.instances.find(i => i.id === d.parent && i.class === 'Model');
     const goModel = mdl ? `<div style="padding:6px 10px 0"><button class="st-btn" style="width:100%" onclick="CrixExt.select('inst','${esc2(mdl.id)}')">🗂 Ir al Model «${esc2(mdl.name)}»</button></div>` : '';
-    return goModel + '<div style="padding:8px 12px 2px;font-size:9px;letter-spacing:1px;color:var(--text3)">PROPIEDADES ROBLOX</div>' + groups('part', d.id, sch, d, p => {
+    return goModel + '<div style="padding:8px 12px 2px;font-size:9px;letter-spacing:1px;color:var(--text3)">PROPIEDADES DE LA PIEZA</div>' + groups('part', d.id, sch, d, p => {
       if (p.k === 'type') return d.type; if (p.k === 'tags') return d.tags || []; if (p.k === 'attributes') return d.attributes || {};
       return d[p.k] === undefined ? p.def : d[p.k];
     });
@@ -288,7 +288,7 @@
     if (selPart === e) { const h = document.getElementById('cx-extra'); if (h) h.outerHTML = '<div id="cx-extra">' + extraPartHtml(e) + '</div>'; }
   }
 
-  // ── NPC = Model de partes + Motor6D + Humanoid (sin IA, sin vida, sin reglas) ──
+  // ── NPC = Model de partes + Articulacion + Cuerpo (sin IA, sin vida, sin reglas) ──
   function spawnRig(name, colors) {
     snapshotChange();
     const t = stCamTarget || { x: 0, y: 0, z: 0 };
@@ -296,7 +296,7 @@
     rig.parts.forEach(p => addPartMesh({ ...p }));
     rig.joints.forEach(j => S.joints.push(j)); rig.instances.forEach(i => S.instances.push(i));
     closeModalSafe('mo-npc'); refreshExplorer(); if (typeof updateStStatus === 'function') updateStStatus();
-    showToast('🧍 «' + name + '» creado: Model con las piezas del avatar unidas por Motor6D y un Humanoid. Sin comportamientos: se programa con Scripts');
+    showToast('🧍 «' + name + '» creado: Model con las piezas del avatar unidas por Articulacion y un Cuerpo. Sin comportamientos: se programa con Scripts');
     S.open.add(rig.modelId); select('inst', rig.modelId);
   }
   function spawnPreset(id) {
@@ -309,15 +309,15 @@
   }
   function addExampleScript(modelId) {
     const m = S.instances.find(i => i.id === modelId); if (!m) return;
-    stScripts.push({ id: uid('s'), name: 'Mover ' + m.name, type: 'Script', language: 'javascript', event: 'onStart', parent: 'ServerScriptService', code: exampleScript(m.name) });
-    refreshExplorer(); showToast('📜 Script de ejemplo agregado en ServerScriptService');
+    stScripts.push({ id: uid('s'), name: 'Mover ' + m.name, type: 'Script', language: 'javascript', event: 'onStart', parent: 'ScriptsServidor', code: exampleScript(m.name) });
+    refreshExplorer(); showToast('📜 Script de ejemplo agregado en ScriptsServidor');
   }
 
   function applyLook(mesh, d) {
     if (!mesh || (!(d.reflectance > 0) && d.castShadow !== false)) return;
     mesh.traverse(m => { if (!m.isMesh) return; if (d.castShadow === false) m.castShadow = false; if (d.reflectance > 0 && m.material && m.material.isMeshStandardMaterial) { m.material.roughness = 1 - 0.85 * d.reflectance; m.material.envMapIntensity = 0.7 + d.reflectance * 1.1; } else if (d.reflectance > 0 && m.material && m.material.specular) { m.material.specular.setScalar(0.15 + d.reflectance * 0.85); m.material.shininess = 30 + d.reflectance * 120; } });
   }
-  // Datos de los Model para game.getModel() en los scripts locales (▶ Probar y LocalScript).
+  // Datos de los Model para game.getModel() en los scripts locales (▶ Probar y ScriptCliente).
   function modelsInfo() {
     try {
       const inGame = typeof gScene !== 'undefined' && G.instances.length && runtimeObjects && runtimeObjects.size;
@@ -331,7 +331,7 @@
     const npc = document.querySelector('button[onclick="openNpcPanel()"]'); if (!npc || document.getElementById('cx-obj-btn')) return;
     npc.style.display = 'none';   // los personajes ya no son un objeto especial: se insertan desde 🧩 Objetos → Personajes
     const mk = (id, html, fn, title) => { const b = document.createElement('button'); b.className = 'st-btn'; b.id = id; b.innerHTML = html; b.title = title; b.onclick = fn; return b; };
-    const prev = mk('cx-prev-btn', '🔗 Uniones', () => (S.preview ? stopPreview() : startPreview()), 'Probar Motor6D, Weld, bisagras, resortes…');
+    const prev = mk('cx-prev-btn', '🔗 Uniones', () => (S.preview ? stopPreview() : startPreview()), 'Probar Articulacion, Soldadura, bisagras, resortes…');
     const obj = mk('cx-obj-btn', '🧩 Objetos', openCatalog, 'Insertar Model, uniones, luces, efectos…');
     const diag = mk('cx-diag-btn', '🩺 Revisar', runDiagnostics, 'Busca errores en uniones y objetos y los muestra en Output');
     npc.after(obj, prev, diag);
@@ -342,7 +342,7 @@
     for (const i of S.instances) {
       if (i.class === 'Model' && i.props.primaryPart && !entryOf(i.props.primaryPart)) msgs.push(`Model «${i.name}»: su PrimaryPart ya no existe`);
       if (FX_CLASSES.concat(['Attachment']).includes(i.class) && !entryOf(i.parent)) msgs.push(`${i.class} «${i.name}»: su pieza padre no existe`);
-      if (i.class === 'Humanoid' && !S.instances.some(m => m.id === i.parent)) msgs.push(`Humanoid «${i.name}»: no está dentro de un Model`);
+      if (i.class === 'Cuerpo' && !S.instances.some(m => m.id === i.parent)) msgs.push(`Cuerpo «${i.name}»: no está dentro de un Model`);
     }
     const seen = new Map(); stParts.forEach(e => { const n = e.data.name; seen.set(n, (seen.get(n) || 0) + 1); });
     const dup = [...seen].filter(([, c]) => c > 1).length;
@@ -357,9 +357,9 @@
     wrap('refreshExplorer', (orig, a, t) => { const r = orig.apply(t, a); try { const el = document.getElementById('explorer'); if (el && typeof stParts !== 'undefined') el.insertAdjacentHTML('beforeend', explorerHtml()); } catch (e) { log('error', 'Explorador', e.message); } return r; });
     wrap('renderProps', (orig, a, t) => { const r = orig.apply(t, a); try { const body = PANEL(); if (body) body.insertAdjacentHTML('beforeend', '<div id="cx-extra">' + extraPartHtml(a[0]) + '</div>'); } catch (e) { log('error', 'Inspector', e.message); } return r; });
     wrap('deselect', (orig, a, t) => { S.sel = null; return orig.apply(t, a); });
-    wrap('loadMyMap', (orig, a, t) => { try { const maps = getMaps(), mp = maps[stMapId]; if (mp) { const leg = O.migrateLegacyNpcs(mp); if (leg.converted) { mp.parts = leg.parts; mp.joints = leg.joints; mp.instances = leg.instances; setMaps(maps); setTimeout(() => showToast('🔄 ' + leg.converted + ' NPC antiguo(s) convertido(s) a Model sin comportamiento'), 600); } } } catch (e) { log('error', 'Migración', e.message); }
+    wrap('loadMyMap', (orig, a, t) => { try { const maps = getMaps(), mp = maps[stMapId]; if (mp && window.CrixNames && CrixNames.migrateMapCount(mp)) setMaps(maps); if (mp) { const leg = O.migrateLegacyNpcs(mp); if (leg.converted) { mp.parts = leg.parts; mp.joints = leg.joints; mp.instances = leg.instances; setMaps(maps); setTimeout(() => showToast('🔄 ' + leg.converted + ' NPC antiguo(s) convertido(s) a Model sin comportamiento'), 600); } } } catch (e) { log('error', 'Migración', e.message); }
       const r = orig.apply(t, a); try { const m = getMaps()[stMapId]; loadFromMap(m); refreshExplorer(); } catch (e) { log('error', 'Studio', 'No se pudieron cargar los objetos: ' + e.message); } return r; });
-    wrap('_loadMap', (orig, a, t) => { try { const m = a[0]; const leg = O.migrateLegacyNpcs(m || {}); if (leg.converted) { m.parts = leg.parts; m.joints = leg.joints; m.instances = leg.instances; } } catch (e) { log('error', 'Migración', e.message); } return orig.apply(t, a); });
+    wrap('_loadMap', (orig, a, t) => { try { const m = a[0]; if (window.CrixNames) CrixNames.migrateMap(m); const leg = O.migrateLegacyNpcs(m || {}); if (leg.converted) { m.parts = leg.parts; m.joints = leg.joints; m.instances = leg.instances; } } catch (e) { log('error', 'Migración', e.message); } return orig.apply(t, a); });
     wrap('studioSnapshot', (orig, a, t) => { const s = orig.apply(t, a); if (!s) return s; const o = JSON.parse(s); o.joints = S.joints; o.instances = S.instances; return JSON.stringify(o); });
     wrap('applyStudioSnapshot', (orig, a, t) => { try { const st = JSON.parse(a[0]); const maps = getMaps(); if (maps[stMapId]) { maps[stMapId].joints = st.joints || []; maps[stMapId].instances = st.instances || []; setMaps(maps); S.joints = (st.joints || []).map(x => ({ ...x })); S.instances = (st.instances || []).map(x => JSON.parse(JSON.stringify(x))); } } catch (_) { /* snapshot viejo */ } const r = orig.apply(t, a); rebuildEditorFx(); refreshExplorer(); return r; });
     wrap('clearSt', (orig, a, t) => { if (S.fx) S.fx.clear(); return orig.apply(t, a); });
@@ -374,7 +374,7 @@
     window.spawnNpc = function () { spawnRig('Personaje'); };
     window.openNpcPanel = function () {
       const grid = document.getElementById('npc-grid'); if (!grid) return;
-      grid.innerHTML = '<div class="npc-card" onclick="spawnNpc()" style="grid-column:1/-1"><div class="npc-icon">🧍</div><div class="npc-name">Personaje</div><div class="npc-type">Model · piezas del avatar · Motor6D · Humanoid</div></div>';
+      grid.innerHTML = '<div class="npc-card" onclick="spawnNpc()" style="grid-column:1/-1"><div class="npc-icon">🧍</div><div class="npc-name">Personaje</div><div class="npc-type">Model · piezas del avatar · Articulacion · Cuerpo</div></div>';
       openModal('mo-npc');
     };
     // La física de vista previa del editor ignora las piezas que mueve una unión.
@@ -462,7 +462,7 @@
       if (c === 'jointCreate') {
         const j = J.sanitize({ ...(p.data || {}), id }, id); j.local = true;
         const A = runtimeObjects.get(j.part0), B = runtimeObjects.get(j.part1);
-        if (!A || !B) { log('error', 'Uniones', `createJoint(${j.class}): no existe ${!A ? 'Part0' : 'Part1'} («${!A ? j.part0 : j.part1}»)`); return true; }
+        if (!A || !B) { log('error', 'Uniones', `createJoint(${j.class}): no existe ${!A ? 'PiezaA' : 'PiezaB'} («${!A ? j.part0 : j.part1}»)`); return true; }
         if (!(p.data && p.data.c0) && J.KINEMATIC.includes(j.class)) { gameWorldParts(false); J.preserve(j, gameWorldParts(true)[j.part0] || A.data, gameWorldParts(true)[j.part1] || B.data); }
         G.joints.push(j); refreshGameUsed(); return true;
       }

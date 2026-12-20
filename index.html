@@ -1070,7 +1070,7 @@ const CrixLoading = (() => {
     <button class="st-btn" onclick="stuAdd('Sphere')">🔵 Esfera</button>
     <button class="st-btn" onclick="stuAdd('Cylinder')">⬭ Cilin.</button>
     <button class="st-btn" onclick="stuAdd('Wedge')">◥ Cuña</button>
-    <button class="st-btn" onclick="stuAdd('TrussPart')">⊞ Truss</button>
+    <button class="st-btn" onclick="stuAdd('Andamio')">⊞ Andamio</button>
     <button class="st-btn" onclick="stuAddSpawn()">⚑ Spawn</button>
     <button class="st-btn" onclick="openNpcPanel()">🤖 NPC</button>
     <button class="st-btn" onclick="openToolbox()">🧰 Toolbox</button>
@@ -1080,13 +1080,13 @@ const CrixLoading = (() => {
     <input type="file" id="hub-model-file" accept=".obj,text/plain" style="display:none" onchange="importObjModel(event)">
     <div class="st-sep"></div>
     <span style="font-size:9px;color:var(--text3);font-weight:700;padding:0 3px">SNAP</span>
-    <select class="inp hub-snap" id="hub-snap" aria-label="Ajuste a cuadrícula" onchange="stSnap=Number(this.value)"><option value="0">Libre</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="1" selected>1 stud</option><option value="2">2 studs</option><option value="4">4 studs</option></select>
+    <select class="inp hub-snap" id="hub-snap" aria-label="Ajuste a cuadrícula" onchange="stSnap=Number(this.value)"><option value="0">Libre</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="1" selected>1 unidad</option><option value="2">2 unidades</option><option value="4">4 unidades</option></select>
   </div>
   <div class="tb-row">
     <button class="st-btn" onclick="openCodeEditor()">📜 Script</button>
     <button class="st-btn" onclick="stuAdd('Script')">+ Srv</button>
-    <button class="st-btn" onclick="stuAdd('LocalScript')">+ Local</button>
-    <button class="st-btn" onclick="stuAdd('ModuleScript')">+ Módulo</button>
+    <button class="st-btn" onclick="stuAdd('ScriptCliente')">+ Local</button>
+    <button class="st-btn" onclick="stuAdd('Modulo')">+ Módulo</button>
     <div class="st-sep"></div>
     <button class="st-btn" onclick="stuDuplicate()">⎘ Dupl.</button>
     <button class="st-btn" onclick="stuSetAnchored(true)" title="Anclar la pieza seleccionada (sin selección: todas)">🔒 Anclar</button>
@@ -1262,8 +1262,8 @@ const CrixLoading = (() => {
   <select id="code-language" class="inp" style="width:auto;font-size:11px;padding:4px 8px" aria-label="Lenguaje" onchange="setScriptLanguage(this.value)"><option value="crixscript">CrixScript</option><option value="javascript">JavaScript</option></select>
   <select id="code-event" class="inp" style="width:auto;font-size:11px;padding:4px 8px" aria-label="Evento" onchange="setScriptEvent(this.value)"><option value="onStart">onStart</option><option value="onUpdate">onUpdate</option><option value="onStop">onStop</option></select>
   <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="stuAdd('Script')">+ Script</button>
-  <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="stuAdd('LocalScript')">+ Local</button>
-  <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="stuAdd('ModuleScript')">+ Módulo</button>
+  <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="stuAdd('ScriptCliente')">+ Local</button>
+  <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="stuAdd('Modulo')">+ Módulo</button>
   <select id="code-examples" class="inp" style="width:auto;font-size:11px;padding:4px 8px" onchange="codeInsertExample(this.value);this.value=''" aria-label="Ejemplos"><option value="">📋 Ejemplos…</option></select>
   <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="codeToggleDocs()" title="Documentación de la API">📖 API</button>
   <button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="document.getElementById('code-output').innerHTML=''" title="Limpiar salida">🧹</button>
@@ -1280,7 +1280,7 @@ const CrixLoading = (() => {
   </div>
   <div id="code-docs"></div>
 </div>
-<div id="code-status"><span id="code-lint">✓ Sin errores de sintaxis</span><span style="margin-left:auto;color:var(--text3)"><b>Script</b>: servidor · <b>LocalScript</b>: tu navegador (GUI, teclas, jugador) · Ctrl+S guardar · Ctrl+Enter ejecutar · Ctrl+Espacio autocompletar · Ctrl+/ comentar</span></div>
+<div id="code-status"><span id="code-lint">✓ Sin errores de sintaxis</span><span style="margin-left:auto;color:var(--text3)"><b>Script</b>: servidor · <b>ScriptCliente</b>: tu navegador (GUI, teclas, jugador) · Ctrl+S guardar · Ctrl+Enter ejecutar · Ctrl+Espacio autocompletar · Ctrl+/ comentar</span></div>
 <div id="code-output"><span class="code-out-sys">-- Output · JavaScript / CrixScript</span></div>
 </div>
 <!-- ═══ NPC MODAL ═══ -->
@@ -1450,6 +1450,7 @@ const CrixLoading = (() => {
 <script src="/GLTFLoader.js"></script>
 <script src="/crix-avatar.js"></script>
 <script src="/crix-rig.js"></script>
+<script src="/crix-names.js"></script>
 <script src="/crix-joints.js"></script>
 <script src="/crix-objects.js"></script>
 <script src="/crix-anim.js"></script>
@@ -1473,7 +1474,7 @@ window.CrixWorldPhysics=(function(){const module={exports:{}};
 //   · cada pieza colisiona con su caja alineada a los ejes TAL COMO LA DIBUJA el cliente: con su rotación
 //     y con el origen real de cada forma (la cuña, por ejemplo, tiene el origen en la base);
 //   · el jugador mide 1 × 3.05 × 1 con el origen en los pies, y los toques usan los mismos márgenes que
-//     game.onTouched de los LocalScript.
+//     game.onTouched de los ScriptCliente.
 
 let Rigid = null;   // motor de cuerpos rígidos (crix-rigid.js, sobre Rapier); en el navegador lo expone window.CrixRigid
 const rigid = () => {
@@ -1510,11 +1511,11 @@ const DEFAULT_MAT = { friction: 0.15, bounce: 0.05 };
 const AIR_DRAG = 0.003;       // pérdida de velocidad por paso en el aire
 const REST_SPEED = 0.002;     // por debajo de esto la velocidad horizontal se considera 0
 const BOUNCE_MIN = 0.12;      // velocidad de impacto mínima (por paso) para que haya rebote
-const MAX_SPEED = 3;          // límite de velocidad por paso (180 studs/s) para que nada atraviese el mundo
+const MAX_SPEED = 3;          // límite de velocidad por paso (180 u/s) para que nada atraviese el mundo
 const PLAYER_PUSH = 0.35;     // fracción de la velocidad del jugador que transmite al empujar una pieza suelta
 
 // Esferas sueltas: rodadura (giro libre en el aire, fricción de Coulomb en el punto de contacto, resistencia a la rodadura).
-// La velocidad angular va en rad/paso, igual que la lineal va en studs/paso.
+// La velocidad angular va en rad/paso, igual que la lineal va en u/paso.
 const SPHERE_I = 0.4;                // momento de inercia de una esfera maciza: 2/5 · m · r²
 const ROLL_K = 1 + 1 / SPHERE_I;     // = 3.5: lo que cuesta anular el deslizamiento en el punto de contacto
 const COULOMB_SCALE = 3.5;           // fricción del material (fracción por paso) → coeficiente de Coulomb (hielo ≈ 0.04, madera ≈ 0.5, roca ≈ 0.9)
@@ -1540,7 +1541,7 @@ function localExtents(part) {
     case 'Sphere': { const r = Math.min(sx, sy, sz) / 2; return [-r, r, -r, r, -r, r]; }
     case 'Cylinder': return [-sx / 2, sx / 2, -sy / 2, sy / 2, -sx / 2, sx / 2];
     case 'Wedge': return [-sx / 2, sx / 2, 0, sy, -sz / 2, sz / 2];
-    case 'TrussPart': return [-sx * 0.125, sx * 0.125, -sy / 2, sy / 2, -sz * 0.125, sz * 0.125];
+    case 'Andamio': return [-sx * 0.125, sx * 0.125, -sy / 2, sy / 2, -sz * 0.125, sz * 0.125];
     default: return [-sx / 2, sx / 2, -sy / 2, sy / 2, -sz / 2, sz / 2];
   }
 }
@@ -1641,13 +1642,13 @@ function resetBody(room, id) {
 
 const clampSpeed = v => Math.max(-MAX_SPEED, Math.min(MAX_SPEED, Number(v) || 0));
 
-// Velocidad actual de una pieza suelta en studs/s (para scripts).
+// Velocidad actual de una pieza suelta en u/s (para scripts).
 function getVelocity(room, id) {
   if (room.rigid) { const v = rigid().getVelocity(room, id); if (v) return v; }
   const ps = stateOf(room), h = ps.vel.get(id) || { x: 0, z: 0 };
   return { x: h.x / STEP, y: ((room.physicsVelocities && room.physicsVelocities[id]) || 0) / STEP, z: h.z / STEP };
 }
-// Fija la velocidad (studs/s). Los ejes que no se pasan se conservan.
+// Fija la velocidad (u/s). Los ejes que no se pasan se conservan.
 function setVelocity(room, id, v) {
   if (room.rigid && rigid().setVelocity(room, id, v)) return;
   const ps = stateOf(room), h = ps.vel.get(id) || { x: 0, z: 0 };
@@ -1656,7 +1657,7 @@ function setVelocity(room, id, v) {
   ps.vel.set(id, h);
   if (v.y !== undefined) { if (!room.physicsVelocities) room.physicsVelocities = {}; room.physicsVelocities[id] = clampSpeed(v.y * STEP); if (v.y > 0) ps.support.delete(id); }
 }
-// Suma un impulso (studs/s) a la velocidad actual.
+// Suma un impulso (u/s) a la velocidad actual.
 function addImpulse(room, id, v) {
   if (room.rigid && rigid().addImpulse(room, id, v)) return;
   const cur = getVelocity(room, id);
@@ -1859,10 +1860,10 @@ function stepDynamic(room, ps, e, entries, byId, landings) {
   if (e.part.type === 'Sphere') advanceSpin(ps, e.part); // el giro sigue en el aire, apoyada o rebotando
 }
 
-// ── Piezas unidas (Weld, Motor6D, Hinge…): forman un ensamblaje y NO chocan entre sí ───────────────
+// ── Piezas unidas (Soldadura, Articulacion, Bisagra…): forman un ensamblaje y NO chocan entre sí ───────────────
 // Antes la pieza raíz chocaba con sus propias piezas unidas (que están pegadas a ella), se empujaban y el conjunto salía disparado.
 // Aquí se calcula, para cada pieza unida, el número de su ensamblaje (se recalcula solo cuando cambian las uniones).
-const WELD_CLASSES = new Set(['Weld', 'WeldConstraint', 'Motor6D', 'Hinge', 'BallSocket', 'Prismatic']);
+const WELD_CLASSES = new Set(['Soldadura', 'SoldaduraFija', 'Articulacion', 'Bisagra', 'Rotula', 'Deslizador']);
 function assemblyMap(room, ps) {
   const joints = Array.isArray(room.joints) ? room.joints : (Array.isArray(room.jointDefs) ? room.jointDefs : null);
   let key = '';
@@ -4871,7 +4872,7 @@ function loadMyMap() { if (!stMapId) { const mine = Object.values(getMaps()).fin
   setTimeout(applyLighting, 100);
 }
 function clearSt() { stParts.forEach(p => p.mesh && stScene.remove(p.mesh)); stParts = []; if (selOutline) { stScene.remove(selOutline); selOutline = null; } clearGizmo(); selPart = null; }
-function makeMesh(d) { let geo; if (window.CrixObjects && CrixObjects.isRigFacePiece && CrixObjects.isRigFacePiece(d)) d = Object.assign({}, d, { transparent: 1 }); const sx = d.sx||4, sy = d.sy||1, sz = d.sz||4; if (d.avatarMesh && window.CrixAvatar && CrixAvatar.modelBoneGeometry && (geo = CrixAvatar.modelBoneGeometry(d.avatarMesh))) { /* pieza real del avatar del jugador */ } else if (d.type === 'ImportedMesh' && d.meshData) { const binary=atob(d.meshData),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const positions=new Float32Array(bytes.buffer);geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingSphere(); } else if (d.type === 'Sphere') geo = new THREE.SphereGeometry(Math.min(sx,sy,sz)/2, 18, 14); else if (d.type === 'Cylinder') geo = new THREE.CylinderGeometry(sx/2, sx/2, sy, 18); else if (d.type === 'Wedge') { geo = new THREE.BufferGeometry(); const w=sx/2,h=sy,de=sz/2; const v = new Float32Array([-w,0,-de, w,0,-de, w,0,de, -w,0,de, -w,h,de, w,h,de]); const idx = new Uint16Array([0,1,2,0,2,3, 3,2,5,3,5,4, 0,3,4, 1,5,2, 0,4,1,1,4,5]); geo.setAttribute('position', new THREE.BufferAttribute(v,3)); geo.setIndex(new THREE.BufferAttribute(idx,1)); geo = geo.toNonIndexed(); geo.computeVertexNormals(); } else if (d.type === 'TrussPart') geo = new THREE.BoxGeometry(sx*0.25, sy, sz*0.25); else geo = new THREE.BoxGeometry(sx, sy, sz); applyPartUVs(geo, d, sx, sy, sz); const mat = buildPartMaterial(d); const mesh = new THREE.Mesh(geo, mat); mesh.position.set(d.x||0, d.y||0, d.z||0); mesh.rotation.set(d.rx||0, d.ry||0, d.rz||0); if(d.type==='ImportedMesh')mesh.scale.set((d.sx||4)/4,(d.sy||4)/4,(d.sz||4)/4); setShadowFlags(mesh); if (d.avatarMesh === 'Head' && window.CrixAvatar && CrixAvatar.attachRigFace && geo === CrixAvatar.modelBoneGeometry('Head')) { try { CrixAvatar.attachRigFace(mesh, d.look); const _pk = 'p:' + d.id, _pl = _avatarPending[_pk]; if (_pl && mesh.userData.rigFace) { _pl.forEach(x => CrixAvatar.applyState(mesh.userData.rigFace, x)); delete _avatarPending[_pk]; } } catch (e) { console.warn('[Cara NPC]', e); } } return mesh; }
+function makeMesh(d) { let geo; if (window.CrixObjects && CrixObjects.isRigFacePiece && CrixObjects.isRigFacePiece(d)) d = Object.assign({}, d, { transparent: 1 }); const sx = d.sx||4, sy = d.sy||1, sz = d.sz||4; if (d.avatarMesh && window.CrixAvatar && CrixAvatar.modelBoneGeometry && (geo = CrixAvatar.modelBoneGeometry(d.avatarMesh))) { /* pieza real del avatar del jugador */ } else if (d.type === 'ImportedMesh' && d.meshData) { const binary=atob(d.meshData),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const positions=new Float32Array(bytes.buffer);geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingSphere(); } else if (d.type === 'Sphere') geo = new THREE.SphereGeometry(Math.min(sx,sy,sz)/2, 18, 14); else if (d.type === 'Cylinder') geo = new THREE.CylinderGeometry(sx/2, sx/2, sy, 18); else if (d.type === 'Wedge') { geo = new THREE.BufferGeometry(); const w=sx/2,h=sy,de=sz/2; const v = new Float32Array([-w,0,-de, w,0,-de, w,0,de, -w,0,de, -w,h,de, w,h,de]); const idx = new Uint16Array([0,1,2,0,2,3, 3,2,5,3,5,4, 0,3,4, 1,5,2, 0,4,1,1,4,5]); geo.setAttribute('position', new THREE.BufferAttribute(v,3)); geo.setIndex(new THREE.BufferAttribute(idx,1)); geo = geo.toNonIndexed(); geo.computeVertexNormals(); } else if (d.type === 'Andamio') geo = new THREE.BoxGeometry(sx*0.25, sy, sz*0.25); else geo = new THREE.BoxGeometry(sx, sy, sz); applyPartUVs(geo, d, sx, sy, sz); const mat = buildPartMaterial(d); const mesh = new THREE.Mesh(geo, mat); mesh.position.set(d.x||0, d.y||0, d.z||0); mesh.rotation.set(d.rx||0, d.ry||0, d.rz||0); if(d.type==='ImportedMesh')mesh.scale.set((d.sx||4)/4,(d.sy||4)/4,(d.sz||4)/4); setShadowFlags(mesh); if (d.avatarMesh === 'Head' && window.CrixAvatar && CrixAvatar.attachRigFace && geo === CrixAvatar.modelBoneGeometry('Head')) { try { CrixAvatar.attachRigFace(mesh, d.look); const _pk = 'p:' + d.id, _pl = _avatarPending[_pk]; if (_pl && mesh.userData.rigFace) { _pl.forEach(x => CrixAvatar.applyState(mesh.userData.rigFace, x)); delete _avatarPending[_pk]; } } catch (e) { console.warn('[Cara NPC]', e); } } return mesh; }
 const NPC_LOOKS = { dummy:{ hair:'short' }, zombie:{ skin:'#8fb57a', hair:'none', face:'angry', pants:'#3d4a3a' }, robot:{ style:'stick', hair:'none', face:'neutral', eyes:'#2fd4ff' }, merchant:{ hair:'long', hairColor:'#8a5a2b', face:'happy' }, guard:{ hair:'cap', face:'neutral' }, cat:{ hair:'bun', face:'smug', scale:0.8 } };
 function makeHumanoidRig(d, studio) {
   const root = new THREE.Group(), look = Object.assign({}, d.look || {}); if (d.skinColor && !look.skin) look.skin = d.skinColor;
@@ -4883,17 +4884,17 @@ function makeHumanoidRig(d, studio) {
 function addPartMesh(d) { if(d.anchored===undefined)d.anchored=true; if(d.canCollide===undefined)d.canCollide=true; const mesh=d.isNPC?makeHumanoidRig(d,true):makeMesh(d); stScene.add(mesh); const entry = {data:d, mesh}; stParts.push(entry); return entry; }
 async function importObjModel(event) { const input=event.target,file=input.files&&input.files[0];input.value='';if(!file)return;try{const text=await file.text(),vertices=[],positions=[];for(const raw of text.split(/\r?\n/)){const line=raw.trim();if(line.startsWith('v ')){const values=line.slice(2).trim().split(/\s+/).slice(0,3).map(Number);if(values.length===3&&values.every(Number.isFinite))vertices.push(values);}else if(line.startsWith('f ')){const face=line.slice(2).trim().split(/\s+/).map(token=>{const rawIndex=parseInt(token.split('/')[0],10);return rawIndex<0?vertices.length+rawIndex:rawIndex-1;});if(face.length<3||face.some(index=>index<0||index>=vertices.length))continue;for(let i=1;i<face.length-1;i++)for(const index of [face[0],face[i],face[i+1]])positions.push(...vertices[index]);}}if(positions.length<9)throw new Error('El OBJ no contiene caras triangulables');const mins=[Infinity,Infinity,Infinity],maxs=[-Infinity,-Infinity,-Infinity];for(let i=0;i<positions.length;i+=3)for(let axis=0;axis<3;axis++){mins[axis]=Math.min(mins[axis],positions[i+axis]);maxs[axis]=Math.max(maxs[axis],positions[i+axis]);}const center=mins.map((value,axis)=>(value+maxs[axis])/2),extent=Math.max(...maxs.map((value,axis)=>value-mins[axis]));if(!extent)throw new Error('El modelo no tiene tamaño');const normalized=new Float32Array(positions.length);for(let i=0;i<positions.length;i++)normalized[i]=(positions[i]-center[i%3])*4/extent;const bytes=new Uint8Array(normalized.buffer);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));const data={id:'model'+Date.now(),type:'ImportedMesh',name:file.name.replace(/\.obj$/i,'').slice(0,80)||'Modelo OBJ',x:stCamTarget.x,y:stCamTarget.y,z:stCamTarget.z,sx:4,sy:4,sz:4,rx:0,ry:0,rz:0,color:'#d7deed',material:'SmoothPlastic',anchored:true,canCollide:true,transparent:0,meshData:btoa(binary)};recordStudioHistory();const entry=addPartMesh(data);refreshExplorer();selectPart(entry);updateStStatus();showToast('🧩 Modelo OBJ importado. La geometría se guardará con el proyecto.');}catch(err){showToast(err.message||'No se pudo importar el OBJ');} }
 function stuAdd(type) {
-  const scriptTypes = ['Script','LocalScript','ModuleScript'];
+  const scriptTypes = ['Script','ScriptCliente','Modulo'];
   if (scriptTypes.includes(type)) {
     recordStudioHistory();
     const id = 'scr_' + Date.now();
-    const code = type==='ModuleScript' ? 'const API = {};\nAPI.saludar = nombre => "Hola, " + nombre;\nreturn API;' : 'function onStart() {\n  print("Juego iniciado");\n  const partId = game.createPart({ name: "Pieza de prueba", type: "Block", position: { x: 0, y: 6, z: 0 }, size: { x: 2, y: 2, z: 2 }, color: "#ff4d6d", anchored: false, canCollide: true });\n  print("Pieza creada:", partId);\n}\n\nfunction onUpdate(dt, player) {\n  // Se ejecuta durante la partida.\n}\n\nfunction onStop(player) {\n  print("Juego detenido");\n}';
-    stScripts.push({id, name:type+'_'+stScripts.length, type, code, language:'javascript', event:'onStart', parent:type==='LocalScript'?'StarterPlayerScripts':'ServerScriptService'});
+    const code = type==='Modulo' ? 'const API = {};\nAPI.saludar = nombre => "Hola, " + nombre;\nreturn API;' : 'function onStart() {\n  print("Juego iniciado");\n  const partId = game.createPart({ name: "Pieza de prueba", type: "Block", position: { x: 0, y: 6, z: 0 }, size: { x: 2, y: 2, z: 2 }, color: "#ff4d6d", anchored: false, canCollide: true });\n  print("Pieza creada:", partId);\n}\n\nfunction onUpdate(dt, player) {\n  // Se ejecuta durante la partida.\n}\n\nfunction onStop(player) {\n  print("Juego detenido");\n}';
+    stScripts.push({id, name:type+'_'+stScripts.length, type, code, language:'javascript', event:'onStart', parent:type==='ScriptCliente'?'ScriptsJugador':'ScriptsServidor'});
     refreshExplorer(); openCodeEditor(id); return;
   }
   if (type === 'Spawn') { stuAddSpawn(); return; }
   recordStudioHistory();
-  const colorMap={Block:'#2f80ff',Sphere:'#ec4899',Cylinder:'#22d3a6',Wedge:'#f59e0b',TrussPart:'#1d4ed8'},id='p'+Date.now(),d={id,type,name:type+'_'+stParts.length,x:stCamTarget.x+(Math.random()-.5)*4,y:stCamTarget.y+3,z:stCamTarget.z+(Math.random()-.5)*4,sx:4,sy:4,sz:4,rx:0,ry:0,rz:0,color:colorMap[type]||'#888888',anchored:true,canCollide:true,transparent:0,material:'SmoothPlastic'};
+  const colorMap={Block:'#2f80ff',Sphere:'#ec4899',Cylinder:'#22d3a6',Wedge:'#f59e0b',Andamio:'#1d4ed8'},id='p'+Date.now(),d={id,type,name:type+'_'+stParts.length,x:stCamTarget.x+(Math.random()-.5)*4,y:stCamTarget.y+3,z:stCamTarget.z+(Math.random()-.5)*4,sx:4,sy:4,sz:4,rx:0,ry:0,rz:0,color:colorMap[type]||'#888888',anchored:true,canCollide:true,transparent:0,material:'SmoothPlastic'};
   const entry=addPartMesh(d); refreshExplorer(); selectPart(entry); updateStStatus();
 }
 function stuAddSpawn() { const ex=stParts.find(p=>p.data.type==='Spawn');if(ex){showToast('Ya hay un SpawnLocation');selectPart(ex);return;}recordStudioHistory();const d={id:'spawn'+Date.now(),type:'Spawn',name:'SpawnLocation',x:0,y:0.2,z:0,sx:4,sy:0.4,sz:4,rx:0,ry:0,rz:0,color:'#00ff88',anchored:true,canCollide:false,transparent:0.5,material:'Neon'};const entry=addPartMesh(d);refreshExplorer();selectPart(entry);}
@@ -4901,7 +4902,7 @@ function stuDelete() { if(!selPart){showToast('Seleccioná algo primero');return
 let stClip = null;
 function stuCopy(cut) { if(!selPart){showToast('Seleccioná algo primero');return;} stClip = JSON.parse(JSON.stringify(selPart.data)); if(cut)stuDelete(); else showToast('Copiado (Ctrl+V para pegar)'); }
 function stuPaste() { if(!stClip){showToast('No hay nada copiado');return;} recordStudioHistory(); const d=JSON.parse(JSON.stringify(stClip)); d.id='p'+Date.now()+Math.floor(Math.random()*1000); d.x=(Number(d.x)||0)+2; d.z=(Number(d.z)||0)+2; stClip.x=d.x; stClip.z=d.z; const entry=addPartMesh(d); refreshExplorer(); selectPart(entry); updateStStatus(); }
-// Flechas = mover un paso de snap (Shift = 4 pasos); RePág/AvPág = subir/bajar. Como en Roblox Studio.
+// Flechas = mover un paso de snap (Shift = 4 pasos); RePág/AvPág = subir/bajar.
 function stuNudge(dx,dy,dz) { if(!selPart)return; const st=stSnap||0.5,d=selPart.data; recordStudioHistory(); d.x=(Number(d.x)||0)+dx*st; d.y=(Number(d.y)||0)+dy*st; d.z=(Number(d.z)||0)+dz*st; selPart.mesh.position.set(d.x,d.y,d.z); updateSelectionOutline(); updateGizmoPos(); renderProps(selPart); }
 function stuDuplicate() { if(!selPart){showToast('Seleccioná algo primero');return;}recordStudioHistory();const d={...selPart.data,id:'p'+Date.now(),x:selPart.data.x+2,z:selPart.data.z+2};const entry=addPartMesh(d);refreshExplorer();selectPart(entry);}
 function setTool(t) { stTool = t; ['sel','mov','rot','scl'].forEach(x => { const el = document.getElementById('tool-'+x); if (el) el.classList.toggle('active', x===t); }); if (selPart) buildGizmo(selPart); }
@@ -4911,20 +4912,20 @@ function updateGizmoPos() { if(!selPart)return;const pos=selPart.mesh.position,d
 function updateSelectionOutline() { if(!selOutline||!selPart)return;if(selOutline.isBoxHelper){selOutline.update();return;}selOutline.position.copy(selPart.mesh.position);selOutline.rotation.copy(selPart.mesh.rotation);selOutline.scale.copy(selPart.mesh.scale).multiplyScalar(1.02); }
 function selectPart(entry) { if (!entry) return; deselect(); selPart = entry; try { if(entry.mesh.isMesh){const og=entry.mesh.geometry.clone(),om=(window.CrixGFX ? CrixGFX.basic : (p => new THREE.MeshBasicMaterial(p)))({color:0x5b8def,wireframe:true,depthTest:false});selOutline=new THREE.Mesh(og,om);selOutline.renderOrder=998;}else selOutline=new THREE.BoxHelper(entry.mesh,0x5b8def);stScene.add(selOutline);updateSelectionOutline(); } catch {} buildGizmo(entry); renderProps(entry); refreshExplorer(); }
 function deselect() { if (selOutline) { stScene.remove(selOutline); selOutline = null; } clearGizmo(); selPart = null; document.getElementById('props-body').innerHTML = '<div style="padding:20px 12px;color:var(--text3);font-size:11px;text-align:center;line-height:1.6">Seleccioná un objeto<br>para editar sus propiedades</div>'; refreshExplorer(); }
-function renderProps(entry) { const d=entry.data,materials=['SmoothPlastic','Brick','Wood','Metal','Neon','Glass','Grass','Sand','Concrete','Ice','Rock','DiamondPlate'],degrees=key=>((Number(d[key])||0)*180/Math.PI).toFixed(1),step=stSnap||0.5; document.getElementById('props-body').innerHTML=`<div class="prop-row"><div class="prop-lbl">Nombre</div><input class="prop-inp" value="${esc(d.name||'')}" maxlength="80" onchange="sp('name',this.value);refreshExplorer()"></div><div class="prop-row"><div class="prop-lbl">Posición · studs (X Y Z)</div><div class="prop-grid3"><input class="prop-inp" type="number" value="${Number(d.x||0).toFixed(2)}" step="${step}" onchange="spn('x',this.value)"><input class="prop-inp" type="number" value="${Number(d.y||0).toFixed(2)}" step="${step}" onchange="spn('y',this.value)"><input class="prop-inp" type="number" value="${Number(d.z||0).toFixed(2)}" step="${step}" onchange="spn('z',this.value)"></div></div><div class="prop-row"><div class="prop-lbl">Rotación · grados (X Y Z)</div><div class="prop-grid3"><input class="prop-inp" type="number" value="${degrees('rx')}" step="15" onchange="spRot('rx',this.value)"><input class="prop-inp" type="number" value="${degrees('ry')}" step="15" onchange="spRot('ry',this.value)"><input class="prop-inp" type="number" value="${degrees('rz')}" step="15" onchange="spRot('rz',this.value)"></div></div><div class="prop-row"><div class="prop-lbl">Tamaño (X Y Z)</div><div class="prop-grid3"><input class="prop-inp" type="number" value="${d.sx||4}" step="${step}" min="0.1" onchange="spSize('sx',this.value)"><input class="prop-inp" type="number" value="${d.sy||4}" step="${step}" min="0.1" onchange="spSize('sy',this.value)"><input class="prop-inp" type="number" value="${d.sz||4}" step="${step}" min="0.1" onchange="spSize('sz',this.value)"></div></div>${appearanceFields(d)}<div class="prop-row"><div class="tgl-row" onclick="toggleProp('anchored')"><div class="tgl ${d.anchored?'on':''}" id="tgl-anchored"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Anchored</span></div></div><div class="prop-row"><div class="tgl-row" onclick="toggleProp('canCollide')"><div class="tgl ${d.canCollide?'on':''}" id="tgl-canCollide"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">CanCollide</span></div></div>${behaviorFields(d)}<div style="padding:8px;display:flex;gap:4px"><button class="st-btn" style="flex:1" onclick="stuDuplicate()">⎘ Duplicar</button><button class="st-btn red" style="flex:1" onclick="stuDelete()">✕ Borrar</button></div>`; }
+function renderProps(entry) { const d=entry.data,materials=['SmoothPlastic','Brick','Wood','Metal','Neon','Glass','Grass','Sand','Concrete','Ice','Rock','DiamondPlate'],degrees=key=>((Number(d[key])||0)*180/Math.PI).toFixed(1),step=stSnap||0.5; document.getElementById('props-body').innerHTML=`<div class="prop-row"><div class="prop-lbl">Nombre</div><input class="prop-inp" value="${esc(d.name||'')}" maxlength="80" onchange="sp('name',this.value);refreshExplorer()"></div><div class="prop-row"><div class="prop-lbl">Posición · unidades (X Y Z)</div><div class="prop-grid3"><input class="prop-inp" type="number" value="${Number(d.x||0).toFixed(2)}" step="${step}" onchange="spn('x',this.value)"><input class="prop-inp" type="number" value="${Number(d.y||0).toFixed(2)}" step="${step}" onchange="spn('y',this.value)"><input class="prop-inp" type="number" value="${Number(d.z||0).toFixed(2)}" step="${step}" onchange="spn('z',this.value)"></div></div><div class="prop-row"><div class="prop-lbl">Rotación · grados (X Y Z)</div><div class="prop-grid3"><input class="prop-inp" type="number" value="${degrees('rx')}" step="15" onchange="spRot('rx',this.value)"><input class="prop-inp" type="number" value="${degrees('ry')}" step="15" onchange="spRot('ry',this.value)"><input class="prop-inp" type="number" value="${degrees('rz')}" step="15" onchange="spRot('rz',this.value)"></div></div><div class="prop-row"><div class="prop-lbl">Tamaño (X Y Z)</div><div class="prop-grid3"><input class="prop-inp" type="number" value="${d.sx||4}" step="${step}" min="0.1" onchange="spSize('sx',this.value)"><input class="prop-inp" type="number" value="${d.sy||4}" step="${step}" min="0.1" onchange="spSize('sy',this.value)"><input class="prop-inp" type="number" value="${d.sz||4}" step="${step}" min="0.1" onchange="spSize('sz',this.value)"></div></div>${appearanceFields(d)}<div class="prop-row"><div class="tgl-row" onclick="toggleProp('anchored')"><div class="tgl ${d.anchored?'on':''}" id="tgl-anchored"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Anchored</span></div></div><div class="prop-row"><div class="tgl-row" onclick="toggleProp('canCollide')"><div class="tgl ${d.canCollide?'on':''}" id="tgl-canCollide"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">CanCollide</span></div></div>${behaviorFields(d)}<div style="padding:8px;display:flex;gap:4px"><button class="st-btn" style="flex:1" onclick="stuDuplicate()">⎘ Duplicar</button><button class="st-btn red" style="flex:1" onclick="stuDelete()">✕ Borrar</button></div>`; }
 function sp(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=String(v).slice(0,80);}
 function spn(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=parseFloat(v)||0;selPart.mesh.position.set(selPart.data.x,selPart.data.y,selPart.data.z);updateSelectionOutline();updateGizmoPos();}
 function spRot(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=(parseFloat(v)||0)*Math.PI/180;selPart.mesh.rotation.set(selPart.data.rx||0,selPart.data.ry||0,selPart.data.rz||0);updateSelectionOutline();}
 function spSize(k,v){if(!selPart)return;recordStudioHistory();selPart.data[k]=Math.max(0.1,parseFloat(v)||1);rebuildMesh();}
 function toggleProp(k){if(!selPart)return;recordStudioHistory();selPart.data[k]=!selPart.data[k];const t=document.getElementById('tgl-'+k);if(t)t.classList.toggle('on',selPart.data[k]);if(k==='anchored'){refreshExplorer();showToast(selPart.data.anchored?'🔒 Pieza anclada':'🔓 Pieza suelta: cae al probar o con ⚛ Física');}}
 function rebuildMesh(){ if(!selPart) return; stScene.remove(selPart.mesh); if(selOutline){stScene.remove(selOutline);selOutline=null;} selPart.mesh=selPart.data.isNPC?makeHumanoidRig(selPart.data,true):makeMesh(selPart.data);stScene.add(selPart.mesh);clearGizmo();selectPart(selPart); }
-function addScriptToPart(type){ if(!selPart){showToast('Seleccioná una parte primero');return;} const id='scr_'+Date.now(); stScripts.push({id,name:type+'_'+selPart.data.name,type,language:'javascript',event:'onStart',code:'function onStart() {\n  print("Script iniciado");\n}',parent:'ServerScriptService'}); refreshExplorer();openCodeEditor(id); }
+function addScriptToPart(type){ if(!selPart){showToast('Seleccioná una parte primero');return;} const id='scr_'+Date.now(); stScripts.push({id,name:type+'_'+selPart.data.name,type,language:'javascript',event:'onStart',code:'function onStart() {\n  print("Script iniciado");\n}',parent:'ScriptsServidor'}); refreshExplorer();openCodeEditor(id); }
 const FOLDERS = [
-  {id:'Workspace',icon:'🌍',label:'Workspace',addable:['Block','Sphere','Cylinder','Wedge','Script','LocalScript','Sound']},
-  {id:'ServerScriptService',icon:'🖥️',label:'ServerScriptService',addable:['Script','ModuleScript']},
-  {id:'LocalScriptService',icon:'💻',label:'LocalScriptService',addable:['LocalScript','ModuleScript']},
-  {id:'ReplicatedStorage',icon:'🔄',label:'ReplicatedStorage',addable:['ModuleScript','RemoteEvent']},
-  {id:'StarterPlayerScripts',icon:'👤',label:'StarterPlayerScripts',addable:['LocalScript','Script']},
+  {id:'Mundo',icon:'🌍',label:'Mundo',addable:['Block','Sphere','Cylinder','Wedge','Script','ScriptCliente','Sound']},
+  {id:'ScriptsServidor',icon:'🖥️',label:'ScriptsServidor',addable:['Script','Modulo']},
+  {id:'ScriptsCliente',icon:'💻',label:'ScriptsCliente',addable:['ScriptCliente','Modulo']},
+  {id:'AlmacenCompartido',icon:'🔄',label:'AlmacenCompartido',addable:['Modulo','Senal']},
+  {id:'ScriptsJugador',icon:'👤',label:'ScriptsJugador',addable:['ScriptCliente','Script']},
   {id:'SoundService',icon:'🔊',label:'SoundService',addable:['Sound']},
   {id:'Lighting',icon:'💡',label:'Lighting',addable:['BloomEffect','BlurEffect','SunRaysEffect'],isLighting:true},
   {id:'NPCService',icon:'🤖',label:'NPCService',addable:['NPC']},
@@ -4937,13 +4938,13 @@ function refreshExplorer() {
   const query=(document.getElementById('hub-explorer-search')?.value||'').trim().toLowerCase();
   FOLDERS.forEach(f => {
     const scripts = stScripts.filter(s => s.parent === f.id && (!query || (s.name+' '+s.type).toLowerCase().includes(query)));
-    const parts = f.id === 'Workspace' ? stParts.filter(p => !query || (p.data.name+' '+p.data.type).toLowerCase().includes(query)) : [];
+    const parts = f.id === 'Mundo' ? stParts.filter(p => !query || (p.data.name+' '+p.data.type).toLowerCase().includes(query)) : [];
     const count = parts.length + scripts.length;
     const addItems = (f.addable||[]).map(t =>
       '<div style="padding:5px 12px;font-size:11px;cursor:pointer;color:var(--text2)" onmousedown="event.preventDefault();stuAddToFolder(\''+t+'\',\''+f.id+'\')">'+typeIcon(t)+' '+t+'</div>'
     ).join('');
     html2 += '<div class="exp-folder">';
-    html2 += '<div class="exp-folder-hd '+(f.id==='Workspace'?'open':'')+'" onclick="'+(f.isLighting?'openLightingProps()':f.isGui?'openGuiEditor()':f.isSettings?'openGameSettings()':'toggleFolder(this)')+'">';
+    html2 += '<div class="exp-folder-hd '+(f.id==='Mundo'?'open':'')+'" onclick="'+(f.isLighting?'openLightingProps()':f.isGui?'openGuiEditor()':f.isSettings?'openGameSettings()':'toggleFolder(this)')+'">';
     html2 += '<span class="exp-arrow">▶</span><span>'+f.icon+'</span>';
     html2 += '<span style="flex:1;font-size:11px">'+f.label+'</span>';
     if (count) html2 += '<span style="font-size:9px;color:var(--text3)">'+count+'</span>';
@@ -4954,7 +4955,7 @@ function refreshExplorer() {
       html2 += addItems + '</div></div>';
     }
     html2 += '</div><div class="exp-children">';
-    if (f.id === 'Workspace') {
+    if (f.id === 'Mundo') {
       if (window.CrixEdit) { html2 += CrixEdit.workspaceTreeHtml(query); } else {
       html2 += stParts.map((p,i) => ({p,i})).filter(({p}) => !(window.CrixExt && CrixExt.isModelMember(p))).filter(({p}) => !query || (p.data.name+' '+p.data.type).toLowerCase().includes(query)).map(({p,i}) =>
         '<div class="exp-item '+(selPart===p?'sel':'')+'" onclick="selectPart(stParts['+i+'])">'+
@@ -4968,7 +4969,7 @@ function refreshExplorer() {
     }
     html2 += scripts.map(s =>
       '<div class="exp-item" onclick="'+(s.type==='Sound'?'openSoundProps':'openCodeEditor')+'(\''+s.id+'\')">'+
-      '<span style="font-size:10px">'+(s.type==='Script'?'📜':s.type==='LocalScript'?'📋':s.type==='RemoteEvent'?'📡':s.type==='Sound'?'🔊':'📦')+'</span>'+
+      '<span style="font-size:10px">'+(s.type==='Script'?'📜':s.type==='ScriptCliente'?'📋':s.type==='Senal'?'📡':s.type==='Sound'?'🔊':'📦')+'</span>'+
       '<span style="flex:1">'+esc(s.name)+'</span>'+
       '<span class="exp-ctx" onclick="event.stopPropagation();delScript(\''+s.id+'\')">✕</span>'+
       '</div>'
@@ -4979,13 +4980,13 @@ function refreshExplorer() {
 }
 function stuAddToFolder(type, folderId) {
   if (type === 'Sound') { stuAddSound(folderId); return; }
-  if (['Script','LocalScript','ModuleScript','RemoteEvent','Sound','BloomEffect','BlurEffect','SunRaysEffect'].includes(type)) {
+  if (['Script','ScriptCliente','Modulo','Senal','Sound','BloomEffect','BlurEffect','SunRaysEffect'].includes(type)) {
     recordStudioHistory();
     const id = 'scr_'+Date.now();
-    const codes = {Script:'function onStart() {\n  print("Juego iniciado");\n}\n\nfunction onUpdate(dt, player) {\n  // Se ejecuta durante la partida.\n}\n\nfunction onStop(player) {\n  print("Juego detenido");\n}',LocalScript:'function onStart() {\n  print("Script local iniciado");\n}',ModuleScript:'const API = {};\nAPI.saludar = nombre => "Hola, " + nombre;\nreturn API;',RemoteEvent:'-- RemoteEvent',Sound:'-- Sound',BloomEffect:'-- BloomEffect',BlurEffect:'-- BlurEffect',SunRaysEffect:'-- SunRaysEffect'};
+    const codes = {Script:'function onStart() {\n  print("Juego iniciado");\n}\n\nfunction onUpdate(dt, player) {\n  // Se ejecuta durante la partida.\n}\n\nfunction onStop(player) {\n  print("Juego detenido");\n}',ScriptCliente:'function onStart() {\n  print("Script local iniciado");\n}',Modulo:'const API = {};\nAPI.saludar = nombre => "Hola, " + nombre;\nreturn API;',Senal:'-- Senal',Sound:'-- Sound',BloomEffect:'-- BloomEffect',BlurEffect:'-- BlurEffect',SunRaysEffect:'-- SunRaysEffect'};
     stScripts.push({id,name:type+'_'+stScripts.length,type,code:codes[type]||'',language:'javascript',event:'onStart',parent:folderId});
     refreshExplorer();
-    if (['Script','LocalScript','ModuleScript'].includes(type)) openCodeEditor(id);
+    if (['Script','ScriptCliente','Modulo'].includes(type)) openCodeEditor(id);
   } else if (type==='NPC') { openNpcPanel(); }
   else { stuAdd(type); }
 }
@@ -5021,7 +5022,7 @@ function applyLighting() {
   if (stMapId) { const maps=getMaps(); if(maps[stMapId]){maps[stMapId].lighting=JSON.parse(JSON.stringify(stLighting));setMaps(maps);} }
 }
 function toggleFolder(el) { el.classList.toggle('open'); }
-function typeIcon(t) { return {Block:'📦',Sphere:'🔵',Cylinder:'⬭',Wedge:'◥',TrussPart:'⊞',Spawn:'⚑',NPC:'🤖',ImportedMesh:'🧩',Sound:'🔊'}[t]||'📦'; }
+function typeIcon(t) { return {Block:'📦',Sphere:'🔵',Cylinder:'⬭',Wedge:'◥',Andamio:'⊞',Spawn:'⚑',NPC:'🤖',ImportedMesh:'🧩',Sound:'🔊'}[t]||'📦'; }
 function updateStStatus() { document.getElementById('stu-status').textContent = `${stParts.length} partes · ${stScripts.length} scripts · #${stMapId||'?'}`; }
 function delScript(id) { if(!stScripts.some(s=>s.id===id))return;recordStudioHistory();stScripts = stScripts.filter(s => s.id !== id); refreshExplorer(); }
 function stuSave(silent) { silent = silent === true; if(typeof stPhys!=='undefined'&&stPhys.on)stuTogglePhysics(); saveActiveScript(); if (!stMapId) return; const maps = getMaps(); if (!maps[stMapId]) { if (!silent) showToast('Error: mapa no encontrado'); return; } maps[stMapId].parts = stParts.map(p => ({...p.data})); maps[stMapId].scripts = stScripts.map(s => ({...s})); maps[stMapId].settings = {...stSettings}; maps[stMapId].guis = JSON.parse(JSON.stringify(stGuis)); maps[stMapId].maxPlayers = Math.max(1,Math.min(200,Number(stSettings.maxPlayers)||50)); maps[stMapId].textureNames = {...stTexNames}; setMaps(maps); if (!silent) showToast((CLOUD_READY && ME && DB.get('token')) ? '💾 Guardado' : '💾 Guardado solo en este navegador: inicia sesión para que el juego publicado use estos cambios y scripts'); if (Object.keys(stTexData).length) setTimeout(stPushTextures, 900); }
@@ -5144,7 +5145,7 @@ function insertToolboxItem(item) { recordStudioHistory();const d = { id: 'p'+Dat
 let activeScriptId = null;
 function openCodeEditor(scriptId) { if (!scriptId && stScripts.length > 0) scriptId = stScripts[0].id; if (!scriptId) { stuAdd('Script'); return; } recordStudioHistory();activeScriptId = scriptId; document.getElementById('code-overlay').classList.add('open'); renderCodeUI(); loadScript(scriptId); }
 function closeCodeEditor() { saveActiveScript(); document.getElementById('code-overlay').classList.remove('open'); }
-function renderCodeUI() { document.getElementById('code-tabs-bar').innerHTML = stScripts.map(s => `<div class="code-tab ${s.id===activeScriptId?'active':''}" onclick="switchScript('${s.id}')">${s.type==='Script'?'📜':s.type==='LocalScript'?'📋':'📦'} ${esc(s.name)}</div>`).join(''); const byParent = {}; stScripts.forEach(s => { byParent[s.parent] = byParent[s.parent]||[]; byParent[s.parent].push(s); }); let treeHtml = '<div style="padding:6px 8px;font-size:9px;color:var(--text3);letter-spacing:2px;text-transform:uppercase">Scripts</div>'; FOLDERS.forEach(f => { const scripts = byParent[f.id]||[]; if (!scripts.length) return; treeHtml += `<div style="padding:4px 8px;font-size:9px;color:var(--text3)">${f.icon} ${f.label}</div>`; scripts.forEach(s => { treeHtml += `<div style="padding:4px 8px 4px 16px;font-size:11px;cursor:pointer;${activeScriptId===s.id?'color:var(--acc);background:var(--bg3)':''}" onclick="switchScript('${s.id}')">${s.type==='Script'?'📜':s.type==='LocalScript'?'📋':'📦'} ${esc(s.name)}</div>`; }); }); document.getElementById('code-tree').innerHTML = treeHtml; }
+function renderCodeUI() { document.getElementById('code-tabs-bar').innerHTML = stScripts.map(s => `<div class="code-tab ${s.id===activeScriptId?'active':''}" onclick="switchScript('${s.id}')">${s.type==='Script'?'📜':s.type==='ScriptCliente'?'📋':'📦'} ${esc(s.name)}</div>`).join(''); const byParent = {}; stScripts.forEach(s => { byParent[s.parent] = byParent[s.parent]||[]; byParent[s.parent].push(s); }); let treeHtml = '<div style="padding:6px 8px;font-size:9px;color:var(--text3);letter-spacing:2px;text-transform:uppercase">Scripts</div>'; FOLDERS.forEach(f => { const scripts = byParent[f.id]||[]; if (!scripts.length) return; treeHtml += `<div style="padding:4px 8px;font-size:9px;color:var(--text3)">${f.icon} ${f.label}</div>`; scripts.forEach(s => { treeHtml += `<div style="padding:4px 8px 4px 16px;font-size:11px;cursor:pointer;${activeScriptId===s.id?'color:var(--acc);background:var(--bg3)':''}" onclick="switchScript('${s.id}')">${s.type==='Script'?'📜':s.type==='ScriptCliente'?'📋':'📦'} ${esc(s.name)}</div>`; }); }); document.getElementById('code-tree').innerHTML = treeHtml; }
 function switchScript(id) { saveActiveScript(); activeScriptId = id; renderCodeUI(); loadScript(id); }
 function loadScript(id) { const s = stScripts.find(x => x.id === id); if (!s) return; document.getElementById('code-ta').value = s.code||''; document.getElementById('code-language').value = s.language||'crixscript'; document.getElementById('code-event').value = s.event||'onStart'; updateLineNums(); }
 function saveActiveScript() { if (!activeScriptId) return; const s = stScripts.find(x => x.id === activeScriptId); if (s) { s.code = document.getElementById('code-ta').value; s.language = document.getElementById('code-language').value; s.event = document.getElementById('code-event').value; } }
@@ -5479,8 +5480,8 @@ const print = (...values) => send('output', {text:values.map(format).join(String
 const warn = (...values) => send('output', {text:'[warn] '+values.map(format).join(String.fromCharCode(9)), cls:'warn'});
 const error = (...values) => send('output', {text:'[error] '+values.map(format).join(String.fromCharCode(9)), cls:'err'});
 const number = (value, fallback=0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
-const summary = part => { const p=part.position||{x:part.x,y:part.y,z:part.z}, s=part.size||{x:part.sx,y:part.sy,z:part.sz}; return {id:String(part.id||''),name:String(part.name||'Part'),type:String(part.type||'Block'),position:{x:number(p.x??p.X),y:number(p.y??p.Y),z:number(p.z??p.Z)},size:{x:number(s.x??s.X,4),y:number(s.y??s.Y,4),z:number(s.z??s.Z,4)},color:part.color||'#888888',material:part.material||'SmoothPlastic',transparent:number(part.transparent),anchored:part.anchored!==false,canCollide:part.canCollide!==false}; };
-const normalizePart = (props, id) => { const p=props.position||{}, s=props.size||{}; return {id,name:String(props.name||'Part').slice(0,80),type:String(props.type||'Block'),x:number(props.x??p.x??p.X),y:number(props.y??p.y??p.Y),z:number(props.z??p.z??p.Z),sx:number(props.sx??s.x??s.X,4),sy:number(props.sy??s.y??s.Y,4),sz:number(props.sz??s.z??s.Z,4),rx:number(props.rx),ry:number(props.ry),rz:number(props.rz),color:props.color||'#2f80ff',material:props.material||'SmoothPlastic',anchored:props.anchored!==false,canCollide:props.canCollide!==false,transparent:number(props.transparent)}; };
+const summary = part => { const p=part.position||{x:part.x,y:part.y,z:part.z}, s=part.size||{x:part.sx,y:part.sy,z:part.sz}; return {id:String(part.id||''),name:String(part.name||'Pieza'),type:String(part.type||'Block'),position:{x:number(p.x??p.X),y:number(p.y??p.Y),z:number(p.z??p.Z)},size:{x:number(s.x??s.X,4),y:number(s.y??s.Y,4),z:number(s.z??s.Z,4)},color:part.color||'#888888',material:part.material||'SmoothPlastic',transparent:number(part.transparent),anchored:part.anchored!==false,canCollide:part.canCollide!==false}; };
+const normalizePart = (props, id) => { const p=props.position||{}, s=props.size||{}; return {id,name:String(props.name||'Pieza').slice(0,80),type:String(props.type||'Block'),x:number(props.x??p.x??p.X),y:number(props.y??p.y??p.Y),z:number(props.z??p.z??p.Z),sx:number(props.sx??s.x??s.X,4),sy:number(props.sy??s.y??s.Y,4),sz:number(props.sz??s.z??s.Z,4),rx:number(props.rx),ry:number(props.ry),rz:number(props.rz),color:props.color||'#2f80ff',material:props.material||'SmoothPlastic',anchored:props.anchored!==false,canCollide:props.canCollide!==false,transparent:number(props.transparent)}; };
 const sendCommand = (command, payload) => send('command', {command, payload});
 const game = {
   getPlayer:() => clone(playerState),
@@ -5488,26 +5489,32 @@ const game = {
   updatePart:(id,patch={}) => { id=String(id); const item=parts.find(part=>part.id===id); if(item){ if(patch.position){for(const axis of ['x','y','z']){const upper=axis.toUpperCase();if(patch.position[axis]!==undefined)item.position[axis]=patch.position[axis];else if(patch.position[upper]!==undefined)item.position[axis]=patch.position[upper];}}if(patch.size){for(const axis of ['x','y','z']){const upper=axis.toUpperCase();if(patch.size[axis]!==undefined)item.size[axis]=patch.size[axis];else if(patch.size[upper]!==undefined)item.size[axis]=patch.size[upper];}}for(const key of ['x','y','z'])if(key in patch)item.position[key]=patch[key];for(const key of ['sx','sy','sz'])if(key in patch)item.size[key[1]]=patch[key];for(const key of ['name','type','color','material','transparent','anchored','canCollide','rx','ry','rz'])if(key in patch)item[key]=patch[key]; } sendCommand('updatePart',{id,patch:clone(patch)}); return true; },
   destroyPart:id => { id=String(id); parts=parts.filter(part=>part.id!==id); sendCommand('destroyPart',{id}); return true; }
 };
-game.JOINT_CLASSES=['Weld','WeldConstraint','Motor6D','Hinge','BallSocket','Prismatic','Rod','Rope','Spring'];
+game.JOINT_CLASSES=['Soldadura','SoldaduraFija','Articulacion','Bisagra','Rotula','Deslizador','Varilla','Cuerda','Resorte'];
 var jid=function(p){return (p&&typeof p==='object')?String(p.id):String(p);};
-game.createJoint=function(cls,part0,part1,props){ if(game.JOINT_CLASSES.indexOf(String(cls))<0) throw new Error('Clase de union desconocida: '+cls+'. Usa una de: '+game.JOINT_CLASSES.join(', ')); var id='ljoint-'+Date.now().toString(36)+'-'+(++nextPartId); sendCommand('jointCreate',{id:id,data:Object.assign({},props||{},{class:String(cls),part0:jid(part0),part1:jid(part1)})}); return id; };
+var CLASS_ALIAS=${JSON.stringify(CrixNames.CLASS)};
+game.createJoint=function(cls,part0,part1,props){ if(Object.prototype.hasOwnProperty.call(CLASS_ALIAS,String(cls))) cls=CLASS_ALIAS[String(cls)]; if(game.JOINT_CLASSES.indexOf(String(cls))<0) throw new Error('Clase de union desconocida: '+cls+'. Usa una de: '+game.JOINT_CLASSES.join(', ')); var id='ljoint-'+Date.now().toString(36)+'-'+(++nextPartId); sendCommand('jointCreate',{id:id,data:Object.assign({},props||{},{class:String(cls),part0:jid(part0),part1:jid(part1)})}); return id; };
 game.updateJoint=function(id,patch){ var sid=String(id); if(sid.slice(0,3)==='pj:'){ var a=sid.split(':'),rig=(cfg&&cfg.rig)||[],row=rig.find(function(r){return r[0]===a[2];}); if(!row) throw new Error('No existe la union '+sid); var pt=patch||{},deg=function(v){return Number(v)*180/Math.PI;},rad=pt.targetAngle!==undefined?pt.targetAngle:pt.angle,rot; if(rad!==undefined){ rot=[0,0,0]; rot['xyz'.indexOf(row[2])]=deg(rad); } else if(pt.transform) rot=[deg(pt.transform.rx||0),deg(pt.transform.ry||0),deg(pt.transform.rz||0)]; else return false; var props={rot:rot,mode:'set'}; if(pt.duration!==undefined) props.duration=pt.duration; var me=(cfg&&cfg.me)||{}; sendCommand('avatar',{target:(a[1]===String(me.id)?'me':a[1]),cmd:{op:'bone',bone:a[2],props:props}}); return true; } sendCommand('jointUpdate',{id:sid,patch:patch||{}}); return true; };
 game.destroyJoint=function(id){ sendCommand('jointDestroy',{id:String(id)}); return true; };
-game.weld=function(a,b){ return game.createJoint('WeldConstraint',a,b); };
-game.motor6d=function(a,b,props){ return game.createJoint('Motor6D',a,b,props); };
-game.getModel=function(name){ var list=(cfg&&cfg.models)||[]; var m=list.find(function(x){return x.name===String(name)||x.id===String(name);}); if(!m){ var me=(cfg&&cfg.me)||{}; var n=String(name); if(!me.id||!(n==='me'||n===String(me.name)||n===String(me.id)||n==='player:'+me.id)) return null; var k=String(me.id),pp={HumanoidRootPart:'pp:'+k+':HumanoidRootPart'},jj={}; ((cfg&&cfg.rig)||[]).forEach(function(r){ pp[r[0]]='pp:'+k+':'+r[0]; jj[r[0]]='pj:'+k+':'+r[0]; }); var ps=playerState||{}; return {id:'player:'+k,name:me.name,isPlayer:true,userId:k,root:pp.HumanoidRootPart,rootPart:{id:pp.HumanoidRootPart,name:'HumanoidRootPart',x:ps.x||0,y:(ps.y||0)+1.525,z:ps.z||0,position:{x:ps.x||0,y:(ps.y||0)+1.525,z:ps.z||0}},parts:pp,joints:jj,humanoid:{Health:ps.health!==undefined?ps.health:100,MaxHealth:ps.maxHealth!==undefined?ps.maxHealth:100,WalkSpeed:16,JumpPower:50,HipHeight:1.05,DisplayName:me.name}}; } var out=clone(m); out.rootPart=m.root?(parts.find(function(p){return p.id===m.root;})||null):null; return out; };
+game.soldar=function(a,b){ return game.createJoint('SoldaduraFija',a,b); };
+game.articulacion=function(a,b,props){ return game.createJoint('Articulacion',a,b,props); };
+game.weld=game.soldar;   // nombres anteriores, siguen funcionando
+game.motor6d=game.articulacion;
+game.getModel=function(name){ var list=(cfg&&cfg.models)||[]; var m=list.find(function(x){return x.name===String(name)||x.id===String(name);}); if(!m){ var me=(cfg&&cfg.me)||{}; var n=String(name); if(!me.id||!(n==='me'||n===String(me.name)||n===String(me.id)||n==='player:'+me.id)) return null; var k=String(me.id),pp={RaizCuerpo:'pp:'+k+':RaizCuerpo'},jj={}; ((cfg&&cfg.rig)||[]).forEach(function(r){ pp[r[0]]='pp:'+k+':'+r[0]; jj[r[0]]='pj:'+k+':'+r[0]; }); var ps=playerState||{}; return {id:'player:'+k,name:me.name,isPlayer:true,userId:k,root:pp.RaizCuerpo,rootPart:{id:pp.RaizCuerpo,name:'RaizCuerpo',x:ps.x||0,y:(ps.y||0)+1.525,z:ps.z||0,position:{x:ps.x||0,y:(ps.y||0)+1.525,z:ps.z||0}},parts:pp,joints:jj,humanoid:{Health:ps.health!==undefined?ps.health:100,MaxHealth:ps.maxHealth!==undefined?ps.maxHealth:100,WalkSpeed:16,JumpPower:50,HipHeight:1.05,DisplayName:me.name}}; } var out=clone(m); out.rootPart=m.root?(parts.find(function(p){return p.id===m.root;})||null):null; return out; };
+var getModelRaw=game.getModel;
+game.getModel=function(name){ var m=getModelRaw(name); if(m){ if(m.humanoid&&!m.cuerpo) m.cuerpo=m.humanoid; if(m.parts&&m.parts.RaizCuerpo&&!m.parts.HumanoidRootPart) m.parts.HumanoidRootPart=m.parts.RaizCuerpo; } return m; };
 game.setAttribute=function(id,key,value){ var p=parts.find(function(x){return x.id===jid(id);}); if(!p) throw new Error('No existe la pieza '+id); var a=Object.assign({},p.attributes||{}); if(value===undefined||value===null) delete a[String(key)]; else a[String(key)]=value; return game.updatePart(p.id,{attributes:a}); };
 game.getAttribute=function(id,key){ var p=parts.find(function(x){return x.id===jid(id);}); return p&&p.attributes?p.attributes[String(key)]:undefined; };
 game.CreatePart=game.createPart; game.UpdatePart=game.updatePart; game.DestroyPart=game.destroyPart; game.GetPlayer=game.getPlayer;
-const workspace = { findFirstChild:name=>{const part=parts.find(item=>item.name===name);return part?clone(part):null;}, getChildren:()=>clone(parts), createPart:game.createPart, updatePart:game.updatePart, destroyPart:game.destroyPart };
+const workspace = { buscar:name=>{const part=parts.find(item=>item.name===name);return part?clone(part):null;}, piezas:()=>clone(parts), findFirstChild:name=>{const part=parts.find(item=>item.name===name);return part?clone(part):null;}, getChildren:()=>clone(parts), createPart:game.createPart, updatePart:game.updatePart, destroyPart:game.destroyPart };
 workspace.FindFirstChild=workspace.findFirstChild; workspace.GetChildren=workspace.getChildren;
+game.mundo=workspace;   // «game.mundo» es el nombre de Crix; «workspace» sigue funcionando
 const math = { random:(min,max)=>{if(min===undefined)return Math.random();if(max===undefined){max=min;min=1;}return Math.floor(Math.random()*(max-min+1))+min;},floor:Math.floor,ceil:Math.ceil,round:Math.round,abs:Math.abs,max:Math.max,min:Math.min,sqrt:Math.sqrt,pow:Math.pow,sin:Math.sin,cos:Math.cos,pi:Math.PI,tan:Math.tan,atan2:Math.atan2,log:Math.log,exp:Math.exp,sign:Math.sign,lerp:(a,b,t)=>a+(b-a)*t,clamp:(v,lo,hi)=>Math.min(hi,Math.max(lo,v)),dist:(a,b)=>Math.hypot((a.x||0)-(b.x||0),(a.y||0)-(b.y||0),(a.z||0)-(b.z||0)) };
 const task = {wait:(seconds=0)=>new Promise(resolve=>setTimeout(resolve,Math.max(0,Math.min(2000,Number(seconds)||0)*1000))),delay:(seconds,callback)=>setTimeout(()=>{try{callback();}catch(err){send('error',{text:err&&err.message?err.message:String(err),cls:'err'});}},Math.max(0,Math.min(2000,Number(seconds)||0)*1000))};
 const eventHandlers = {};
 game.on = (name, fn) => { if (typeof fn === 'function') { const key = String(name); (eventHandlers[key] = eventHandlers[key] || []).push(fn); } };
 game.onTouched = (partName, fn) => { game.on('touched:' + String(partName), fn); send('watch', {name:String(partName)}); };
 game.onKey = (key, fn) => game.on('key:' + String(key).toLowerCase(), fn);
-game.findPart = name => workspace.findFirstChild(name);
+game.findPart = name => workspace.findFirstChild(String(name) === 'HumanoidRootPart' ? 'RaizCuerpo' : name);
 game.fireServer = (name, data) => sendCommand('remote', {name:String(name).slice(0,40), data:data===undefined?null:data});
 game.onServerEvent = (name, fn) => game.on('remote:' + String(name), fn);
 const guiState = {};
@@ -5581,18 +5588,18 @@ const device = {
 game.device = device; game.vibrate = device.vibrate; localPlayer.vibrate = device.vibrate; localPlayer.haptic = device.haptic;
 const env = {print,warn,error,workspace,math,game,task,localPlayer,gui,time,device,tonumber:value=>Number(value),tostring:value=>String(value)};
 const moduleCache = new Map();
-function requireModule(name) { const entry=(cfg.modules||[]).find(module=>module.name===String(name)||module.id===String(name));if(!entry)throw new Error('No existe el ModuleScript: '+name);const key=String(entry.id||entry.name);if(moduleCache.has(key))return moduleCache.get(key).exports;const module={exports:{}};moduleCache.set(key,module);const factory=new Function('env','print','warn','error','workspace','math','task','tonumber','tostring','game','require','localPlayer','gui','time','device','module','exports',entry.code+'\\n;return module.exports;');const result=factory(env,print,warn,error,workspace,math,task,env.tonumber,env.tostring,game,requireModule,localPlayer,gui,time,device,module,module.exports);if(result!==undefined)module.exports=result;return module.exports; }
+function requireModule(name) { const entry=(cfg.modules||[]).find(module=>module.name===String(name)||module.id===String(name));if(!entry)throw new Error('No existe el Modulo: '+name);const key=String(entry.id||entry.name);if(moduleCache.has(key))return moduleCache.get(key).exports;const module={exports:{}};moduleCache.set(key,module);const factory=new Function('env','print','warn','error','workspace','math','task','tonumber','tostring','game','require','localPlayer','gui','time','device','module','exports',entry.code+'\\n;return module.exports;');const result=factory(env,print,warn,error,workspace,math,task,env.tonumber,env.tostring,game,requireModule,localPlayer,gui,time,device,module,module.exports);if(result!==undefined)module.exports=result;return module.exports; }
 async function invoke(eventName,args) { const fn=handlers[eventName]; if(typeof fn!=='function'){send('eventDone',{event:eventName});return;} try { await Promise.resolve(fn(...args)); send('eventDone',{event:eventName}); } catch(err) { send('error',{text:eventName+': '+(err&&err.message?err.message:String(err)),cls:'err'}); } }
-self.onmessage = async message => { const data=message.data||{}; if(data.type==='init') { cfg=data.config||{}; parts=(cfg.parts||[]).map(summary); playerState=clone(cfg.player||{position:{x:0,y:0,z:0},x:0,y:0,z:0,onGround:false}); try { if(cfg.mode==='module'){const loaded=requireModule(cfg.name||cfg.id);print('ModuleScript cargado:',loaded);send('finished');return;}const factory=new Function('env','print','warn','error','workspace','math','task','tonumber','tostring','game','require','localPlayer','gui','time','device',cfg.code+'\\nreturn {onStart:typeof onStart===\"function\"?onStart:null,onUpdate:typeof onUpdate===\"function\"?onUpdate:null,onStop:typeof onStop===\"function\"?onStop:null};'); handlers=factory(env,print,warn,error,workspace,math,task,env.tonumber,env.tostring,game,requireModule,localPlayer,gui,time,device); if(cfg.mode==='runtime'){await invoke('onStart',[clone(playerState)]);send('ready',{hasUpdate:typeof handlers.onUpdate==='function'});} else {const event=cfg.event||'onStart';if(typeof handlers[event]!=='function')throw new Error('Definí function '+event+'() para ejecutar este evento');const args=event==='onUpdate'?[0.05,clone(playerState)]:[clone(playerState)];await invoke(event,args);send('finished');} } catch(err) { send('error',{text:err&&err.message?err.message:String(err),cls:'err'}); } return; }
+self.onmessage = async message => { const data=message.data||{}; if(data.type==='init') { cfg=data.config||{}; parts=(cfg.parts||[]).map(summary); playerState=clone(cfg.player||{position:{x:0,y:0,z:0},x:0,y:0,z:0,onGround:false}); try { if(cfg.mode==='module'){const loaded=requireModule(cfg.name||cfg.id);print('Modulo cargado:',loaded);send('finished');return;}const factory=new Function('env','print','warn','error','workspace','math','task','tonumber','tostring','game','require','localPlayer','gui','time','device',cfg.code+'\\nreturn {onStart:typeof onStart===\"function\"?onStart:null,onUpdate:typeof onUpdate===\"function\"?onUpdate:null,onStop:typeof onStop===\"function\"?onStop:null};'); handlers=factory(env,print,warn,error,workspace,math,task,env.tonumber,env.tostring,game,requireModule,localPlayer,gui,time,device); if(cfg.mode==='runtime'){await invoke('onStart',[clone(playerState)]);send('ready',{hasUpdate:typeof handlers.onUpdate==='function'});} else {const event=cfg.event||'onStart';if(typeof handlers[event]!=='function')throw new Error('Definí function '+event+'() para ejecutar este evento');const args=event==='onUpdate'?[0.05,clone(playerState)]:[clone(playerState)];await invoke(event,args);send('finished');} } catch(err) { send('error',{text:err&&err.message?err.message:String(err),cls:'err'}); } return; }
   if(data.type==='tick'){playerState=clone(data.player||playerState);await invoke('onUpdate',[number(data.dt,0.05),clone(playerState)]);return;}
   if(data.type==='event'){playerState=clone(data.player||playerState);const list=(eventHandlers[data.name]||[]).slice();for(const fn of list){try{await Promise.resolve(fn(...(data.args||[])));}catch(err){send('output',{text:'[error] '+data.name+': '+(err&&err.message?err.message:String(err)),cls:'err'});}}send('eventDone',{event:data.name});return;}
   if(data.type==='stop'){playerState=clone(data.player||playerState);await invoke('onStop',[clone(playerState)]);send('stopped');return;}
   if(data.type==='nativeReply'){const w=nativeWait.get(data.rid);if(w){nativeWait.delete(data.rid);w(data.result===undefined?null:data.result);}return;}
   if(data.type==='workspace'){parts=(data.parts||[]).map(summary);return;}
 };`;
-function scriptPartsSnapshot(parts) { return (parts||[]).map((part,index)=>({id:String(part.id||'map-part-'+index),name:part.name||'Part',type:part.type||'Block',x:part.x||0,y:part.y||0,z:part.z||0,sx:part.sx||4,sy:part.sy||4,sz:part.sz||4,color:part.color||'#888888',anchored:part.anchored!==false,canCollide:part.canCollide!==false,transparent:part.transparent||0,material:part.material||'SmoothPlastic',isNPC:!!part.isNPC,rx:part.rx||0,ry:part.ry||0,rz:part.rz||0,parent:part.parent||'',attributes:part.attributes||{}})); }
+function scriptPartsSnapshot(parts) { return (parts||[]).map((part,index)=>({id:String(part.id||'map-part-'+index),name:part.name||'Pieza',type:part.type||'Block',x:part.x||0,y:part.y||0,z:part.z||0,sx:part.sx||4,sy:part.sy||4,sz:part.sz||4,color:part.color||'#888888',anchored:part.anchored!==false,canCollide:part.canCollide!==false,transparent:part.transparent||0,material:part.material||'SmoothPlastic',isNPC:!!part.isNPC,rx:part.rx||0,ry:part.ry||0,rz:part.rz||0,parent:part.parent||'',attributes:part.attributes||{}})); }
 function scriptPlayerSnapshot() { const p=gPlayer?gPlayer.position:{x:0,y:0,z:0}; return {isAdult:!!(ME&&ME.adult),position:{x:p.x,y:p.y,z:p.z},x:p.x,y:p.y,z:p.z,rotationY:gPlayer?gPlayer.rotation.y:0,velocityY:gVelY,onGround:!!gOnGround,health:gState.health,maxHealth:gState.maxHealth,coins:gState.coins,deaths:gState.deaths}; }
-function makeScriptWorker(script, parts, mode, eventName, player, allScripts=[]) { const language=script.language||'crixscript'; const code=language==='crixscript'?compileCrixScript(script.code||''):(script.code||''); const modules=(allScripts||[]).filter(item=>item.type==='ModuleScript').map(item=>({id:item.id,name:item.name,code:(item.language||'crixscript')==='crixscript'?compileCrixScript(item.code||'',true):(item.code||'')})); const blobUrl=URL.createObjectURL(new Blob([SCRIPT_WORKER_SOURCE],{type:'text/javascript'})); const worker=new Worker(blobUrl); const config={id:script.id||script.name||'script',native:(window.CrixNative?CrixNative.snapshot():{}),name:script.name||'Script',code,mode,event:eventName,modules,gui:(typeof guiElementsSnapshot==='function'?guiElementsSnapshot():{}),parts:scriptPartsSnapshot(parts),models:(window.CrixExt&&CrixExt.modelsInfo?CrixExt.modelsInfo():[]),rig:(window.CrixObjects&&CrixObjects.rigSpec?CrixObjects.rigSpec():[]),me:{id:String((ME&&(ME.id||ME.userId))||''),name:String((ME&&(ME.username||ME.name))||'')},player:player||scriptPlayerSnapshot()}; return {worker,blobUrl,code,language,config}; }
+function makeScriptWorker(script, parts, mode, eventName, player, allScripts=[]) { const language=script.language||'crixscript'; const code=language==='crixscript'?compileCrixScript(script.code||''):(script.code||''); const modules=(allScripts||[]).filter(item=>item.type==='Modulo').map(item=>({id:item.id,name:item.name,code:(item.language||'crixscript')==='crixscript'?compileCrixScript(item.code||'',true):(item.code||'')})); const blobUrl=URL.createObjectURL(new Blob([SCRIPT_WORKER_SOURCE],{type:'text/javascript'})); const worker=new Worker(blobUrl); const config={id:script.id||script.name||'script',native:(window.CrixNative?CrixNative.snapshot():{}),name:script.name||'Script',code,mode,event:eventName,modules,gui:(typeof guiElementsSnapshot==='function'?guiElementsSnapshot():{}),parts:scriptPartsSnapshot(parts),models:(window.CrixExt&&CrixExt.modelsInfo?CrixExt.modelsInfo():[]),rig:(window.CrixObjects&&CrixObjects.rigSpec?CrixObjects.rigSpec():[]),me:{id:String((ME&&(ME.id||ME.userId))||''),name:String((ME&&(ME.username||ME.name))||'')},player:player||scriptPlayerSnapshot()}; return {worker,blobUrl,code,language,config}; }
 function runScript(scriptOverride, partsOverride) {
   if (!scriptOverride) saveActiveScript();
   const script=scriptOverride||stScripts.find(x=>x.id===activeScriptId);
@@ -5601,7 +5608,7 @@ function runScript(scriptOverride, partsOverride) {
   const output=document.getElementById('code-output'); output.innerHTML='';
   appendOutput('-- Ejecutando '+script.name+' · '+(script.language||'crixscript')+' · '+eventName,'sys');
   let bundle;
-  try { bundle=makeScriptWorker(script,partsOverride||stParts.map(part=>part.data),script.type==='ModuleScript'?'module':'manual',eventName,scriptPlayerSnapshot(),stScripts); }
+  try { bundle=makeScriptWorker(script,partsOverride||stParts.map(part=>part.data),script.type==='Modulo'?'module':'manual',eventName,scriptPlayerSnapshot(),stScripts); }
   catch(err){appendOutput('[error] '+err.message,'err');return;}
   const run={id:'manual-'+Date.now(),mode:'manual',active:true,worker:bundle.worker,blobUrl:bundle.blobUrl,commandTimes:[],watchdog:null};
   const finish=()=>{if(!run.active)return;run.active=false;if(run.watchdog)clearTimeout(run.watchdog);run.worker.terminate();URL.revokeObjectURL(run.blobUrl);};
@@ -5612,8 +5619,8 @@ function runScript(scriptOverride, partsOverride) {
 }
 const SCRIPT_TICK_MS=50, SCRIPT_TIMEOUT_MS=2500, SCRIPT_MAX_COUNT=Infinity, SCRIPT_MAX_PARTS=Infinity;
 let runtimeScripts=new Map(), runtimeObjects=new Map(), runtimeWorkspaceBase=[], runtimeTickHandle=null, runtimePhysicsHandle=null, currentGameSession=0, netServerScriptsActive=false, networkRuntimePartIds=new Set();
-function normalizeGamePart(id,source={}) { const pos=source.position||{},size=source.size||{},num=(v,d,min=-10000,max=10000)=>{let n=Number(v);if(!Number.isFinite(n))n=d;return Math.max(min,Math.min(max,n));},type=['Block','Sphere','Cylinder','Wedge','TrussPart','ImportedMesh'].includes(source.type)?source.type:'Block',color=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(source.color||''))?source.color:'#2f80ff',materials=Object.keys(MATERIAL_DEFS);
-  return {id:String(id),name:String(source.name||'Part').slice(0,80),type,x:num(source.x??pos.x??pos.X,0),y:num(source.y??pos.y??pos.Y,0),z:num(source.z??pos.z??pos.Z,0),sx:num(source.sx??size.x??size.X,4,0.1,1000),sy:num(source.sy??size.y??size.Y,4,0.1,1000),sz:num(source.sz??size.z??size.Z,4,0.1,1000),rx:num(source.rx,0,-1000,1000),ry:num(source.ry,0,-1000,1000),rz:num(source.rz,0,-1000,1000),color,material:materials.includes(source.material)?source.material:'SmoothPlastic',anchored:source.anchored!==false,canCollide:source.canCollide!==false,transparent:num(source.transparent,0,0,1),behavior:['none','kill','bounce','checkpoint','speed','coin','heal','teleport','win'].includes(source.behavior)?source.behavior:'none',behaviorValue:num(source.behaviorValue,0,-1000,1000),target:String(source.target||'').slice(0,80),noTex:source.noTex===true,textureId:/^tx_[a-z0-9]{3,40}$/.test(String(source.textureId||''))?String(source.textureId):'',texScale:num(source.texScale,4,0.25,64),texTint:source.texTint===true,meshData:source.type==='ImportedMesh'?source.meshData:undefined,avatarMesh:(typeof source.avatarMesh==='string'&&/^[A-Za-z]{2,20}$/.test(source.avatarMesh))?source.avatarMesh:undefined,parent:source.parent?String(source.parent).slice(0,120):undefined,attributes:(source.attributes&&typeof source.attributes==='object'&&!Array.isArray(source.attributes))?source.attributes:undefined,reflectance:source.reflectance===undefined?undefined:num(source.reflectance,0,0,1),density:source.density===undefined?undefined:num(source.density,0.7,0.01,100),castShadow:source.castShadow===undefined?undefined:source.castShadow!==false,canTouch:source.canTouch===undefined?undefined:source.canTouch!==false,canQuery:source.canQuery===undefined?undefined:source.canQuery!==false,massless:source.massless===true?true:undefined,locked:source.locked===true?true:undefined,collisionGroup:source.collisionGroup?String(source.collisionGroup).slice(0,40):undefined};
+function normalizeGamePart(id,source={}) { const pos=source.position||{},size=source.size||{},num=(v,d,min=-10000,max=10000)=>{let n=Number(v);if(!Number.isFinite(n))n=d;return Math.max(min,Math.min(max,n));},type=['Block','Sphere','Cylinder','Wedge','Andamio','ImportedMesh'].includes(CrixNames.canonPartType(source.type))?CrixNames.canonPartType(source.type):'Block',color=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(source.color||''))?source.color:'#2f80ff',materials=Object.keys(MATERIAL_DEFS);
+  return {id:String(id),name:String(source.name||'Pieza').slice(0,80),type,x:num(source.x??pos.x??pos.X,0),y:num(source.y??pos.y??pos.Y,0),z:num(source.z??pos.z??pos.Z,0),sx:num(source.sx??size.x??size.X,4,0.1,1000),sy:num(source.sy??size.y??size.Y,4,0.1,1000),sz:num(source.sz??size.z??size.Z,4,0.1,1000),rx:num(source.rx,0,-1000,1000),ry:num(source.ry,0,-1000,1000),rz:num(source.rz,0,-1000,1000),color,material:materials.includes(source.material)?source.material:'SmoothPlastic',anchored:source.anchored!==false,canCollide:source.canCollide!==false,transparent:num(source.transparent,0,0,1),behavior:['none','kill','bounce','checkpoint','speed','coin','heal','teleport','win'].includes(source.behavior)?source.behavior:'none',behaviorValue:num(source.behaviorValue,0,-1000,1000),target:String(source.target||'').slice(0,80),noTex:source.noTex===true,textureId:/^tx_[a-z0-9]{3,40}$/.test(String(source.textureId||''))?String(source.textureId):'',texScale:num(source.texScale,4,0.25,64),texTint:source.texTint===true,meshData:source.type==='ImportedMesh'?source.meshData:undefined,avatarMesh:(typeof source.avatarMesh==='string'&&/^[A-Za-z]{2,20}$/.test(source.avatarMesh))?source.avatarMesh:undefined,parent:source.parent?String(source.parent).slice(0,120):undefined,attributes:(source.attributes&&typeof source.attributes==='object'&&!Array.isArray(source.attributes))?source.attributes:undefined,reflectance:source.reflectance===undefined?undefined:num(source.reflectance,0,0,1),density:source.density===undefined?undefined:num(source.density,0.7,0.01,100),castShadow:source.castShadow===undefined?undefined:source.castShadow!==false,canTouch:source.canTouch===undefined?undefined:source.canTouch!==false,canQuery:source.canQuery===undefined?undefined:source.canQuery!==false,massless:source.massless===true?true:undefined,locked:source.locked===true?true:undefined,collisionGroup:source.collisionGroup?String(source.collisionGroup).slice(0,40):undefined};
 }
 function _runtimeObjectSummary(object) { const d=object.data; return {id:String(object.id),name:d.name,type:d.type,x:d.x,y:d.y,z:d.z,sx:d.sx,sy:d.sy,sz:d.sz,color:d.color,anchored:d.anchored,canCollide:d.canCollide,material:d.material,rx:d.rx||0,ry:d.ry||0,rz:d.rz||0,parent:d.parent||'',attributes:d.attributes||{}}; }
 function _scriptWorkspaceSnapshot() { return [...runtimeWorkspaceBase,...Array.from(runtimeObjects.values(),_runtimeObjectSummary)]; }
@@ -5633,7 +5640,7 @@ function _sendRuntimeStop(run) { if(!run.active||run.stopSent)return;run.stopSen
 function stopGameScripts() { if(runtimeTickHandle){clearInterval(runtimeTickHandle);runtimeTickHandle=null;}if(runtimePhysicsHandle){clearInterval(runtimePhysicsHandle);runtimePhysicsHandle=null;}for(const run of [...runtimeScripts.values()]){run.stopping=true;if(!run.busy)_sendRuntimeStop(run);else run.stopPending=true;if(!run.stopTimer)run.stopTimer=setTimeout(()=>_terminateRuntimeScript(run),1500);} }
 function startGameScripts(scripts,parts) {
   stopGameScripts();runtimeScripts=new Map();
-  const shouldRunLocally=script=>script.type==='LocalScript'||(script.type==='Script'&&!netServerScriptsActive);
+  const shouldRunLocally=script=>script.type==='ScriptCliente'||(script.type==='Script'&&!netServerScriptsActive);
   const list=(scripts||[]).filter(shouldRunLocally).slice(0,SCRIPT_MAX_COUNT),eligible=(scripts||[]).filter(shouldRunLocally);
   if(eligible.length>SCRIPT_MAX_COUNT)appendOutput('[warn] Se ejecutan hasta '+SCRIPT_MAX_COUNT+' scripts locales por partida','warn');
   list.forEach((script,index)=>{
@@ -5748,7 +5755,7 @@ function _phNearest(o,d){
   return{x:bx,y:by,z:bz,dist:bd};
 }
 // Pieza que estoy empujando y simulo en local: el paquete del servidor llega con retraso, así que se compara con la trayectoria predicha
-// (ver arriba) y solo se corrige el exceso sobre una zona muerta de 0,8 studs. La corrección TRASLADA la trayectoria (la pieza sigue su
+// (ver arriba) y solo se corrige el exceso sobre una zona muerta de 0,8 unidades. La corrección TRASLADA la trayectoria (la pieza sigue su
 // recorrido y conserva su velocidad); antes la devolvía a la posición vieja del servidor y la dejaba sin velocidad.
 function _reconcilePredicted(o,d){
   const hit=_phNearest(o,d),err=hit.dist;
@@ -5756,7 +5763,7 @@ function _reconcilePredicted(o,d){
   if(o.netVel)o._adoptVel={x:o.netVel.x,y:o.netVel.y,z:o.netVel.z};   // el servidor la movió distinto (script, empujón…): se adopta su velocidad para seguir igual
   const g=err>2.5?1:0.1*(err-0.8)/err;   // grande: se alinea de una vez · chica: se acerca de a poco
   const sx=(d.x-hit.x)*g,sy=(d.y-hit.y)*g,sz=(d.z-hit.z)*g,m=o.mesh;
-  // Las piezas unidas a esta (Weld, Motor6D…) se corrigen con la MISMA transformación que la raíz.
+  // Las piezas unidas a esta (Soldadura, Articulacion…) se corrigen con la MISMA transformación que la raíz.
   const kidIds=_predDesc(String(o.id)),oldP=kidIds.length?m.position.clone():null,oldQ=oldP?m.quaternion.clone():null;
   m.position.x+=sx;m.position.y+=sy;m.position.z+=sz;
   if(err>2.5)m.rotation.set(d.rx||0,d.ry||0,d.rz||0);
@@ -5767,7 +5774,7 @@ function _reconcilePredicted(o,d){
 }
 // ── Árbitro de predicciones (ver «ÁRBITRO DE PREDICCIONES» en server.js) ──
 // Cada cliente simula en local las piezas sueltas. Si esa predicción se aparta de lo último que dijo el servidor (más allá de la zona
-// muerta de 0,8 studs que ya tolera _reconcilePredicted), se la informa al servidor con la hora del servidor estimada. El servidor
+// muerta de 0,8 unidades que ya tolera _reconcilePredicted), se la informa al servidor con la hora del servidor estimada. El servidor
 // compara los informes de todos los jugadores con su propio historial, decide cuál es el real y manda `pred_verdict` para corregir.
 let _predRepAt=0;
 function _sendPredReports(){
@@ -5934,7 +5941,7 @@ let _localRoom = null, _localPrev = null;
 const _clientRigidOn = () => !!(window.CrixRigid && CrixRigid.isReady() && window.gPhysicsMode !== 'classic');
 // predict=true: el servidor manda la física, pero las piezas que el jugador local está tocando/empujando se simulan
 // también aquí (mismo módulo que el servidor) para que el empuje se vea al instante; luego se reconcilia con el servidor.
-let _predKids = null;   // id de pieza → ids de las piezas que la siguen por uniones cinemáticas (Weld, Motor6D…)
+let _predKids = null;   // id de pieza → ids de las piezas que la siguen por uniones cinemáticas (Soldadura, Articulacion…)
 let _predStruct = null; // análisis de las uniones (grupos, raíces, bloqueos): se rehace solo si cambian las uniones, no en cada fotograma
 let _localIdleAt = 0;
 const _NO_KIDS = [];
@@ -6055,7 +6062,7 @@ function _stepLocalSpheres(predict) {
     const kidIds = predict ? _predDesc(String(c.id)) : null, oldP = kidIds && kidIds.length ? o.mesh.position.clone() : null, oldQ = oldP ? o.mesh.quaternion.clone() : null;
     o.mesh.position.set(p.x, p.y, p.z); o.mesh.rotation.set(p.rx || 0, p.ry || 0, p.rz || 0);
     Object.assign(o.data, { x: p.x, y: p.y, z: p.z, rx: p.rx || 0, ry: p.ry || 0, rz: p.rz || 0 });
-    // Caída real = bajada continua de más de 0.5 studs en frames seguidos; las vibraciones pequeñas de la física no cuentan.
+    // Caída real = bajada continua de más de 0.5 unidades en frames seguidos; las vibraciones pequeñas de la física no cuentan.
     const fell = false;   // las caídas también se predicen en el cliente
     o._pp = { x: p.x, y: p.y, z: p.z };
     if (predict) _phPush(o, performance.now());
@@ -6124,7 +6131,7 @@ function _avatarFor(key) {
 const _avatarPending = {};
 function applyAvatarDiff(key, diff) { const av = _avatarFor(key); if (av) CrixAvatar.applyState(av, diff); else { (_avatarPending[key] = _avatarPending[key] || []).push(diff); if (_avatarPending[key].length > 60) _avatarPending[key].shift(); } }
 function flushAvatarPending(key) { const av = _avatarFor(key), list = _avatarPending[key]; if (av && list) { list.forEach(d => CrixAvatar.applyState(av, d)); delete _avatarPending[key]; } }
-// Órdenes sobre MI avatar (LocalScript, emotes, editor de avatar): se ven al instante y se replican a los demás.
+// Órdenes sobre MI avatar (ScriptCliente, emotes, editor de avatar): se ven al instante y se replican a los demás.
 function _avatarSelf(cmds) {
   const av = gPlayer && gPlayer.userData.avatar, ok = [];
   for (const c of cmds) { const d = CrixAvatar.sanitizeCommand(c); if (!d) continue; if (av) CrixAvatar.applyState(av, d); ok.push(c); }
@@ -6176,7 +6183,7 @@ function _pHit(x, y, z, skip) {
   }
   return null;
 }
-// Mueve en un eje y resuelve el choque: sube escalones bajos (≤ 0.7 studs) o, si no, se desliza por la pared.
+// Mueve en un eje y resuelve el choque: sube escalones bajos (≤ 0.7 unidades) o, si no, se desliza por la pared.
 function _moveAxis(axis, d) {
   if (!d) return;
   const p = gPlayer.position; p[axis] += d;
@@ -6492,7 +6499,7 @@ function netUpdateRemotes() { const LERP = 0.18, now = performance.now(), dt = M
     const dist = rp.group.position.distanceTo(_predT);
     if (dist > 8) rp.group.position.copy(_predT); else rp.group.position.lerp(_predT, 1 - Math.exp(-dt * 22));
     let diff = rp.targetRY - rp.group.rotation.y; while (diff < -Math.PI) diff += Math.PI * 2; while (diff > Math.PI) diff -= Math.PI * 2; rp.group.rotation.y += diff * (1 - Math.exp(-dt * 18));
-    // La velocidad se estima con lo que realmente se movió el avatar (studs/s; la vertical en studs por tick de 60 Hz, como gVelY).
+    // La velocidad se estima con lo que realmente se movió el avatar (u/s; la vertical en unidades por tick de 60 Hz, como gVelY).
     const k = 1 - Math.exp(-dt * 12), sp = Math.hypot(rp.group.position.x - px, rp.group.position.z - pz) / dt, vy = (rp.group.position.y - py) / dt / 60;
     rp.spd += (sp - rp.spd) * k; rp.vy += (vy - rp.vy) * k;
     if (rp.av) CrixAvatar.update(rp.av, dt, { speed: rp.moving ? rp.spd : (rp.spd < 1.5 ? 0 : rp.spd), onGround: rp.og !== false, vy: rp.vy });
@@ -9124,7 +9131,7 @@ function guiEdRenderProps() {
   if (!e) {
     box.innerHTML = '<div class="panel-hd">PANTALLA · '+esc(g.name)+'</div>'+
       '<div class="prop-row"><div class="tgl-row" onclick="const g=guiEdCur();g.visible=g.visible===false;this.querySelector(\'.tgl\').classList.toggle(\'on\',g.visible!==false)"><div class="tgl '+(g.visible!==false?'on':'')+'"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Visible al empezar</span></div></div>'+
-      '<div style="padding:10px 12px;font-size:10px;color:var(--text3);line-height:1.7">Seleccioná un elemento para editarlo.<br><br><b>Tips</b><br>• En textos podés usar <code>{coins}</code>, <code>{health}</code>, <code>{deaths}</code> y <code>{time}</code>: se actualizan solos.<br>• Una <b>Barra</b> con "Enlace = vida" muestra la vida del jugador.<br>• Los botones pueden abrir/cerrar pantallas sin código, o llamar a un LocalScript con <code>gui.get("Nombre").onClick(fn)</code>.</div>';
+      '<div style="padding:10px 12px;font-size:10px;color:var(--text3);line-height:1.7">Seleccioná un elemento para editarlo.<br><br><b>Tips</b><br>• En textos podés usar <code>{coins}</code>, <code>{health}</code>, <code>{deaths}</code> y <code>{time}</code>: se actualizan solos.<br>• Una <b>Barra</b> con "Enlace = vida" muestra la vida del jugador.<br>• Los botones pueden abrir/cerrar pantallas sin código, o llamar a un ScriptCliente con <code>gui.get("Nombre").onClick(fn)</code>.</div>';
     return;
   }
   let h = '<div class="panel-hd">'+(GUI_TYPES[e.type]||e.type).toUpperCase()+'</div>';
@@ -9168,8 +9175,8 @@ function guiEdTemplate(kind) {
     g.elements.push(mk('TextLabel', {name:'Contador', text:'Clicks: 0', x:38, y:30, w:24, h:10, fontSize:34}));
     g.elements.push(mk('TextButton', {name:'Sumar', text:'+1', x:42, y:44, w:16, h:10, fontSize:34}));
     const id = 'scr_' + Date.now();
-    stScripts.push({id, name:'ContadorLocal', type:'LocalScript', language:'javascript', event:'onStart', parent:'StarterPlayerScripts', code:"let clicks = 0;\n\nfunction onStart() {\n  gui.get('Sumar').onClick(() => {\n    clicks++;\n    gui.get('Contador').text = 'Clicks: ' + clicks;\n  });\n}\n"});
-    refreshExplorer(); showToast('Se agregó el LocalScript "ContadorLocal" que usa estos elementos');
+    stScripts.push({id, name:'ContadorLocal', type:'ScriptCliente', language:'javascript', event:'onStart', parent:'ScriptsJugador', code:"let clicks = 0;\n\nfunction onStart() {\n  gui.get('Sumar').onClick(() => {\n    clicks++;\n    gui.get('Contador').text = 'Clicks: ' + clicks;\n  });\n}\n"});
+    refreshExplorer(); showToast('Se agregó el ScriptCliente "ContadorLocal" que usa estos elementos');
   }
   guiEd.sel = null; guiEdRenderAll();
 }
@@ -9282,7 +9289,7 @@ const CODE_COMPLETIONS = {
   'device.': [['vibrate','(patrón)','ms o [vibra, pausa, vibra…]; máx. 10 s'],['stopVibrate','()',''],['haptic','("light"|"medium"|"heavy"|"success"|"warning"|"error"|"select")','Toque háptico (vibración o mando)'],['rumble','(ms, fuerte, suave)','Vibra el mando conectado'],['notify','(titulo, { body, tag, silent, onlyHidden, vibrate, actions, data })','Notificación del sistema (pide permiso)'],['requestNotifications','()','Pide permiso de notificaciones'],['closeNotifications','(tag)',''],['setBadge','(n)','Número en el ícono de la app'],['clearBadge','()',''],['keepAwake','(true|false)','Evita que se apague la pantalla'],['share','({ title, text, url })','Menú de compartir del sistema'],['copy','(texto)','Copia al portapapeles'],['paste','()','Lee el portapapeles (pide permiso)'],['fullscreen','(true|false)','Pantalla completa'],['lockOrientation','("landscape"|"portrait"|"any")',''],['getLocation','({ high })','Ubicación {lat,lng,accuracy…} (pide permiso)'],['battery','()','{level,charging}'],['network','()','{online,type,downlink,rtt}'],['speak','(texto, { lang, rate, pitch })','Lee en voz alta'],['stopSpeaking','()',''],['listen','({ lang })','Reconoce tu voz → texto (pide permiso)'],['install','()','Instalar Crix como app'],['saveFile','(nombre, contenido, mime)','Descarga un archivo'],['permission','(nombre)','prompt | granted | denied'],['alert','(mensaje, { title, ok })','Cartel dentro del juego'],['confirm','(mensaje, { title, ok, cancel })','Cartel Aceptar/Cancelar → true | false'],['prompt','(mensaje, { title, value, placeholder })','Cartel con texto → texto | null'],['onDialog','(fn(tipo, opciones))','Usá tu propio cartel en vez del de Crix'],['on','(evento, fn)','orientation, motion, shake, location, online, offline, network, visibility, battery, gamepad, install, screen, fullscreen, notificationclick'],['off','(evento)',''],['supports','(funcion)','¿Existe en este dispositivo?'],['info','','{platform, standalone, touch, language, screen…}'],['capabilities','','Todo lo que este dispositivo soporta']],
   'gui.': [['get','(nombre)','Elemento: .text .visible .value .onClick(fn)'],['show','(nombre)','Muestra pantalla o elemento'],['hide','(nombre)','Oculta pantalla o elemento'],['toast','(texto, segundos)','Aviso en pantalla'],['chat','(texto)','Mensaje en el chat (el juego no escribe nada solo, ni al morir)']],
   'localPlayer.': [['setSpeed','(porcentaje)','100 = normal'],['setJump','(porcentaje)','100 = normal'],['teleport','(x, y, z)',''],['damage','(n)',''],['heal','(n)',''],['setHealth','(n)',''],['kill','()',''],['respawn','()',''],['addCoins','(n)',''],['setCoins','(n)',''],['setCheckpoint','(x, y, z)',''],['say','(texto)','Aviso en pantalla'],['vibrate','(patrón)','Vibra el dispositivo'],['haptic','(tipo)','Toque háptico'],['health','','Vida actual'],['maxHealth','',''],['coins','',''],['deaths','',''],['position','','{x,y,z}']],
-  'workspace.': [['findFirstChild','(nombre)',''],['getChildren','()','Todas las piezas'],['createPart','(props)',''],['updatePart','(id, patch)',''],['destroyPart','(id)','']],
+  'workspace.': [['buscar','(nombre)','Busca una pieza por nombre'],['piezas','()','Todas las piezas'],['findFirstChild','(nombre)',''],['getChildren','()',''],['createPart','(props)',''],['updatePart','(id, patch)',''],['destroyPart','(id)','']],
   'task.': [['wait','(segundos)','Pausa (máx. 2 s)'],['delay','(segundos, fn)','Ejecuta luego'],['every','(segundos, fn)','Repite; devuelve id'],['cancel','(id)','Detiene un every']],
   'math.': [['random','(min, max)',''],['floor','(n)',''],['ceil','(n)',''],['round','(n)',''],['abs','(n)',''],['max','(a, b…)',''],['min','(a, b…)',''],['sqrt','(n)',''],['pow','(a, b)',''],['sin','(n)',''],['cos','(n)',''],['tan','(n)',''],['atan2','(y, x)',''],['log','(n)',''],['exp','(n)',''],['sign','(n)',''],['lerp','(a, b, t)',''],['clamp','(v, min, max)',''],['dist','(a, b)','Distancia entre {x,y,z}'],['pi','','']]
 };
@@ -9320,25 +9327,25 @@ function codeAcAccept() {
 }
 // ── Documentación y ejemplos ──
 const CODE_EXAMPLES = [
-  ['Vibrar al recoger una moneda', 'LocalScript', "function onStart() {\n  game.on('coin', () => {\n    device.haptic('success');\n  });\n  game.on('died', () => {\n    device.vibrate([200, 80, 200, 80, 400]);\n  });\n}\n"],
-  ['Notificación al volver a Crix', 'LocalScript', "// Avisa cuando la persona sale de la app y el juego sigue abierto\nfunction onStart() {\n  device.on('visibility', async (d) => {\n    if (!d.visible) await device.notify('Te estamos esperando', { body: 'Tu partida sigue abierta', tag: 'volver', onlyHidden: true });\n  });\n}\n"],
-  ['Controlar con el giroscopio', 'LocalScript', "function onStart() {\n  device.on('orientation', d => {\n    // d.gamma: inclinación izquierda/derecha (-90..90)\n    if (d.gamma > 20) print('derecha');\n    else if (d.gamma < -20) print('izquierda');\n  });\n  device.on('shake', () => { gui.toast('¡Sacudida!'); device.haptic('heavy'); });\n}\n"],
-  ['Contador de clicks (GUI)', 'LocalScript', "// Necesita una pantalla con un TextLabel \"Contador\" y un TextButton \"Sumar\"\n// (Plantillas → Contador con script en el editor de GUI)\nlet clicks = 0;\n\nfunction onStart() {\n  gui.get('Sumar').onClick(() => {\n    clicks++;\n    gui.get('Contador').text = 'Clicks: ' + clicks;\n  });\n}\n"],
-  ['Puerta que se abre con la tecla E', 'LocalScript', "// Necesita una pieza llamada \"Puerta\"\nlet abierta = false;\n\nfunction onStart() {\n  game.onKey('e', () => {\n    abierta = !abierta;\n    const puerta = game.findPart('Puerta');\n    if (!puerta) return;\n    game.updatePart(puerta.id, { transparent: abierta ? 0.8 : 0, canCollide: !abierta });\n    gui.toast(abierta ? 'Puerta abierta' : 'Puerta cerrada');\n  });\n}\n"],
-  ['Plataforma que sube y baja', 'LocalScript', "// Necesita una pieza llamada \"Plataforma\"\nlet t = 0;\n\nfunction onUpdate(dt) {\n  t += dt;\n  const p = game.findPart('Plataforma');\n  if (p) game.updatePart(p.id, { y: 3 + Math.sin(t) * 4 });\n}\n"],
-  ['Botiquín al tocarlo', 'LocalScript', "// Necesita una pieza llamada \"Botiquin\"\nfunction onStart() {\n  game.onTouched('Botiquin', () => {\n    localPlayer.heal(30);\n    gui.toast('+30 de vida');\n  });\n}\n"],
-  ['Reloj en pantalla', 'LocalScript', "// Necesita un TextLabel \"Reloj\"\nlet segundos = 0;\n\nfunction onStart() {\n  task.every(1, () => {\n    segundos++;\n    gui.get('Reloj').text = '⏱ ' + segundos + ' s';\n  });\n}\n"],
-  ['Lluvia de esferas', 'LocalScript', "function onStart() {\n  task.every(0.5, () => {\n    game.createPart({\n      type: 'Sphere', color: '#ff4d6d',\n      position: { x: math.random(-20, 20), y: 30, z: math.random(-20, 20) },\n      size: { x: 2, y: 2, z: 2 },\n      anchored: false\n    });\n  });\n}\n"],
-  ['Turbo con la tecla Shift', 'LocalScript', "function onStart() {\n  game.onKey('shift', () => {\n    localPlayer.setSpeed(220);\n    task.delay(2, () => localPlayer.setSpeed(100));\n    gui.toast('⚡ Turbo');\n  });\n}\n"],
+  ['Vibrar al recoger una moneda', 'ScriptCliente', "function onStart() {\n  game.on('coin', () => {\n    device.haptic('success');\n  });\n  game.on('died', () => {\n    device.vibrate([200, 80, 200, 80, 400]);\n  });\n}\n"],
+  ['Notificación al volver a Crix', 'ScriptCliente', "// Avisa cuando la persona sale de la app y el juego sigue abierto\nfunction onStart() {\n  device.on('visibility', async (d) => {\n    if (!d.visible) await device.notify('Te estamos esperando', { body: 'Tu partida sigue abierta', tag: 'volver', onlyHidden: true });\n  });\n}\n"],
+  ['Controlar con el giroscopio', 'ScriptCliente', "function onStart() {\n  device.on('orientation', d => {\n    // d.gamma: inclinación izquierda/derecha (-90..90)\n    if (d.gamma > 20) print('derecha');\n    else if (d.gamma < -20) print('izquierda');\n  });\n  device.on('shake', () => { gui.toast('¡Sacudida!'); device.haptic('heavy'); });\n}\n"],
+  ['Contador de clicks (GUI)', 'ScriptCliente', "// Necesita una pantalla con un TextLabel \"Contador\" y un TextButton \"Sumar\"\n// (Plantillas → Contador con script en el editor de GUI)\nlet clicks = 0;\n\nfunction onStart() {\n  gui.get('Sumar').onClick(() => {\n    clicks++;\n    gui.get('Contador').text = 'Clicks: ' + clicks;\n  });\n}\n"],
+  ['Puerta que se abre con la tecla E', 'ScriptCliente', "// Necesita una pieza llamada \"Puerta\"\nlet abierta = false;\n\nfunction onStart() {\n  game.onKey('e', () => {\n    abierta = !abierta;\n    const puerta = game.findPart('Puerta');\n    if (!puerta) return;\n    game.updatePart(puerta.id, { transparent: abierta ? 0.8 : 0, canCollide: !abierta });\n    gui.toast(abierta ? 'Puerta abierta' : 'Puerta cerrada');\n  });\n}\n"],
+  ['Plataforma que sube y baja', 'ScriptCliente', "// Necesita una pieza llamada \"Plataforma\"\nlet t = 0;\n\nfunction onUpdate(dt) {\n  t += dt;\n  const p = game.findPart('Plataforma');\n  if (p) game.updatePart(p.id, { y: 3 + Math.sin(t) * 4 });\n}\n"],
+  ['Botiquín al tocarlo', 'ScriptCliente', "// Necesita una pieza llamada \"Botiquin\"\nfunction onStart() {\n  game.onTouched('Botiquin', () => {\n    localPlayer.heal(30);\n    gui.toast('+30 de vida');\n  });\n}\n"],
+  ['Reloj en pantalla', 'ScriptCliente', "// Necesita un TextLabel \"Reloj\"\nlet segundos = 0;\n\nfunction onStart() {\n  task.every(1, () => {\n    segundos++;\n    gui.get('Reloj').text = '⏱ ' + segundos + ' s';\n  });\n}\n"],
+  ['Lluvia de esferas', 'ScriptCliente', "function onStart() {\n  task.every(0.5, () => {\n    game.createPart({\n      type: 'Sphere', color: '#ff4d6d',\n      position: { x: math.random(-20, 20), y: 30, z: math.random(-20, 20) },\n      size: { x: 2, y: 2, z: 2 },\n      anchored: false\n    });\n  });\n}\n"],
+  ['Turbo con la tecla Shift', 'ScriptCliente', "function onStart() {\n  game.onKey('shift', () => {\n    localPlayer.setSpeed(220);\n    task.delay(2, () => localPlayer.setSpeed(100));\n    gui.toast('⚡ Turbo');\n  });\n}\n"],
   ['Servidor: crear una pieza', 'Script', "function onStart() {\n  game.createPart({ name: 'Cartel', position: { x: 0, y: 5, z: 0 }, size: { x: 6, y: 3, z: 0.5 }, color: '#2f80ff' });\n  print('Pieza creada');\n}\n"]
 ];
-const CODE_DOCS_HTML = '<h4>Tipos de script</h4><p><b>LocalScript</b>: corre en tu navegador y tiene todo: <code>gui</code>, <code>localPlayer</code>, teclas y toques.</p><p><b>Script</b> (servidor): en partidas online corre en el servidor aislado y puede crear, mover y borrar piezas (<code>game.createPart…</code>), pero no tiene <code>gui</code>, <code>localPlayer</code> ni teclas. Con ▶ Probar se ejecuta igual que un LocalScript.</p><p><b>ModuleScript</b>: código compartido; se carga con <code>require("Nombre")</code>.</p>'+
+const CODE_DOCS_HTML = '<h4>Tipos de script</h4><p><b>ScriptCliente</b>: corre en tu navegador y tiene todo: <code>gui</code>, <code>localPlayer</code>, teclas y toques.</p><p><b>Script</b> (servidor): en partidas online corre en el servidor aislado y puede crear, mover y borrar piezas (<code>game.createPart…</code>), pero no tiene <code>gui</code>, <code>localPlayer</code> ni teclas. Con ▶ Probar se ejecuta igual que un ScriptCliente.</p><p><b>Modulo</b>: código compartido; se carga con <code>require("Nombre")</code>.</p>'+
 '<h4>Ciclo de vida</h4><pre>function onStart(player) { }\nfunction onUpdate(dt, player) { }\nfunction onStop(player) { }</pre><p><code>player</code> es una copia de solo lectura: <code>position</code>, <code>onGround</code>, <code>health</code>, <code>coins</code>, <code>deaths</code>.</p>'+
 '<h4>Piezas</h4><pre>const id = game.createPart({\n  name: "Caja", type: "Block",\n  position: {x:0,y:5,z:0}, size: {x:2,y:2,z:2},\n  color: "#ff4d6d", anchored: false\n});\ngame.updatePart(id, { y: 10, transparent: 0.5 });\ngame.destroyPart(id);\ngame.findPart("Puerta");  // {id, position, size…}\nworkspace.getChildren();</pre><p>Las piezas están <b>ancladas</b> salvo que pongas <code>anchored: false</code> (entonces caen).</p>'+
 '<h4>Jugador</h4><pre>localPlayer.setSpeed(150);   // %\nlocalPlayer.setJump(120);\nlocalPlayer.teleport(0, 10, 0);\nlocalPlayer.damage(20); localPlayer.heal(10);\nlocalPlayer.addCoins(5); localPlayer.kill();\nlocalPlayer.setCheckpoint(x, y, z);\nlocalPlayer.health / .coins / .deaths</pre>'+
-'<h4>Dispositivo (vibración, notificaciones, sensores…)</h4><pre>device.vibrate(200);                 // ms\ndevice.vibrate([100, 50, 100]);      // vibra, pausa, vibra\ndevice.haptic("success");            // light medium heavy success warning error select\nawait device.notify("¡Listo!", { body:"Tu cosecha está lista", onlyHidden:true });\ndevice.setBadge(3);\ndevice.keepAwake(true);\ndevice.share({ title:"Mirá mi puntaje", text:"Hice 900" });\ndevice.copy("texto");\ndevice.fullscreen(); device.lockOrientation("landscape");\nconst pos = await device.getLocation();   // {lat,lng}\ndevice.on("orientation", d => { /* d.alpha d.beta d.gamma */ });\ndevice.on("shake", () => { });  device.on("motion", d => { });\ndevice.speak("Hola"); const dicho = await device.listen();\nawait device.alert("Guardado");  if (await device.confirm("¿Salir?")) { }  const nombre = await device.prompt("Tu nombre");\ndevice.onDialog((tipo, o) => miCartel(tipo, o));   // opcional: tu propio cartel\nif (device.supports("vibrate")) { }   device.info.platform</pre><p>Todo devuelve una promesa (<code>false</code>/<code>null</code> si el dispositivo no lo soporta o la persona dijo que no). Notificaciones, ubicación, micrófono, portapapeles y sensores piden permiso a quien juega. Compartir, pantalla completa y copiar muestran un botón «Tocá para continuar» si no hubo un toque reciente. Un <b>Script</b> de servidor no tiene <code>device</code>: mandá un evento con <code>game.fireClient(jugador, "vibrar", [200])</code> y en el LocalScript <code>game.onServerEvent("vibrar", p => device.vibrate(p))</code>. En juegos HTML se usa <code>Crix.device.*</code>.</p>'+
+'<h4>Dispositivo (vibración, notificaciones, sensores…)</h4><pre>device.vibrate(200);                 // ms\ndevice.vibrate([100, 50, 100]);      // vibra, pausa, vibra\ndevice.haptic("success");            // light medium heavy success warning error select\nawait device.notify("¡Listo!", { body:"Tu cosecha está lista", onlyHidden:true });\ndevice.setBadge(3);\ndevice.keepAwake(true);\ndevice.share({ title:"Mirá mi puntaje", text:"Hice 900" });\ndevice.copy("texto");\ndevice.fullscreen(); device.lockOrientation("landscape");\nconst pos = await device.getLocation();   // {lat,lng}\ndevice.on("orientation", d => { /* d.alpha d.beta d.gamma */ });\ndevice.on("shake", () => { });  device.on("motion", d => { });\ndevice.speak("Hola"); const dicho = await device.listen();\nawait device.alert("Guardado");  if (await device.confirm("¿Salir?")) { }  const nombre = await device.prompt("Tu nombre");\ndevice.onDialog((tipo, o) => miCartel(tipo, o));   // opcional: tu propio cartel\nif (device.supports("vibrate")) { }   device.info.platform</pre><p>Todo devuelve una promesa (<code>false</code>/<code>null</code> si el dispositivo no lo soporta o la persona dijo que no). Notificaciones, ubicación, micrófono, portapapeles y sensores piden permiso a quien juega. Compartir, pantalla completa y copiar muestran un botón «Tocá para continuar» si no hubo un toque reciente. Un <b>Script</b> de servidor no tiene <code>device</code>: mandá un evento con <code>game.fireClient(jugador, "vibrar", [200])</code> y en el ScriptCliente <code>game.onServerEvent("vibrar", p => device.vibrate(p))</code>. En juegos HTML se usa <code>Crix.device.*</code>.</p>'+
 '<h4>Eventos</h4><pre>game.onTouched("Pieza", () => { });\ngame.onKey("e", () => { });  // "space", "shift"…\ngame.on("died", () => { });  // won, coin</pre>'+
-'<h4>Contactos e impactos (Script de servidor)</h4><pre>game.onTouched("Pieza", (jugador, info) => { });  // jugador es null si la toca otra pieza\ngame.onTouchEnded("Pieza", (jugador, info) => { });\ngame.onImpact("Pieza", info => { }, 5);  // solo golpes &ge; 5 studs/s\nconst p = game.getPart("Pieza");  // estado actual</pre><p><code>info</code>: <code>speed</code> (studs/s), <code>normal</code> (de la otra pieza hacia esta), <code>velocity</code>, <code>part</code> y <code>other</code> ({kind:"player"|"part", name, x, y, z…}).</p>'+
+'<h4>Contactos e impactos (Script de servidor)</h4><pre>game.onTouched("Pieza", (jugador, info) => { });  // jugador es null si la toca otra pieza\ngame.onTouchEnded("Pieza", (jugador, info) => { });\ngame.onImpact("Pieza", info => { }, 5);  // solo golpes &ge; 5 u/s\nconst p = game.getPart("Pieza");  // estado actual</pre><p><code>info</code>: <code>speed</code> (u/s), <code>normal</code> (de la otra pieza hacia esta), <code>velocity</code>, <code>part</code> y <code>other</code> ({kind:"player"|"part", name, x, y, z…}).</p>'+
 '<h4>GUI</h4><pre>const txt = gui.get("Puntos");\ntxt.text = "Puntos: 10";\ntxt.visible = false;\ngui.get("Barra").value = 0.5;\ngui.get("Boton").onClick(() => { });\ngui.get("Caja").onSubmit(v => { });\ngui.show("Menu"); gui.hide("Menu");\ngui.toast("¡Hola!", 3);</pre><p>Propiedades: <code>text visible value x y w h color bg opacity fontSize image</code>.</p>'+
 '<h4>Sonido</h4><pre>game.sound.play("Explosión");              // nombre de un Sound o de un audio importado\ngame.sound.play("Musica", {loop:true, volume:0.6});\ngame.sound.play("Motor", {part:"Auto"});   // 3D: sale de esa pieza\ngame.sound.stop("Musica"); game.sound.pause("Musica"); game.sound.resume("Musica");\ngame.sound.setVolume("Musica", 0.3); game.sound.setSpeed("Motor", 1.5);\ngame.sound.stopAll();</pre><p>Importá audios en 🔊 SoundService → + Sound (MP3, OGG, WAV, FLAC, M4A…). En Script de servidor, <code>game.sound.play(nombre, opts, jugador)</code> suena solo para ese jugador.</p>'+
 '<h4>Utilidades</h4><pre>task.wait(1);\ntask.delay(2, fn);\nconst id = task.every(1, fn); task.cancel(id);\nmath.random(1, 10); math.clamp(v, 0, 1);\nmath.lerp(a, b, t); math.dist(p1, p2);\ntime()  // segundos</pre>'+
@@ -9347,8 +9354,8 @@ function codeToggleDocs() { const d = document.getElementById('code-docs'); if (
 function codeInsertExample(index) {
   if (index === '') return; const ex = CODE_EXAMPLES[Number(index)]; if (!ex) return; const ta = document.getElementById('code-ta'), s = stScripts.find(x => x.id === activeScriptId); if (!s) return;
   if (ta.value.trim() && !confirm('Reemplazar el código de este script por el ejemplo "' + ex[0] + '"?')) return;
-  ta.value = ex[2]; document.getElementById('code-language').value = 'javascript'; s.language = 'javascript'; s.type = ex[1] === 'Script' && s.type === 'ModuleScript' ? s.type : s.type; saveActiveScript(); updateLineNums();
-  showToast('Ejemplo insertado: ' + ex[0] + (ex[1] === 'LocalScript' && s.type !== 'LocalScript' ? ' (funciona mejor como LocalScript)' : ''));
+  ta.value = ex[2]; document.getElementById('code-language').value = 'javascript'; s.language = 'javascript'; s.type = ex[1] === 'Script' && s.type === 'Modulo' ? s.type : s.type; saveActiveScript(); updateLineNums();
+  showToast('Ejemplo insertado: ' + ex[0] + (ex[1] === 'ScriptCliente' && s.type !== 'ScriptCliente' ? ' (funciona mejor como ScriptCliente)' : ''));
 }
 (function initCodeExamples() { const sel = document.getElementById('code-examples'); if (sel) sel.innerHTML = '<option value="">📋 Ejemplos…</option>' + CODE_EXAMPLES.map((e, i) => '<option value="' + i + '">' + e[0] + '</option>').join(''); })();
 
@@ -10633,13 +10640,13 @@ function buildPartMaterial(d) {
   let mat;
   if (G) {
     // Material PBR: rugosidad/metalicidad por tipo; vidrio, hielo, mármol y plástico liso llevan barniz (reflejo nítido encima).
-    const p = { color: d.color || '#888888', transparent: tr > 0, opacity: 1 - tr, wireframe: d.type === 'TrussPart', roughness: def.rough !== undefined ? def.rough : G.roughFromShine(def.shine), metalness: def.metal || 0 };
+    const p = { color: d.color || '#888888', transparent: tr > 0, opacity: 1 - tr, wireframe: d.type === 'Andamio', roughness: def.rough !== undefined ? def.rough : G.roughFromShine(def.shine), metalness: def.metal || 0 };
     if (def.coat) { p.clearcoat = def.coat; p.clearcoatRoughness = def.coatRough || 0.1; }
     if (def.emissive) p.emissive = d.color || '#00ff88';
     mat = G.std(p); mat.envMapIntensity = def.env || 1;
     if (def.emissive) { mat.emissiveIntensity = def.glow || def.emissive; }
   } else {
-    mat = new THREE.MeshPhongMaterial({ color: new THREE.Color(d.color || '#888888'), transparent: tr > 0, opacity: 1 - tr, wireframe: d.type === 'TrussPart', shininess: def.shine });
+    mat = new THREE.MeshPhongMaterial({ color: new THREE.Color(d.color || '#888888'), transparent: tr > 0, opacity: 1 - tr, wireframe: d.type === 'Andamio', shininess: def.shine });
     if (def.specular) mat.specular = new THREE.Color(def.specular);
     if (def.emissive) { mat.emissive = new THREE.Color(d.color || '#00ff88'); mat.emissiveIntensity = def.emissive; }
   }
@@ -10654,7 +10661,7 @@ function buildPartMaterial(d) {
   }
   if (def.glass) { mat.transparent = true; mat.opacity = Math.max(0.2, 1 - Number(d.transparent || 0.5)); }
   if (def.ice) { mat.transparent = true; mat.opacity = Math.max(0.35, 0.82 - tr); }
-  if (tr >= 0.99 && !def.glass && !def.ice) mat.depthWrite = false;   // transparencia 1 = invisible de verdad (p. ej. HumanoidRootPart)
+  if (tr >= 0.99 && !def.glass && !def.ice) mat.depthWrite = false;   // transparencia 1 = invisible de verdad (p. ej. RaizCuerpo)
   const custom = d.textureId && texLib[d.textureId] && texLib[d.textureId].ready ? texLib[d.textureId] : null;
   if (custom) {
     const t = new THREE.Texture(custom.img); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (G) G.tex(t); else t.needsUpdate = true;
@@ -10862,7 +10869,7 @@ function appearanceFields(d) {
   const cur = d.textureId && ids.includes(d.textureId) ? d.textureId : '';
   h += '<div class="ap-sec"><div class="ap-hd">Textura <b>' + (cur ? nameOf(cur) : 'Ninguna') + '</b></div>';
   if (cur) h += '<div class="tex-cur"><img src="' + esc(stTexSrc(cur)) + '" alt=""><div class="nm">' + esc(nameOf(cur)) + '</div><button type="button" class="st-btn red" onclick="stuClearTexture()" title="Quitar textura">✕</button></div>' +
-    '<div class="prop-row" style="padding:0 0 8px"><div class="prop-lbl">Tamaño de cada repetición (studs)</div><input class="prop-inp" type="number" min="0.25" max="64" step="0.5" value="' + (d.texScale || 4) + '" onchange="stuTexScale(this.value)"></div>' +
+    '<div class="prop-row" style="padding:0 0 8px"><div class="prop-lbl">Tamaño de cada repetición (unidades)</div><input class="prop-inp" type="number" min="0.25" max="64" step="0.5" value="' + (d.texScale || 4) + '" onchange="stuTexScale(this.value)"></div>' +
     '<div class="tgl-row" style="padding:0 0 8px" onclick="stuTexTint()"><div class="tgl ' + (d.texTint ? 'on' : '') + '" id="tgl-texTint"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Teñir con el color</span></div>';
   if (ids.length) h += '<div class="tex-grid">' + ids.map(id => '<button type="button" class="tex-th' + (id === cur ? ' sel' : '') + '" style="background-image:url(\'' + esc(stTexSrc(id)) + '\')" onclick="stuApplyTexture(\'' + id + '\')" title="' + esc(nameOf(id)) + '"></button>').join('') + '</div>';
   h += '<label class="tex-add">＋ Importar imagen<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" onchange="stuImportTexture(event)"></label><div class="tex-note">PNG, JPG, WEBP o GIF. Se ajusta a 512 px y se repite sobre la pieza. Máx. 16 por juego.</div></div>';
@@ -10906,7 +10913,7 @@ function appearanceFields(d) {
 // ═══════════════════════════════════════════════════════════════════════════
 const crixAi = { busy:false, mapId:null, msgs:[], status:null, ctl:null, lastUndo:null, seq:0, t0:0, timer:null, restored:false };
 const AI_CHIPS = ['Agregá una torre de 10 pisos con escalera', 'Hacé un script de lava que mate al tocarla', 'Creá un HUD con vida y monedas', 'Poné un atardecer con niebla'];
-const AI_PART_TYPES = ['Block','Sphere','Cylinder','Wedge','TrussPart','Spawn'];
+const AI_PART_TYPES = ['Block','Sphere','Cylinder','Wedge','Andamio','Spawn'];
 const AI_BEHAVIORS = ['none','kill','bounce','checkpoint','speed','coin','heal','teleport','win'];
 const AI_GUI_ACTIONS = ['none','toggleGui','showGui','hideGui','teleport','respawn','message','exit'];
 const AI_MAX_PARTS = Infinity;
@@ -11133,7 +11140,7 @@ function aiApplyFields(d, src) {
   return d;
 }
 function aiNewPart(src) {
-  const type = AI_PART_TYPES.includes(src.type) ? src.type : 'Block';
+  const type = AI_PART_TYPES.includes(CrixNames.canonPartType(src.type)) ? CrixNames.canonPartType(src.type) : 'Block';
   const d = { id: aiId(), type, name: type === 'Spawn' ? 'SpawnLocation' : 'Parte', x: 0, y: 0, z: 0, sx: 4, sy: 4, sz: 4, rx: 0, ry: 0, rz: 0, color: '#2f80ff', material: 'SmoothPlastic', anchored: true, canCollide: true, transparent: 0 };
   if (type === 'Spawn') Object.assign(d, { sy: 0.4, color: '#00ff88', material: 'Neon', canCollide: false, transparent: 0.5 });
   return aiApplyFields(d, src);
@@ -11148,13 +11155,13 @@ function aiReplacePart(entry, data) {
 function aiList(v) { const a = Array.isArray(v) ? v : (v && typeof v === 'object' ? (v.items || v.names || v.targets || v.parts || [v]) : [v]); return a.map(x => typeof x === 'string' ? x : x && (x.target || x.name || x.id)).filter(Boolean).map(String); }
 function aiSetScript(attrs, code) {
   const name = String(attrs.name || '').trim().slice(0, 60); if (!name) throw new Error('falta name="…"');
-  const kind = ['Script', 'LocalScript', 'ModuleScript'].includes(attrs.kind) ? attrs.kind : null;
+  const kind = ['Script', 'ScriptCliente', 'Modulo'].includes(CrixNames.canonScriptType(attrs.kind)) ? CrixNames.canonScriptType(attrs.kind) : null;
   code = String(code).replace(/\r\n/g, '\n').replace(/\s+$/, '').slice(0, 60000);
   let s = stScripts.find(x => String(x.name).toLowerCase() === name.toLowerCase()), created = false;
-  if (s) { s.code = code; if (kind && kind !== s.type) { s.type = kind; s.parent = kind === 'LocalScript' ? 'StarterPlayerScripts' : 'ServerScriptService'; } }
+  if (s) { s.code = code; if (kind && kind !== s.type) { s.type = kind; s.parent = kind === 'ScriptCliente' ? 'ScriptsJugador' : 'ScriptsServidor'; } }
   else {
     const k = kind || 'Script';
-    s = { id: 'scr_' + aiId(), name, type: k, code, language: 'javascript', event: 'onStart', parent: k === 'LocalScript' ? 'StarterPlayerScripts' : 'ServerScriptService' }; stScripts.push(s); created = true;
+    s = { id: 'scr_' + aiId(), name, type: k, code, language: 'javascript', event: 'onStart', parent: k === 'ScriptCliente' ? 'ScriptsJugador' : 'ScriptsServidor' }; stScripts.push(s); created = true;
   }
   return { s, created, lines: code ? code.split('\n').length : 0 };
 }
@@ -11242,7 +11249,7 @@ function aiApply(actions) {
             if (!found.length) { bad('No encontré la pieza «' + it.target + '»'); continue; }
             for (const e of found) {
               const d = aiApplyFields({ ...e.data }, it);
-              if (it.type !== undefined && AI_PART_TYPES.includes(it.type) && e.data.type !== 'ImportedMesh' && !e.data.isNPC && it.type !== 'Spawn') d.type = it.type;
+              if (it.type !== undefined && AI_PART_TYPES.includes(CrixNames.canonPartType(it.type)) && e.data.type !== 'ImportedMesh' && !e.data.isNPC && it.type !== 'Spawn') d.type = CrixNames.canonPartType(it.type);
               aiReplacePart(e, d); n++;
             }
           }
@@ -11557,7 +11564,7 @@ function openSoundProps(id) {
     '<div class="prop-row" style="display:flex;gap:6px"><button class="btn" style="flex:1;padding:6px;font-size:11px" onclick="CrixAudio.preview(stMapId,\'' + esc(s.soundId || '') + '\',{volume:' + (s.volume ?? 1) + ',speed:' + (s.speed ?? 1) + ',loop:' + (s.looped ? 'true' : 'false') + '})">▶ Probar</button><button class="btn" style="flex:1;padding:6px;font-size:11px;background:var(--bg3);color:var(--text)" onclick="CrixAudio.stopPreview()">⏹ Parar</button></div>' +
     num('volume', 'Volumen (0 – 10)', 0, 10, 0.1) + num('speed', 'Velocidad / tono (0.1 – 4)', 0.1, 4, 0.05) + tgl('looped', 'En bucle (Looped)') + tgl('playOnStart', 'Reproducir al iniciar el juego') +
     '<div class="prop-row"><div class="prop-lbl">Pieza emisora (vacío = sonido normal; con nombre de pieza = sonido 3D que sale de ella)</div><input class="prop-inp" maxlength="80" value="' + esc(s.part || '') + '" onchange="stSoundUpdate(\'' + A + '\',\'part\',this.value)"></div>' +
-    num('refDistance', 'Distancia a volumen pleno (studs)', 0.1, 1000, 1) + num('maxDistance', 'Distancia máxima (studs)', 1, 10000, 10) +
+    num('refDistance', 'Distancia a volumen pleno (unidades)', 0.1, 1000, 1) + num('maxDistance', 'Distancia máxima (unidades)', 1, 10000, 10) +
     '<div style="padding:10px 12px;font-size:10px;color:var(--text3);line-height:1.6">Formatos: MP3, OGG, WAV, FLAC, M4A, AAC, WEBM, AIFF. Los audios largos se reproducen en streaming. Se guarda con 💾 Guardar.</div>';
 }
 function stSoundId(file) { let h = 5381; const t = file.name + file.size + file.lastModified; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sn_' + (h >>> 0).toString(36) + Date.now().toString(36).slice(-4); }
@@ -12165,7 +12172,7 @@ const ROWS = [
   ["La respuesta se cortó por longitud. Pedile que continúe.", "The response was cut off due to length. Ask it to continue.", "A resposta foi cortada por causa do tamanho. Peça para continuar.", "La réponse a été coupée pour cause de longueur. Demande-lui de continuer.", "Die Antwort wurde wegen der Länge abgeschnitten. Bitte ihn, fortzufahren.", "La risposta è stata interrotta per lunghezza. Chiedigli di continuare."],
   ["Todavía no hay audio", "No audio yet", "Ainda não há áudio", "Pas encore d’audio", "Noch kein Audio", "Ancora nessun audio"],
   ["Sin audio todavía", "No audio yet", "Sem áudio ainda", "Aucun audio pour l’instant", "Noch kein Audio", "Nessun audio per ora"],
-  ["Distancia máxima (studs)", "Max distance (studs)", "Distância máxima (studs)", "Distance maximale (studs)", "Maximale Entfernung (Studs)", "Distanza massima (studs)"],
+  ["Distancia máxima (unidades)", "Max distance (units)", "Distância máxima (unidades)", "Distance maximale (unités)", "Maximale Entfernung (Einheiten)", "Distanza massima (unità)"],
   ["Sin conexión con el servidor", "No connection to the server", "Sem conexão com o servidor", "Pas de connexion au serveur", "Keine Verbindung zum Server", "Nessuna connessione al server"],
   ["Iniciá sesión para importar audio", "Log in to import audio", "Faça login para importar áudio", "Connecte-toi pour importer de l’audio", "Melde dich an, um Audio zu importieren", "Accedi per importare audio"],
   ["¿Borrar esta clave? Lo que la use dejará de funcionar.", "Delete this key? Anything that uses it will stop working.", "Excluir esta chave? Tudo que a usa deixará de funcionar.", "Supprimer cette clé ? Tout ce qui l’utilise cessera de fonctionner.", "Diesen Schlüssel löschen? Alles, was ihn verwendet, funktioniert nicht mehr.", "Eliminare questa chiave? Tutto ciò che la usa smetterà di funzionare."],
@@ -12298,8 +12305,8 @@ const ROWS = [
   ["Recargá la página para ver las reglas actuales", "Reload the page to see the current rules", "Recarregue a página para ver as regras atuais", "Recharge la page pour voir les règles actuelles", "Lade die Seite neu, um die aktuellen Regeln zu sehen", "Ricarica la pagina per vedere le regole attuali"],
   ["🔗 Probando uniones — tocá otra vez para volver", "🔗 Testing joints — tap again to go back", "🔗 Testando uniões — toque de novo para voltar", "🔗 Test des liaisons — touche à nouveau pour revenir", "🔗 Verbindungen testen — tippe erneut, um zurückzukehren", "🔗 Prova dei giunti — tocca di nuovo per tornare"],
   ["Seleccioná una pieza en el visor o el Explorador primero", "Select a part in the viewport or the Explorer first", "Selecione primeiro uma peça no visualizador ou no Explorer", "Sélectionne d’abord une pièce dans la vue ou l’Explorateur", "Wähle zuerst ein Teil im Viewer oder im Explorer aus", "Seleziona prima un pezzo nel visualizzatore o in Explorer"],
-  ["Seleccioná primero la pieza que será Part0", "First select the part that will be Part0", "Selecione primeiro a peça que será a Part0", "Sélectionne d’abord la pièce qui sera Part0", "Wähle zuerst das Teil aus, das Part0 sein soll", "Seleziona prima il pezzo che sarà Part0"],
-  ["Elegí Part1 en el inspector", "Choose Part1 in the inspector", "Escolha a Part1 no inspetor", "Choisis Part1 dans l’inspecteur", "Wähle Part1 im Inspektor aus", "Scegli Part1 nell’ispettore"],
+  ["Seleccioná primero la pieza que será PiezaA", "First select the part that will be PiezaA", "Selecione primeiro a peça que será a PiezaA", "Sélectionne d’abord la pièce qui sera PiezaA", "Wähle zuerst das Teil aus, das PiezaA sein soll", "Seleziona prima il pezzo che sarà PiezaA"],
+  ["Elegí PiezaB en el inspector", "Choose PiezaB in the inspector", "Escolha a PiezaB no inspetor", "Choisis PiezaB dans l’inspecteur", "Wähle PiezaB im Inspektor aus", "Scegli PiezaB nell’ispettore"],
   ["Insertá un Model y seleccioná el Model (o una de sus piezas)", "Insert a Model and select the Model (or one of its parts)", "Insira um Model e selecione o Model (ou uma de suas peças)", "Insère un Model et sélectionne le Model (ou l’une de ses pièces)", "Füge ein Model ein und wähle das Model (oder eines seiner Teile) aus", "Inserisci un Model e seleziona il Model (o uno dei suoi pezzi)"],
   ["Revisión", "Review", "Revisão", "Vérification", "Überprüfung", "Revisione"],
   ["Migración", "Migration", "Migração", "Migration", "Migration", "Migrazione"],
@@ -12311,7 +12318,7 @@ const ROWS = [
   ["No estaba dentro de ningún grupo", "It wasn’t inside any group", "Não estava dentro de nenhum grupo", "Ce n’était dans aucun groupe", "Es war in keiner Gruppe", "Non era in nessun gruppo"],
   ["Seleccioná piezas", "Select parts", "Selecione peças", "Sélectionne des pièces", "Wähle Teile aus", "Seleziona dei pezzi"],
   ["Elegí 2 o más piezas (Shift + clic izquierdo)", "Choose 2 or more parts (Shift + left click)", "Escolha 2 ou mais peças (Shift + clique esquerdo)", "Choisis 2 pièces ou plus (Maj + clic gauche)", "Wähle 2 oder mehr Teile (Shift + Linksklick)", "Scegli 2 o più pezzi (Maiusc + clic sinistro)"],
-  ["Elegí 2 o más piezas con Shift + clic izquierdo: la primera es Part0", "Choose 2 or more parts with Shift + left click: the first one is Part0", "Escolha 2 ou mais peças com Shift + clique esquerdo: a primeira é a Part0", "Choisis 2 pièces ou plus avec Maj + clic gauche : la première est Part0", "Wähle 2 oder mehr Teile mit Shift + Linksklick: das erste ist Part0", "Scegli 2 o più pezzi con Maiusc + clic sinistro: il primo è Part0"],
+  ["Elegí 2 o más piezas con Shift + clic izquierdo: la primera es PiezaA", "Choose 2 or more parts with Shift + left click: the first one is PiezaA", "Escolha 2 ou mais peças com Shift + clique esquerdo: a primeira é a PiezaA", "Choisis 2 pièces ou plus avec Maj + clic gauche : la première est PiezaA", "Wähle 2 oder mehr Teile mit Shift + Linksklick: das erste ist PiezaA", "Scegli 2 o più pezzi con Maiusc + clic sinistro: il primo è PiezaA"],
   ["Escalar: seleccioná una sola pieza", "Scale: select a single part", "Escalar: selecione apenas uma peça", "Mettre à l’échelle : sélectionne une seule pièce", "Skalieren: Wähle nur ein Teil aus", "Scala: seleziona un solo pezzo"],
   ["El asistente todavía no está configurado en este servidor (falta CRIX_AI_BASE_URL).", "The assistant isn’t configured on this server yet (CRIX_AI_BASE_URL is missing).", "O assistente ainda não está configurado neste servidor (falta CRIX_AI_BASE_URL).", "L’assistant n’est pas encore configuré sur ce serveur (CRIX_AI_BASE_URL manquant).", "Der Assistent ist auf diesem Server noch nicht konfiguriert (CRIX_AI_BASE_URL fehlt).", "L’assistente non è ancora configurato su questo server (manca CRIX_AI_BASE_URL)."],
   ["Escribí un mensaje.", "Write a message.", "Escreva uma mensagem.", "Écris un message.", "Schreib eine Nachricht.", "Scrivi un messaggio."],
@@ -12386,11 +12393,11 @@ const ROWS = [
   ["Guardada para tus scripts (la física actual no la usa)", "Stored for your scripts (current physics doesn’t use it)", "Salva para seus scripts (a física atual não a usa)", "Conservée pour tes scripts (la physique actuelle ne l’utilise pas)", "Für deine Skripte gespeichert (die aktuelle Physik nutzt sie nicht)", "Salvata per i tuoi script (la fisica attuale non la usa)"],
   ["No se puede seleccionar con el visor 3D", "Can’t be selected in the 3D viewport", "Não pode ser selecionado no visualizador 3D", "Ne peut pas être sélectionné dans la vue 3D", "Im 3D-Viewer nicht auswählbar", "Non selezionabile nel visualizzatore 3D"],
   ["clave=valor por línea · game.getAttribute(id, clave)", "key=value per line · game.getAttribute(id, key)", "chave=valor por linha · game.getAttribute(id, chave)", "clé=valeur par ligne · game.getAttribute(id, clé)", "Schlüssel=Wert pro Zeile · game.getAttribute(id, Schlüssel)", "chiave=valore per riga · game.getAttribute(id, chiave)"],
-  ["Desplazamiento (studs) y rotación (grados) respecto de la pieza", "Offset (studs) and rotation (degrees) relative to the part", "Deslocamento (studs) e rotação (graus) em relação à peça", "Décalage (studs) et rotation (degrés) par rapport à la pièce", "Versatz (Studs) und Rotation (Grad) relativ zum Teil", "Spostamento (stud) e rotazione (gradi) rispetto al pezzo"],
+  ["Desplazamiento (unidades) y rotación (grados) respecto de la pieza", "Offset (units) and rotation (degrees) relative to the part", "Deslocamento (unidades) e rotação (graus) em relação à peça", "Décalage (unités) et rotation (degrés) par rapport à la pièce", "Versatz (Einheiten) und Rotation (Grad) relativ zum Teil", "Spostamento (unità) e rotazione (gradi) rispetto al pezzo"],
   ["Límites", "Limits", "Limites", "Limites", "Grenzen", "Limiti"],
   ["Organización", "Organization", "Organização", "Organisation", "Organisation", "Organizzazione"],
-  ["Motor6D (articulación animable)", "Motor6D (animatable joint)", "Motor6D (articulação animável)", "Motor6D (articulation animable)", "Motor6D (animierbares Gelenk)", "Motor6D (articolazione animabile)"],
-  ["BallSocketConstraint (rótula)", "BallSocketConstraint (ball joint)", "BallSocketConstraint (rótula)", "BallSocketConstraint (rotule)", "BallSocketConstraint (Kugelgelenk)", "BallSocketConstraint (giunto sferico)"],
+  ["Articulacion (articulación animable)", "Articulacion (animatable joint)", "Articulacion (articulação animável)", "Articulacion (articulation animable)", "Articulacion (animierbares Gelenk)", "Articulacion (articolazione animabile)"],
+  ["Rotula (rótula)", "Rotula (ball joint)", "Rotula (rótula)", "Rotula (rotule)", "Rotula (Kugelgelenk)", "Rotula (giunto sferico)"],
   ["<id de otra animación>", "<id of another animation>", "<id de outra animação>", "<id d’une autre animation>", "<ID einer anderen Animation>", "<id di un’altra animazione>"],
   ["Animación", "Animation", "Animação", "Animation", "Animation", "Animazione"],
   ["Hace falta al menos una pieza que no sea negativa", "At least one non-negative part is needed", "É necessária pelo menos uma peça que não seja negativa", "Il faut au moins une pièce non négative", "Es wird mindestens ein nicht negatives Teil benötigt", "Serve almeno un pezzo non negativo"],
@@ -12439,14 +12446,14 @@ const PATTERNS = [   // textos con partes variables: [regex, plantilla por idiom
   [new RegExp("^💬 (.+) también respondió en una publicación$"), ["", "💬 $1 also replied to a post", "💬 $1 também respondeu em uma publicação", "💬 $1 a aussi répondu à une publication", "💬 $1 hat auch auf einen Beitrag geantwortet", "💬 $1 ha risposto anche a un post"]],
   [new RegExp("^¿Borrar el Model y sus (\\d+) piezas\\?$"), ["", "Delete the Model and its $1 parts?", "Apagar o Model e suas $1 peças?", "Supprimer le Model et ses $1 pièces ?", "Das Model und seine $1 Teile löschen?", "Eliminare il Model e i suoi $1 pezzi?"]],
   [new RegExp("^Seleccioná primero la pieza donde va (.+)$"), ["", "First select the part where $1 goes", "Selecione primeiro a peça onde vai a $1", "Sélectionne d’abord la pièce où va $1", "Wähle zuerst das Teil aus, wo $1 hinkommt", "Seleziona prima il pezzo dove va $1"]],
-  [new RegExp("^🧍 «(.+)» creado: Model con las piezas del avatar unidas por Motor6D y un Humanoid\\. Sin comportamientos: se programa con Scripts$"), ["", "🧍 “$1” created: Model with the avatar parts joined by Motor6D and a Humanoid. No behaviors: it is programmed with Scripts", "🧍 «$1» criado: Model com as peças do avatar unidas por Motor6D e um Humanoid. Sem comportamentos: é programado com Scripts", "🧍 « $1 » créé : Model avec les pièces de l’avatar reliées par Motor6D et un Humanoid. Sans comportements : on le programme avec des Scripts", "🧍 „$1“ erstellt: Model mit den Avatar-Teilen, verbunden durch Motor6D und einen Humanoid. Keine Verhaltensweisen: Er wird mit Scripts programmiert", "🧍 «$1» creato: Model con i pezzi dell’avatar uniti da Motor6D e un Humanoid. Nessun comportamento: si programma con gli Script"]],
+  [new RegExp("^🧍 «(.+)» creado: Model con las piezas del avatar unidas por Articulacion y un Cuerpo\\. Sin comportamientos: se programa con Scripts$"), ["", "🧍 “$1” created: Model with the avatar parts joined by Articulacion and a Cuerpo. No behaviors: it is programmed with Scripts", "🧍 «$1» criado: Model com as peças do avatar unidas por Articulacion e um Cuerpo. Sem comportamentos: é programado com Scripts", "🧍 « $1 » créé : Model avec les pièces de l’avatar reliées par Articulacion et un Cuerpo. Sans comportements : on le programme avec des Scripts", "🧍 „$1“ erstellt: Model mit den Avatar-Teilen, verbunden durch Articulacion und einen Cuerpo. Keine Verhaltensweisen: Er wird mit Scripts programmiert", "🧍 «$1» creato: Model con i pezzi dell’avatar uniti da Articulacion e un Cuerpo. Nessun comportamento: si programma con gli Script"]],
   [new RegExp("^⚠ (\\d+) aviso\\(s\\) — mirá Output$"), ["", "⚠ $1 warning(s) — check Output", "⚠ $1 aviso(s) — veja o Output", "⚠ $1 avertissement(s) — regarde Output", "⚠ $1 Warnung(en) — siehe Output", "⚠ $1 avviso/i — guarda Output"]],
   [new RegExp("^No se pudieron cargar los objetos: (.+)$"), ["", "Couldn’t load the objects: $1", "Não foi possível carregar os objetos: $1", "Impossible de charger les objets : $1", "Die Objekte konnten nicht geladen werden: $1", "Impossibile caricare gli oggetti: $1"]],
   [new RegExp("^updateJoint: no existe la unión «(.+)»$"), ["", "updateJoint: joint “$1” doesn’t exist", "updateJoint: a união «$1» não existe", "updateJoint : la liaison « $1 » n’existe pas", "updateJoint: Verbindung „$1“ existiert nicht", "updateJoint: il giunto «$1» non esiste"]],
   [new RegExp("^⬡ Unión creada \\((\\d+) triángulos\\)\\. Colisiona como su caja envolvente$"), ["", "⬡ Joint created ($1 triangles). It collides as its bounding box", "⬡ União criada ($1 triângulos). Colide como sua caixa delimitadora", "⬡ Liaison créée ($1 triangles). Elle entre en collision comme sa boîte englobante", "⬡ Verbindung erstellt ($1 Dreiecke). Sie kollidiert wie ihre Hüllbox", "⬡ Giunto creato ($1 triangoli). Collide come il suo riquadro di delimitazione"]],
   [new RegExp("^⬡ Unión creada \\((\\d+) triángulos\\)\\. Colisiona como su caja envolvente · se quitaron (\\d+) unión\\(es\\) de las piezas originales$"), ["", "⬡ Joint created ($1 triangles). It collides as its bounding box · $2 joint(s) removed from the original parts", "⬡ União criada ($1 triângulos). Colide como sua caixa delimitadora · $2 união(ões) das peças originais removida(s)", "⬡ Liaison créée ($1 triangles). Elle entre en collision comme sa boîte englobante · $2 liaison(s) retirée(s) des pièces d’origine", "⬡ Verbindung erstellt ($1 Dreiecke). Sie kollidiert wie ihre Hüllbox · $2 Verbindung(en) der Originalteile entfernt", "⬡ Giunto creato ($1 triangoli). Collide come il suo riquadro di delimitazione · rimossi $2 giunto/i dei pezzi originali"]],
-  [new RegExp("^(\\S+) (\\d+) (\\S+) creada\\(s\\) · Part0 = «(.+?)» · dentro del Model «(.+)»$"), ["", "$1 $2 $3 created · Part0 = “$4” · inside Model “$5”", "$1 $2 $3 criada(s) · Part0 = «$4» · dentro do Model «$5»", "$1 $2 $3 créée(s) · Part0 = « $4 » · dans le Model « $5 »", "$1 $2 $3 erstellt · Part0 = „$4“ · im Model „$5“", "$1 $2 $3 creato/i · Part0 = «$4» · dentro il Model «$5»"]],
-  [new RegExp("^(\\S+) (\\d+) (\\S+) creada\\(s\\) · Part0 = «(.+?)» · fuera de Model \\(agrupá para ordenarlas\\)$"), ["", "$1 $2 $3 created · Part0 = “$4” · outside a Model (group them to keep things tidy)", "$1 $2 $3 criada(s) · Part0 = «$4» · fora de um Model (agrupe para organizar)", "$1 $2 $3 créée(s) · Part0 = « $4 » · hors d’un Model (regroupe pour ranger)", "$1 $2 $3 erstellt · Part0 = „$4“ · außerhalb eines Models (gruppiere zum Ordnen)", "$1 $2 $3 creato/i · Part0 = «$4» · fuori da un Model (raggruppa per ordinare)"]],
+  [new RegExp("^(\\S+) (\\d+) (\\S+) creada\\(s\\) · PiezaA = «(.+?)» · dentro del Model «(.+)»$"), ["", "$1 $2 $3 created · PiezaA = “$4” · inside Model “$5”", "$1 $2 $3 criada(s) · PiezaA = «$4» · dentro do Model «$5»", "$1 $2 $3 créée(s) · PiezaA = « $4 » · dans le Model « $5 »", "$1 $2 $3 erstellt · PiezaA = „$4“ · im Model „$5“", "$1 $2 $3 creato/i · PiezaA = «$4» · dentro il Model «$5»"]],
+  [new RegExp("^(\\S+) (\\d+) (\\S+) creada\\(s\\) · PiezaA = «(.+?)» · fuera de Model \\(agrupá para ordenarlas\\)$"), ["", "$1 $2 $3 created · PiezaA = “$4” · outside a Model (group them to keep things tidy)", "$1 $2 $3 criada(s) · PiezaA = «$4» · fora de um Model (agrupe para organizar)", "$1 $2 $3 créée(s) · PiezaA = « $4 » · hors d’un Model (regroupe pour ranger)", "$1 $2 $3 erstellt · PiezaA = „$4“ · außerhalb eines Models (gruppiere zum Ordnen)", "$1 $2 $3 creato/i · PiezaA = «$4» · fuori da un Model (raggruppa per ordinare)"]],
   [new RegExp("^¿Borrar «(.+)» y sus (\\d+) piezas\\?$"), ["", "Delete “$1” and its $2 parts?", "Apagar «$1» e suas $2 peças?", "Supprimer « $1 » et ses $2 pièces ?", "„$1“ und seine $2 Teile löschen?", "Eliminare «$1» e i suoi $2 pezzi?"]],
   [new RegExp("^¿Borrar (\\d+) grupo\\(s\\) con (\\d+) pieza\\(s\\)\\?$"), ["", "Delete $1 group(s) with $2 part(s)?", "Apagar $1 grupo(s) com $2 peça(s)?", "Supprimer $1 groupe(s) avec $2 pièce(s) ?", "$1 Gruppe(n) mit $2 Teil(en) löschen?", "Eliminare $1 gruppo/i con $2 pezzo/i?"]],
   [new RegExp("^¿Borrar «(.+)»\\?$"), ["", "Delete “$1”?", "Apagar «$1»?", "Supprimer « $1 » ?", "„$1“ löschen?", "Eliminare «$1»?"]],

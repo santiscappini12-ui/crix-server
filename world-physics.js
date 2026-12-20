@@ -9,7 +9,7 @@
 //   · cada pieza colisiona con su caja alineada a los ejes TAL COMO LA DIBUJA el cliente: con su rotación
 //     y con el origen real de cada forma (la cuña, por ejemplo, tiene el origen en la base);
 //   · el jugador mide 1 × 3.05 × 1 con el origen en los pies, y los toques usan los mismos márgenes que
-//     game.onTouched de los LocalScript.
+//     game.onTouched de los ScriptCliente.
 
 let Rigid = null;   // motor de cuerpos rígidos (crix-rigid.js, sobre Rapier); en el navegador lo expone window.CrixRigid
 const rigid = () => {
@@ -46,11 +46,11 @@ const DEFAULT_MAT = { friction: 0.15, bounce: 0.05 };
 const AIR_DRAG = 0.003;       // pérdida de velocidad por paso en el aire
 const REST_SPEED = 0.002;     // por debajo de esto la velocidad horizontal se considera 0
 const BOUNCE_MIN = 0.12;      // velocidad de impacto mínima (por paso) para que haya rebote
-const MAX_SPEED = 3;          // límite de velocidad por paso (180 studs/s) para que nada atraviese el mundo
+const MAX_SPEED = 3;          // límite de velocidad por paso (180 u/s) para que nada atraviese el mundo
 const PLAYER_PUSH = 0.35;     // fracción de la velocidad del jugador que transmite al empujar una pieza suelta
 
 // Esferas sueltas: rodadura (giro libre en el aire, fricción de Coulomb en el punto de contacto, resistencia a la rodadura).
-// La velocidad angular va en rad/paso, igual que la lineal va en studs/paso.
+// La velocidad angular va en rad/paso, igual que la lineal va en u/paso.
 const SPHERE_I = 0.4;                // momento de inercia de una esfera maciza: 2/5 · m · r²
 const ROLL_K = 1 + 1 / SPHERE_I;     // = 3.5: lo que cuesta anular el deslizamiento en el punto de contacto
 const COULOMB_SCALE = 3.5;           // fricción del material (fracción por paso) → coeficiente de Coulomb (hielo ≈ 0.04, madera ≈ 0.5, roca ≈ 0.9)
@@ -76,7 +76,7 @@ function localExtents(part) {
     case 'Sphere': { const r = Math.min(sx, sy, sz) / 2; return [-r, r, -r, r, -r, r]; }
     case 'Cylinder': return [-sx / 2, sx / 2, -sy / 2, sy / 2, -sx / 2, sx / 2];
     case 'Wedge': return [-sx / 2, sx / 2, 0, sy, -sz / 2, sz / 2];
-    case 'TrussPart': return [-sx * 0.125, sx * 0.125, -sy / 2, sy / 2, -sz * 0.125, sz * 0.125];
+    case 'Andamio': return [-sx * 0.125, sx * 0.125, -sy / 2, sy / 2, -sz * 0.125, sz * 0.125];
     default: return [-sx / 2, sx / 2, -sy / 2, sy / 2, -sz / 2, sz / 2];
   }
 }
@@ -177,13 +177,13 @@ function resetBody(room, id) {
 
 const clampSpeed = v => Math.max(-MAX_SPEED, Math.min(MAX_SPEED, Number(v) || 0));
 
-// Velocidad actual de una pieza suelta en studs/s (para scripts).
+// Velocidad actual de una pieza suelta en u/s (para scripts).
 function getVelocity(room, id) {
   if (room.rigid) { const v = rigid().getVelocity(room, id); if (v) return v; }
   const ps = stateOf(room), h = ps.vel.get(id) || { x: 0, z: 0 };
   return { x: h.x / STEP, y: ((room.physicsVelocities && room.physicsVelocities[id]) || 0) / STEP, z: h.z / STEP };
 }
-// Fija la velocidad (studs/s). Los ejes que no se pasan se conservan.
+// Fija la velocidad (u/s). Los ejes que no se pasan se conservan.
 function setVelocity(room, id, v) {
   if (room.rigid && rigid().setVelocity(room, id, v)) return;
   const ps = stateOf(room), h = ps.vel.get(id) || { x: 0, z: 0 };
@@ -192,7 +192,7 @@ function setVelocity(room, id, v) {
   ps.vel.set(id, h);
   if (v.y !== undefined) { if (!room.physicsVelocities) room.physicsVelocities = {}; room.physicsVelocities[id] = clampSpeed(v.y * STEP); if (v.y > 0) ps.support.delete(id); }
 }
-// Suma un impulso (studs/s) a la velocidad actual.
+// Suma un impulso (u/s) a la velocidad actual.
 function addImpulse(room, id, v) {
   if (room.rigid && rigid().addImpulse(room, id, v)) return;
   const cur = getVelocity(room, id);
@@ -395,10 +395,10 @@ function stepDynamic(room, ps, e, entries, byId, landings) {
   if (e.part.type === 'Sphere') advanceSpin(ps, e.part); // el giro sigue en el aire, apoyada o rebotando
 }
 
-// ── Piezas unidas (Weld, Motor6D, Hinge…): forman un ensamblaje y NO chocan entre sí ───────────────
+// ── Piezas unidas (Soldadura, Articulacion, Bisagra…): forman un ensamblaje y NO chocan entre sí ───────────────
 // Antes la pieza raíz chocaba con sus propias piezas unidas (que están pegadas a ella), se empujaban y el conjunto salía disparado.
 // Aquí se calcula, para cada pieza unida, el número de su ensamblaje (se recalcula solo cuando cambian las uniones).
-const WELD_CLASSES = new Set(['Weld', 'WeldConstraint', 'Motor6D', 'Hinge', 'BallSocket', 'Prismatic']);
+const WELD_CLASSES = new Set(['Soldadura', 'SoldaduraFija', 'Articulacion', 'Bisagra', 'Rotula', 'Deslizador']);
 function assemblyMap(room, ps) {
   const joints = Array.isArray(room.joints) ? room.joints : (Array.isArray(room.jointDefs) ? room.jointDefs : null);
   let key = '';

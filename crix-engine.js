@@ -71,7 +71,7 @@
   //  pre    guarda la posición justo antes de cada paso.   end  deja en `pos` la posición a dibujar: prev + (cur − prev) × alpha.
   function makeInterp() {
     const st = { init: false, enabled: true, prev: { x: 0, y: 0, z: 0 }, cur: { x: 0, y: 0, z: 0 }, shown: { x: 0, y: 0, z: 0 }, snaps: 0 };
-    const TELEPORT2 = 25;   // más de 5 studs en un solo paso = teletransporte: no se interpola
+    const TELEPORT2 = 25;   // más de 5 unidades en un solo paso = teletransporte: no se interpola
     const cp = (d, s) => { d.x = s.x; d.y = s.y; d.z = s.z; };
     return {
       state: st,

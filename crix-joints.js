@@ -1,20 +1,21 @@
 'use strict';
-// CrixJoints — uniones y restricciones estilo Roblox, compartido entre navegador y servidor.
+// CrixJoints — uniones y restricciones de Crix, compartido entre navegador y servidor.
 //
-// Clases: Weld, WeldConstraint, Motor6D, Hinge, BallSocket, Prismatic (cinemáticas: la Part1 sigue a la Part0)
-//         Rod, Rope, Spring (dinámicas: integran la Part1/Part0 sueltas con su propia gravedad y colisión simple).
-// Poses: x,y,z en studs; rx,ry,rz en radianes, orden de Euler XYZ (igual que three.js y que las piezas de Crix).
+// Clases: Soldadura, SoldaduraFija, Articulacion, Bisagra, Rotula, Deslizador (cinemáticas: la PiezaB sigue a la PiezaA)
+//         Varilla, Cuerda, Resorte (dinámicas: integran la PiezaB/PiezaA sueltas con su propia gravedad y colisión simple).
+// Poses: x,y,z en unidades; rx,ry,rz en radianes, orden de Euler XYZ (igual que three.js y que las piezas de Crix).
 // Una unión: { id, class, name, part0, part1, c0:{x,y,z,rx,ry,rz}, c1:{...}, enabled, ...propias de cada clase }.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.CrixJoints = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
-  const GRAVITY = 64.8;               // studs/s² (0.018 por paso a 60 Hz, igual que world-physics)
-  const KINEMATIC = ['Weld', 'WeldConstraint', 'Motor6D', 'Hinge', 'BallSocket', 'Prismatic'];
-  const DYNAMIC = ['Rod', 'Rope', 'Spring'];
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./crix-names.js'));
+  else root.CrixJoints = factory(root.CrixNames);
+})(typeof self !== 'undefined' ? self : this, function (CrixNames) {
+  const canonClass = c => (CrixNames && CrixNames.canonClass ? CrixNames.canonClass(c) : c);   // acepta los nombres anteriores
+  const GRAVITY = 64.8;               // u/s² (0.018 por paso a 60 Hz, igual que world-physics)
+  const KINEMATIC = ['Soldadura', 'SoldaduraFija', 'Articulacion', 'Bisagra', 'Rotula', 'Deslizador'];
+  const DYNAMIC = ['Varilla', 'Cuerda', 'Resorte'];
   const CLASSES = KINEMATIC.concat(DYNAMIC);
 
-  // ── Matemática mínima (CFrame = posición + cuaternión) ─────────────────────
+  // ── Matemática mínima (pose = posición + cuaternión) ─────────────────────
   const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   function qFromEuler(x, y, z) {
@@ -55,42 +56,42 @@
   function defaults(cls) {
     const base = { class: cls, enabled: true, c0: { ...IDENT }, c1: { ...IDENT } };
     switch (cls) {
-      case 'Motor6D': return { ...base, axis: 'y', transform: { ...IDENT }, mode: 'none', targetAngle: 0, angularVelocity: 0, maxVelocity: 6.28, angle: 0, limitsEnabled: false, minAngle: -3.14159, maxAngle: 3.14159 };
-      case 'Hinge': return { ...base, axis: 'x', mode: 'none', targetAngle: 0, angularVelocity: 0, maxVelocity: 6.28, angle: 0, limitsEnabled: false, minAngle: -1.5708, maxAngle: 1.5708, damping: 0.4 };
-      case 'Prismatic': return { ...base, axis: 'x', mode: 'none', targetPosition: 0, velocity: 0, maxVelocity: 8, position: 0, limitsEnabled: true, minPosition: 0, maxPosition: 8 };
-      case 'BallSocket': return { ...base, rotation: { rx: 0, ry: 0, rz: 0 } };
-      case 'Rod': return { ...base, length: 5 };
-      case 'Rope': return { ...base, length: 8 };
-      case 'Spring': return { ...base, freeLength: 5, stiffness: 120, damping: 4, maxForce: 1e6 };
-      default: return base; // Weld, WeldConstraint
+      case 'Articulacion': return { ...base, axis: 'y', transform: { ...IDENT }, mode: 'none', targetAngle: 0, angularVelocity: 0, maxVelocity: 6.28, angle: 0, limitsEnabled: false, minAngle: -3.14159, maxAngle: 3.14159 };
+      case 'Bisagra': return { ...base, axis: 'x', mode: 'none', targetAngle: 0, angularVelocity: 0, maxVelocity: 6.28, angle: 0, limitsEnabled: false, minAngle: -1.5708, maxAngle: 1.5708, damping: 0.4 };
+      case 'Deslizador': return { ...base, axis: 'x', mode: 'none', targetPosition: 0, velocity: 0, maxVelocity: 8, position: 0, limitsEnabled: true, minPosition: 0, maxPosition: 8 };
+      case 'Rotula': return { ...base, rotation: { rx: 0, ry: 0, rz: 0 } };
+      case 'Varilla': return { ...base, length: 5 };
+      case 'Cuerda': return { ...base, length: 8 };
+      case 'Resorte': return { ...base, freeLength: 5, stiffness: 120, damping: 4, maxForce: 1e6 };
+      default: return base; // Soldadura, SoldaduraFija
     }
   }
   function sanitize(src, fallbackId) {
     const s = src && typeof src === 'object' ? src : {};
-    const cls = CLASSES.includes(s.class) ? s.class : 'Weld';
+    const cls = CLASSES.includes(canonClass(s.class)) ? canonClass(s.class) : 'Soldadura';
     const d = defaults(cls);
     const cf = o => ({ x: clamp(num(o && o.x), -1e5, 1e5), y: clamp(num(o && o.y), -1e5, 1e5), z: clamp(num(o && o.z), -1e5, 1e5), rx: clamp(num(o && o.rx), -1e3, 1e3), ry: clamp(num(o && o.ry), -1e3, 1e3), rz: clamp(num(o && o.rz), -1e3, 1e3) });
     const j = { ...d, id: String(s.id || fallbackId || 'j' + Math.random().toString(36).slice(2, 9)).slice(0, 120), name: String(s.name || cls).slice(0, 80), part0: String(s.part0 || '').slice(0, 120), part1: String(s.part1 || '').slice(0, 120), enabled: s.enabled !== false, c0: cf(s.c0), c1: cf(s.c1) };
     if (s.parent !== undefined) j.parent = String(s.parent).slice(0, 120);
-    if (cls === 'WeldConstraint' && s.offset && typeof s.offset === 'object') j.offset = cf(s.offset);
+    if (cls === 'SoldaduraFija' && s.offset && typeof s.offset === 'object') j.offset = cf(s.offset);
     const axis = ['x', 'y', 'z'].includes(s.axis) ? s.axis : d.axis;
     const modes = ['none', 'servo', 'velocity'];
-    if (cls === 'Motor6D' || cls === 'Hinge') {
+    if (cls === 'Articulacion' || cls === 'Bisagra') {
       Object.assign(j, { axis, mode: modes.includes(s.mode) ? s.mode : 'none', targetAngle: num(s.targetAngle, 0), angularVelocity: clamp(num(s.angularVelocity, 0), -200, 200), maxVelocity: clamp(num(s.maxVelocity, d.maxVelocity), 0, 200), angle: num(s.angle, 0), limitsEnabled: s.limitsEnabled === true, minAngle: num(s.minAngle, d.minAngle), maxAngle: num(s.maxAngle, d.maxAngle) });
-      if (cls === 'Motor6D') j.transform = cf(s.transform);
+      if (cls === 'Articulacion') j.transform = cf(s.transform);
       else j.damping = clamp(num(s.damping, d.damping), 0, 100);
     }
-    if (cls === 'Prismatic') Object.assign(j, { axis, mode: modes.includes(s.mode) ? s.mode : 'none', targetPosition: num(s.targetPosition, 0), velocity: clamp(num(s.velocity, 0), -500, 500), maxVelocity: clamp(num(s.maxVelocity, 8), 0, 500), position: num(s.position, 0), limitsEnabled: s.limitsEnabled !== false, minPosition: num(s.minPosition, 0), maxPosition: num(s.maxPosition, 8) });
-    if (cls === 'BallSocket') j.rotation = { rx: num(s.rotation && s.rotation.rx), ry: num(s.rotation && s.rotation.ry), rz: num(s.rotation && s.rotation.rz) };
-    if (cls === 'Rod' || cls === 'Rope') j.length = clamp(num(s.length, d.length), 0.01, 10000);
-    if (cls === 'Spring') Object.assign(j, { freeLength: clamp(num(s.freeLength, 5), 0, 10000), stiffness: clamp(num(s.stiffness, 120), 0, 1e6), damping: clamp(num(s.damping, 4), 0, 1e5), maxForce: clamp(num(s.maxForce, 1e6), 0, 1e9) });
+    if (cls === 'Deslizador') Object.assign(j, { axis, mode: modes.includes(s.mode) ? s.mode : 'none', targetPosition: num(s.targetPosition, 0), velocity: clamp(num(s.velocity, 0), -500, 500), maxVelocity: clamp(num(s.maxVelocity, 8), 0, 500), position: num(s.position, 0), limitsEnabled: s.limitsEnabled !== false, minPosition: num(s.minPosition, 0), maxPosition: num(s.maxPosition, 8) });
+    if (cls === 'Rotula') j.rotation = { rx: num(s.rotation && s.rotation.rx), ry: num(s.rotation && s.rotation.ry), rz: num(s.rotation && s.rotation.rz) };
+    if (cls === 'Varilla' || cls === 'Cuerda') j.length = clamp(num(s.length, d.length), 0.01, 10000);
+    if (cls === 'Resorte') Object.assign(j, { freeLength: clamp(num(s.freeLength, 5), 0, 10000), stiffness: clamp(num(s.stiffness, 120), 0, 1e6), damping: clamp(num(s.damping, 4), 0, 1e5), maxForce: clamp(num(s.maxForce, 1e6), 0, 1e9) });
     return j;
   }
-  // Une dos piezas SIN moverlas: calcula c0 para que la Part1 se quede exactamente donde está.
+  // Une dos piezas SIN moverlas: calcula c0 para que la PiezaB se quede exactamente donde está.
   function preserve(joint, part0, part1) {
     const rel = cfMul(cfInv(partCf(part0)), partCf(part1));
     joint.c0 = cfToFields(rel); joint.c1 = { ...IDENT };
-    if (joint.class === 'WeldConstraint') joint.offset = cfToFields(rel);
+    if (joint.class === 'SoldaduraFija') joint.offset = cfToFields(rel);
     return joint;
   }
 
@@ -120,14 +121,14 @@
     const kin = [], dyn = [];
     for (const j of joints) {
       if (!j || j.enabled === false) continue;
-      if (j.part0 === j.part1) { fail(j, `${j.class} «${j.name}»: Part0 y Part1 son la misma pieza`); continue; }
+      if (j.part0 === j.part1) { fail(j, `${j.class} «${j.name}»: PiezaA y PiezaB son la misma pieza`); continue; }
       const p0 = parts[j.part0], p1 = parts[j.part1];
-      if (!p0 || !p1) { fail(j, `${j.class} «${j.name}»: no existe ${!p0 ? 'Part0' : 'Part1'} («${!p0 ? j.part0 : j.part1}»)`); continue; }
+      if (!p0 || !p1) { fail(j, `${j.class} «${j.name}»: no existe ${!p0 ? 'PiezaA' : 'PiezaB'} («${!p0 ? j.part0 : j.part1}»)`); continue; }
       ok(j);
       (KINEMATIC.includes(j.class) ? kin : dyn).push(j);
     }
 
-    // Orden: primero las uniones cuya Part0 no depende de otra unión (cadenas Weld → Motor6D → Weld…).
+    // Orden: primero las uniones cuya PiezaA no depende de otra unión (cadenas Soldadura → Articulacion → Soldadura…).
     const parentOf = new Map();
     for (const j of kin) parentOf.set(j.part1, j.part0);
     const depthMemo = new Map();
@@ -149,22 +150,22 @@
       const P0 = partCf(p0), C0 = cfOf(j.c0), C1inv = cfInv(cfOf(j.c1));
       let target = null;
       switch (j.class) {
-        case 'Weld': target = cfMul(cfMul(P0, C0), C1inv); break;
-        case 'WeldConstraint': {
+        case 'Soldadura': target = cfMul(cfMul(P0, C0), C1inv); break;
+        case 'SoldaduraFija': {
           if (!st.rel) st.rel = j.offset ? cfOf(j.offset) : cfMul(cfInv(P0), partCf(p1));
           target = cfMul(P0, st.rel); break;
         }
-        case 'Motor6D': case 'Hinge': {
+        case 'Articulacion': case 'Bisagra': {
           driveAngle(j, st, dt, p1, P0, C0);
           const T = cfMul(j.transform ? cfOf(j.transform) : { p: [0, 0, 0], q: [0, 0, 0, 1] }, { p: [0, 0, 0], q: qAxis(j.axis, j.angle) });
           target = cfMul(cfMul(cfMul(P0, C0), T), C1inv); break;
         }
-        case 'Prismatic': {
+        case 'Deslizador': {
           drivePosition(j, dt);
           const off = axisVec(j.axis).map(v => v * j.position);
           target = cfMul(cfMul(cfMul(P0, C0), { p: off, q: [0, 0, 0, 1] }), C1inv); break;
         }
-        case 'BallSocket': {
+        case 'Rotula': {
           const pivot = cfMul(P0, C0), r = j.rotation || {};
           const q1 = (r.rx || r.ry || r.rz) ? qFromEuler(r.rx || 0, r.ry || 0, r.rz || 0) : partCf(p1).q;
           const c1 = cfOf(j.c1), rp = qRot(q1, c1.p);
@@ -186,7 +187,7 @@
   function driveAngle(j, st, dt, p1, P0, C0) {
     if (j.mode === 'velocity') j.angle += clamp(j.angularVelocity, -200, 200) * dt;
     else if (j.mode === 'servo') { const diff = j.targetAngle - j.angle, mx = Math.max(0, j.maxVelocity) * dt; j.angle += Math.abs(diff) <= mx ? diff : Math.sign(diff) * mx; }
-    else if (j.class === 'Hinge' && p1.anchored === false) {
+    else if (j.class === 'Bisagra' && p1.anchored === false) {
       // Bisagra libre: péndulo bajo gravedad alrededor del eje de la bisagra.
       const piv = cfMul(P0, C0), axis = qRot(piv.q, axisVec(j.axis)), r = [p1.x - piv.p[0], p1.y - piv.p[1], p1.z - piv.p[2]];
       const g = [0, -GRAVITY, 0], tq = [r[1] * g[2] - r[2] * g[1], r[2] * g[0] - r[0] * g[2], r[0] * g[1] - r[1] * g[0]];
@@ -210,7 +211,7 @@
     if (j.limitsEnabled) j.position = clamp(j.position, Math.min(j.minPosition, j.maxPosition), Math.max(j.minPosition, j.maxPosition));
   }
 
-  // ── Rod / Rope / Spring: integración propia de las piezas sueltas ──────────
+  // ── Varilla / Cuerda / Resorte: integración propia de las piezas sueltas ──────────
   function stepDynamic(world, dyn, dt, changed, fail) {
     const parts = world.parts, vel = world.vel || (world.vel = {});
     const bodies = new Set();
@@ -226,19 +227,19 @@
         const ima = a.anchored === false ? 1 / massOf(a) : 0, imb = b.anchored === false ? 1 / massOf(b) : 0, wsum = ima + imb;
         if (!wsum) continue;
         const va = vel[a.id] || [0, 0, 0], vb = vel[b.id] || [0, 0, 0];
-        if (j.class === 'Spring') {
+        if (j.class === 'Resorte') {
           const rel = (vb[0] - va[0]) * dx + (vb[1] - va[1]) * dy + (vb[2] - va[2]) * dz;
           const f = clamp(-j.stiffness * (dist - j.freeLength) - j.damping * rel, -j.maxForce, j.maxForce);
           if (ima) { va[0] -= dx * f * ima * h; va[1] -= dy * f * ima * h; va[2] -= dz * f * ima * h; vel[a.id] = va; }
           if (imb) { vb[0] += dx * f * imb * h; vb[1] += dy * f * imb * h; vb[2] += dz * f * imb * h; vel[b.id] = vb; }
         } else {
-          const len = j.length, violated = j.class === 'Rod' ? dist !== len : dist > len;
+          const len = j.length, violated = j.class === 'Varilla' ? dist !== len : dist > len;
           if (!violated) continue;
           const err = dist - len, ca = ima / wsum, cb = imb / wsum;
           if (ima) { a.x += dx * err * ca; a.y += dy * err * ca; a.z += dz * err * ca; changed.add(a.id); }
           if (imb) { b.x -= dx * err * cb; b.y -= dy * err * cb; b.z -= dz * err * cb; changed.add(b.id); }
           const rel = (vb[0] - va[0]) * dx + (vb[1] - va[1]) * dy + (vb[2] - va[2]) * dz;
-          if (j.class === 'Rod' || rel > 0) {
+          if (j.class === 'Varilla' || rel > 0) {
             const imp = rel / wsum;
             if (ima) { va[0] += dx * imp * ima; va[1] += dy * imp * ima; va[2] += dz * imp * ima; vel[a.id] = va; }
             if (imb) { vb[0] -= dx * imp * imb; vb[1] -= dy * imp * imb; vb[2] -= dz * imp * imb; vel[b.id] = vb; }
@@ -278,10 +279,10 @@
     const out = [], seen = new Map();
     for (const j of joints || []) {
       if (!j) continue;
-      if (!parts[j.part0]) out.push(`${j.class} «${j.name}»: Part0 vacío o inexistente`);
-      if (!parts[j.part1]) out.push(`${j.class} «${j.name}»: Part1 vacío o inexistente`);
-      if (j.part0 && j.part0 === j.part1) out.push(`${j.class} «${j.name}»: Part0 y Part1 son la misma pieza`);
-      if (KINEMATIC.includes(j.class) && j.enabled !== false && j.part1) { if (seen.has(j.part1)) out.push(`La pieza «${(parts[j.part1] || {}).name || j.part1}» es Part1 de dos uniones (${seen.get(j.part1)} y ${j.name}); solo la última manda`); seen.set(j.part1, j.name); }
+      if (!parts[j.part0]) out.push(`${j.class} «${j.name}»: PiezaA vacío o inexistente`);
+      if (!parts[j.part1]) out.push(`${j.class} «${j.name}»: PiezaB vacío o inexistente`);
+      if (j.part0 && j.part0 === j.part1) out.push(`${j.class} «${j.name}»: PiezaA y PiezaB son la misma pieza`);
+      if (KINEMATIC.includes(j.class) && j.enabled !== false && j.part1) { if (seen.has(j.part1)) out.push(`La pieza «${(parts[j.part1] || {}).name || j.part1}» es PiezaB de dos uniones (${seen.get(j.part1)} y ${j.name}); solo la última manda`); seen.set(j.part1, j.name); }
     }
     return out;
   }

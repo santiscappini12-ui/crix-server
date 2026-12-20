@@ -7,7 +7,7 @@
 module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, canEditMap, appCodeParts }) {
   const SITEMAP_MAX = 50000;          // límite del protocolo por archivo
   const CODE_MAX = 300000;            // caracteres de código que muestra la página pública
-  const CLIENT_TYPES = ['LocalScript', 'ModuleScript'];
+  const CLIENT_TYPES = ['ScriptCliente', 'Modulo'];
 
   const originOf = req => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
   const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);

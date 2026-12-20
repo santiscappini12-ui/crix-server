@@ -5,7 +5,7 @@
 //  · Un Model se selecciona ENTERO al tocar cualquiera de sus piezas (y se mueve/gira entero). Las piezas sueltas de un Folder se
 //    seleccionan de una en una: el Folder solo organiza. Alt + clic entra a la pieza de un Model; en el Explorador siempre se elige lo que tocás.
 //  · Model y Folder son genéricos (no solo personajes), se anidan entre sí y se arman con cualquier selección. Agrupar NO suelda nada:
-//    cada pieza conserva su física. Para unir piezas se pone una unión (Weld, WeldConstraint, Motor6D…) dentro del Model.
+//    cada pieza conserva su física. Para unir piezas se pone una unión (Soldadura, SoldaduraFija, Articulacion…) dentro del Model.
 //  · ⬡ Unir / ➖ Restar / ◐ Negar: unión de piezas como en Roblox (CSG). Las negativas se restan al unir. El resultado es una malla.
 (function () {
   const X = window.CrixExt, J = window.CrixJoints, O = window.CrixObjects, CSG = window.CrixCSG;
@@ -102,7 +102,7 @@
     const parts = allParts(), names = E.units.map(u => u.k === 'model' ? '🗂 ' + esc((inst(u.id) || {}).name) : (typeIcon(entryById(u.id).data.type) + ' ' + esc(entryById(u.id).data.name)));
     body.innerHTML = `<div style="padding:10px 12px;font-size:12px;color:var(--text2)"><b>${E.units.length}</b> seleccionados · ${parts.length} pieza(s)</div>
       <div style="padding:0 12px 8px;font-size:11px;color:var(--text3);line-height:1.7">${names.slice(0, 12).join('<br>')}${names.length > 12 ? '<br>…' : ''}</div>
-      <div style="padding:6px 12px;font-size:10px;color:var(--text3);line-height:1.6">Usá la barra de abajo del visor: agrupar en Model/Folder, unir, restar, soldar… Agrupar <b>no</b> suelda: cada pieza sigue con su física. La primera que elegiste es la Part0 de las uniones.</div>`;
+      <div style="padding:6px 12px;font-size:10px;color:var(--text3);line-height:1.6">Usá la barra de abajo del visor: agrupar en Model/Folder, unir, restar, soldar… Agrupar <b>no</b> suelda: cada pieza sigue con su física. La primera que elegiste es la PiezaA de las uniones.</div>`;
   }
 
   // ── Barra de acciones (sobre el visor) ──────────────────────────────────────
@@ -116,8 +116,8 @@
       <span id="ce-count" style="font-size:11px;color:var(--text2);align-self:center;padding:0 6px"></span>
       ${b('model', '🗂 Model', 'Agrupar la selección en un Model (NO suelda las piezas)')}${b('folder', '📁 Folder', 'Agrupar en un Folder (organiza; las piezas se seleccionan de a una)')}${b('out', '⤴ Sacar', 'Sacar del grupo al nivel de arriba')}${b('ungroup', '⤓ Desagrupar', 'Deshacer el Model/Folder (los hijos quedan donde estaba)')}
       ${b('union', '⬡ Unir', 'Une las piezas en una sola malla; las negativas (◐) se restan')}${b('subtract', '➖ Restar', 'La primera pieza menos todas las demás')}${b('negate', '◐ Negar', 'Marca como negativa (se resta al unir) / vuelve a normal')}
-      ${b('Weld', '🔗 Weld', 'Weld entre la 1ª pieza (Part0) y las demás')}${b('WeldConstraint', '🧷 WeldC', 'WeldConstraint entre la 1ª pieza y las demás')}${b('Motor6D', '⚙ Motor6D', 'Motor6D (articulación animable) entre la 1ª pieza y las demás')}
-      <select id="ce-joint" class="prop-inp" style="width:auto;padding:3px 4px;font-size:11px" onchange="if(this.value){CrixEdit.act(this.value);this.value=''}"><option value="">Otra unión…</option>${['Hinge', 'BallSocket', 'Prismatic', 'Rod', 'Rope', 'Spring'].map(c => `<option>${c}</option>`).join('')}</select>
+      ${b('Soldadura', '🔗 Soldadura', 'Soldadura entre la 1ª pieza (PiezaA) y las demás')}${b('SoldaduraFija', '🧷 S.Fija', 'SoldaduraFija entre la 1ª pieza y las demás')}${b('Articulacion', '⚙ Articulacion', 'Articulacion (articulación animable) entre la 1ª pieza y las demás')}
+      <select id="ce-joint" class="prop-inp" style="width:auto;padding:3px 4px;font-size:11px" onchange="if(this.value){CrixEdit.act(this.value);this.value=''}"><option value="">Otra unión…</option>${['Bisagra', 'Rotula', 'Deslizador', 'Varilla', 'Cuerda', 'Resorte'].map(c => `<option>${c}</option>`).join('')}</select>
       ${b('dup', '⧉', 'Duplicar')}${b('del', '✕', 'Borrar')}</div>`;
     wrap.appendChild(bar);
     const mt = document.createElement('button'); mt.id = 'ce-multi'; mt.className = 'st-btn'; mt.title = 'Selección múltiple: cada toque suma o quita (en PC: Shift o Ctrl + clic izquierdo)';
@@ -207,18 +207,18 @@
     toast('⬡ Unión creada (' + res.triangles + ' triángulos). Colisiona como su caja envolvente' + (before !== S.joints.length ? ' · se quitaron ' + (before - S.joints.length) + ' unión(es) de las piezas originales' : ''));
   }
   function addJoint(cls) {
-    const parts = allParts(); if (parts.length < 2) return toast('Elegí 2 o más piezas con Shift + clic izquierdo: la primera es Part0');
+    const parts = allParts(); if (parts.length < 2) return toast('Elegí 2 o más piezas con Shift + clic izquierdo: la primera es PiezaA');
     history(); const base = parts[0], models = parts.map(e => nearestModelOf(e)), model = models[0] && models.every(m => m && m.id === models[0].id) ? models[0] : null;
     let n = 0, last = null;
     for (const p of parts.slice(1)) {
       const id = uid('j'), j = J.sanitize({ class: cls, name: cls, part0: base.data.id, part1: p.data.id, id }, id);
       if (model) j.parent = model.id;
-      if (['Weld', 'WeldConstraint', 'Motor6D', 'Hinge', 'BallSocket', 'Prismatic'].includes(cls)) { J.preserve(j, base.data, p.data); if (cls === 'Prismatic') j.position = 0; j.angle = 0; }
-      else { const dist = Math.hypot(p.data.x - base.data.x, p.data.y - base.data.y, p.data.z - base.data.z); if (cls === 'Spring') j.freeLength = +dist.toFixed(2); else j.length = Math.max(0.1, +dist.toFixed(2)); }
+      if (['Soldadura', 'SoldaduraFija', 'Articulacion', 'Bisagra', 'Rotula', 'Deslizador'].includes(cls)) { J.preserve(j, base.data, p.data); if (cls === 'Deslizador') j.position = 0; j.angle = 0; }
+      else { const dist = Math.hypot(p.data.x - base.data.x, p.data.y - base.data.y, p.data.z - base.data.z); if (cls === 'Resorte') j.freeLength = +dist.toFixed(2); else j.length = Math.max(0.1, +dist.toFixed(2)); }
       S.joints.push(j); n++; last = j;
     }
     if (model) S.open.add(model.id);
-    refreshExplorer(); toast((O.ICONS[cls] || '🔗') + ' ' + n + ' ' + cls + ' creada(s) · Part0 = «' + base.data.name + '»' + (model ? ' · dentro del Model «' + model.name + '»' : ' · fuera de Model (agrupá para ordenarlas)'));
+    refreshExplorer(); toast((O.ICONS[cls] || '🔗') + ' ' + n + ' ' + cls + ' creada(s) · PiezaA = «' + base.data.name + '»' + (model ? ' · dentro del Model «' + model.name + '»' : ' · fuera de Model (agrupá para ordenarlas)'));
     return last;
   }
   function deleteUnits() {
