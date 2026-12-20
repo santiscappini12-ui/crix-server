@@ -901,3 +901,18 @@ Crix **no está disponible** en los países de `COUNTRY_REASONS` (`geoblock.js`)
 Detección: cabeceras del CDN/hosting (`cf-ipcountry`, etc.) o geolocalización por IP. Responde `451` (página en chino, japonés, inglés y español; en la API `{code:'REGION_BLOCKED', country, reasons}`) y rechaza Socket.IO. `/healthz` queda exento. Si no se puede determinar el país, se deja pasar.
 
 `CRIX_BLOCKED_COUNTRIES` **reemplaza** la lista (códigos ISO separados por comas; vacío = no bloquear a nadie). Para que sea fiable, poné el servidor detrás de un CDN que ponga la cabecera de país (p. ej. Cloudflare): las cabeceras enviadas directamente por el cliente se pueden falsear.
+
+## Crix de temporada
+
+La burbuja del logo se viste sola según la fecha (`crix-season.js`, el mismo archivo sirve en el navegador y en el servidor):
+
+| Temporada | Cuándo | Adorno |
+|---|---|---|
+| Navidad | 8 de dic → 6 de ene (también 2–6 de ene, después de Año Nuevo) | gorro de Papá Noel |
+| Año Nuevo | 31 de dic y 1 de ene | gorro de fiesta con «¡AÑO!» (el año que empieza) |
+| Pascua | de Domingo de Ramos a Lunes de Pascua (se calcula cada año) | huevos de Pascua |
+
+- Fechas y duración de Pascua: constantes al principio de `crix-season.js`.
+- Se ve en el logo de la barra y del login, en las animaciones de carga y de «Enviado», y en el ícono de la pestaña.
+- El servidor (hora de Argentina, `CRIX_SEASON_TZ` para cambiarla) sirve íconos de temporada en `/manifest.webmanifest`, `/icons/*.png`, `/favicon-48.png`, `/favicon.svg` y `/crix-icon.svg`: la PWA instalada actualiza su ícono sola.
+- Los PNG están en `icons/season/` (hasta 2050). Para más años: `node tools/make-season-icons.js 2051 2080` (requiere `rsvg-convert`).

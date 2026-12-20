@@ -18,7 +18,9 @@
     const t = document.createElement('div');
     t.textContent = label || 'Enviado';
     t.style.cssText = 'font-family:var(--display,inherit);font-size:26px;font-weight:800;color:#fff';
-    bg.append(img, t);
+    // en temporada (Navidad, Año Nuevo, Pascua) la burbuja del GIF lleva su adorno encima
+    const gifBox = window.CrixSeason && window.CrixSeason.wrapGif ? window.CrixSeason.wrapGif(img, 'sent', 'width:min(260px,64vw)') : img;
+    bg.append(gifBox, t);
     document.body.appendChild(bg);
     requestAnimationFrame(() => { bg.style.opacity = '1'; });
     setTimeout(() => {

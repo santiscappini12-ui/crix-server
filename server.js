@@ -1320,7 +1320,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
+const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
   '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => {
@@ -1454,6 +1454,44 @@ app.get('/service-worker.js', (req, res) => {
     const js = fs.readFileSync(path.join(__dirname, 'service-worker.js'), 'utf8').replace(/__CRIX_BUILD__/g, BUILD_ID);
     res.set({ 'Content-Type':'application/javascript; charset=utf-8', 'Cache-Control':'no-store', 'Service-Worker-Allowed':'/' }).send(js);
   } catch (e) { res.status(404).type('text/plain').send('No encontrado'); }
+});
+// ── Crix de temporada (gorro de Navidad, ¡AÑO NUEVO!, huevos de Pascua): ver crix-season.js ──
+// El ícono de la PWA, el de las notificaciones, el de la pestaña y el de compartir cambian solos con la fecha (hora de Argentina).
+// Los PNG salen de icons/season/<temporada>/ (los genera tools/make-season-icons.js); los SVG se dibujan al vuelo, para cualquier año.
+const CrixSeason = require('./crix-season.js');
+const SEASON_TZ = process.env.CRIX_SEASON_TZ || 'America/Argentina/Buenos_Aires';
+const currentSeason = () => CrixSeason.at(new Date(), SEASON_TZ);
+const SEASON_PNG = { '/icons/icon-192.png': 'icon-192.png', '/icons/icon-512.png': 'icon-512.png', '/icons/icon-maskable-512.png': 'icon-maskable-512.png', '/icons/apple-touch-icon.png': 'apple-touch-icon.png', '/favicon-48.png': 'favicon-48.png' };
+let warnedSeasonYear = 0;
+function seasonPngFile(reqPath) {
+  const name = SEASON_PNG[reqPath], se = currentSeason();
+  if (!name || !se.kind) return null;
+  let file = path.join(__dirname, 'icons', 'season', se.key, name);
+  if (fs.existsSync(file)) return file;
+  if (se.kind === 'nuevo') {   // año sin íconos generados: se usa el de Navidad (correr tools/make-season-icons.js con ese año)
+    if (warnedSeasonYear !== se.year) { warnedSeasonYear = se.year; console.warn('[season] faltan los íconos de ' + se.year + ': node tools/make-season-icons.js ' + se.year + ' ' + (se.year + 20)); }
+    file = path.join(__dirname, 'icons', 'season', 'navidad', name);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
+app.get(Object.keys(SEASON_PNG), (req, res, next) => {
+  const f = seasonPngFile(req.path);
+  if (!f) return next();
+  res.set('Cache-Control', 'no-cache').sendFile(f);
+});
+app.get(['/favicon.svg', '/crix-icon.svg'], (req, res, next) => {
+  const se = currentSeason();
+  if (!se.kind) return next();
+  res.set({ 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-cache' }).send(CrixSeason.iconSvg(se.kind, se.year, 512));
+});
+// El manifiesto cambia de ícono con la temporada: al cambiar las direcciones (?v=) los navegadores actualizan el ícono de la app ya instalada.
+app.get('/manifest.webmanifest', (req, res, next) => {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.webmanifest'), 'utf8')), se = currentSeason();
+    if (se.kind) m.icons = (m.icons || []).map(i => ({ ...i, src: i.src + '?v=' + se.key }));
+    res.set({ 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' }).send(JSON.stringify(m));
+  } catch (_) { next(); }
 });
 app.get(PUBLIC_FILES, (req, res) => {
   // El service worker y el manifiesto no deben quedar en caché para que las actualizaciones lleguen rápido.
