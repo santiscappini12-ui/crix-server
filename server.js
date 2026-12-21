@@ -851,7 +851,8 @@ function arbitratePredictions(room, now) {
       if (group.length > best.length) best = group;
     }
     const serverVotes = 1 + consistent.length;
-    if (best.length > serverVotes) {
+    // Empate = gana el cliente: quien patea solo ve el golpe antes que el servidor (antes un jugador nunca le ganaba y la pieza volvía atrás).
+    if (best.length >= serverVotes) {
       // El grupo gana: se adopta el informe más central (el que menos se aleja de los demás), llevado al instante actual.
       const rep = best.reduce((m, d) => { const sum = best.reduce((a, o) => a + predDist(pos.get(d.sid), pos.get(o.sid)), 0); return !m || sum < m.sum ? { d, sum } : m; }, null).d.c;
       const dt = Math.max(0, Math.min(0.5, (now - rep.t) / 1000));
