@@ -97,6 +97,8 @@ app.use(express.json({ limit: LIM.json }));
 // Los listados de la API nunca se cachean (ni en el navegador ni en un proxy): cada cliente ve lo último que hay.
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 require('./rules')(app, { readSession, requireAuth, saveDB });   // antes que las rutas que protege
+const parental = require('./parental');
+parental.setup(app, { getDB: () => DB, requireAuth, saveDB }).useSession(req => readSession(req));
 app.get('/healthz', (req, res) => res.type('text/plain').send('ok'));   // health check del hosting
 // Identifica qué instancia respondió (cabecera X-Crix-Instance): si dos navegadores ven ids distintos, hay más de una instancia corriendo.
 const INSTANCE_TAG = cluster.nodeId;
@@ -997,10 +999,10 @@ function banActive(u) {
 }
 // +18: el detalle (cómo lo consiguió cada cuenta) NUNCA sale de acá. La cuenta solo recibe un booleano sobre sí misma
 // (el cliente lo usa para abrir o no contenido +18, no lo muestra). Ninguna cuenta, ni admin, ve el detalle: solo el sistema y los scripts.
-function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,...s}=u; s.passwordless = !!u.googleSub; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
+function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,parental:___p,...s}=u; s.passwordless = !!u.googleSub; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
 function publicUser(u) {
   if (!u) return null;
-  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, lastJoinAt:______________, lastSeenAt:_______________, lastGame:________________, ...profile } = u;
+  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, lastJoinAt:______________, lastSeenAt:_______________, lastGame:________________, parental:_________________, ...profile } = u;
   if (profile.look && typeof profile.look === 'object') profile.look = CrixAvatar.profileLook(profile.look);
   return profile;
 }
@@ -1088,6 +1090,7 @@ function isAdultContent(rec) { const c = rec && rec.classification; return !!c &
 function isAgeVerified(user) { const a = user && user.ageVerified; return !!a && (a.method === 'ageefy' || a.method === 'admin'); }
 // El autor (y quienes editan el proyecto) siempre pueden abrir lo suyo; todos los demás necesitan la edad verificada.
 function canEnterAdult(rec, user) {
+  if (!parental.allows(user, rec)) return false;   // control parental
   if (!isAdultContent(rec)) return true;
   if (user && (rec.authorId === user.id || (Array.isArray(rec.collaborators) && rec.collaborators.includes(user.id)))) return true;
   return isAgeVerified(user);
@@ -1320,7 +1323,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js',
+const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 app.get('/', (req, res) => {
@@ -4405,6 +4408,7 @@ G('leave_game', (socket) => {
 });
 
 io.on('connection', socket => {
+  parental.guard(socket, () => DB);
   stats.total++;
   socket.emit('crix_build', { bid: BUILD_ID });   // cada dispositivo compara con la versión que tiene cargada: si es otra, se reinicia solo
   for (const ev of Object.keys(gameHandlers)) socket.on(ev, (...args) => routeGame(socket, ev, args));   // sala, apps y avatares (ver gameHandlers)
