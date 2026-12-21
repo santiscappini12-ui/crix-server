@@ -12,8 +12,12 @@ const LOWRES = require('./low-resource');   // detecta contenedores pequeños (p
 const worldPhysics = require('./world-physics');
 const CrixRigid = require('./crix-rigid');   // física realista (Rapier); mientras no cargue, rige la física clásica
 let rapierLib = null;
-try { rapierLib = require('@dimforge/rapier3d-compat'); } catch (err) { console.warn('[FÍSICA] Rapier no instalado, se usa la física clásica:', err.message); }
-if (rapierLib) CrixRigid.init(rapierLib).then(() => console.log('[FÍSICA] Rapier listo: física realista activa')).catch(err => console.warn('[FÍSICA] No se pudo iniciar Rapier:', err.message));
+// CRIX_PHYSICS=classic: el servidor no carga Rapier (menos memoria y CPU) y todas las salas usan la física clásica.
+const CLASSIC_ONLY = process.env.CRIX_PHYSICS === 'classic';
+if (CLASSIC_ONLY) console.log('[FÍSICA] CRIX_PHYSICS=classic: física clásica en todas las salas');
+else try { rapierLib = require('@dimforge/rapier3d-compat'); } catch (err) { console.warn('[FÍSICA] Rapier no instalado, se usa la física clásica:', err.message); }
+if (LOWRES.low) Object.assign(CrixRigid.tune, { maxSub: 2, iterations: 4 });   // menos cálculo por tick, misma física realista
+if (rapierLib) CrixRigid.init(rapierLib).then(() => { try { CrixRigid.warmup(); } catch (e) { console.warn('[FÍSICA] Precalentado:', e.message); } console.log('[FÍSICA] Rapier listo: física realista activa'); }).catch(err => console.warn('[FÍSICA] No se pudo iniciar Rapier:', err.message));
 const CrixNames = require('./crix-names.js');   // nombres de Crix + conversión de los nombres anteriores (juegos ya guardados)
 const CrixJoints = require('./crix-joints.js');
 const CrixObjects = require('./crix-objects.js');
@@ -42,7 +46,7 @@ try {
   setInterval(() => { const max = h.max / 1e6; h.reset(); if (max > 1000) console.warn(`[LAG] El bucle de eventos se bloqueó ${Math.round(max)} ms`); }, 10000).unref();
 } catch (_) { /* sin perf_hooks */ }
 // Memoria: si el proceso supera el límite del hosting lo mata el sistema sin avisar (parece «el servidor se cerró»). Se anota cada minuto.
-setInterval(() => { const m = process.memoryUsage(), mb = n => Math.round(n / 1048576); console.log(`[MEM] rss ${mb(m.rss)} MB · heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} MB · salas ${Object.keys(rooms).length}`); }, 60000).unref();
+setInterval(() => { const m = process.memoryUsage(), mb = n => Math.round(n / 1048576); console.log(`[MEM] rss ${mb(m.rss)} MB · heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} MB · buffers ${mb(m.external)} MB · salas ${Object.keys(rooms).length}`); }, 60000).unref();
 
 const app    = express();
 const server = http.createServer(app);
@@ -468,7 +472,7 @@ function initializeRoomWorld(room, map) {
   { const legacy=CrixObjects.migrateLegacyNpcs(map||{});if(legacy.converted)map={...map,parts:legacy.parts,joints:legacy.joints,instances:legacy.instances}; }   // NPC antiguos → Model sin comportamiento
   room.avatars={}; room.npcs={};
   worldPhysics.disposeRoom(room);
-  room.physicsMode=(map&&(map.physicsMode==='classic'||(map.settings&&map.settings.physicsMode==='classic')))?'classic':'realistic';
+  room.physicsMode=(CLASSIC_ONLY||map&&(map.physicsMode==='classic'||(map.settings&&map.settings.physicsMode==='classic')))?'classic':'realistic';
   room.worldParts={}; room.baseIds=new Set(); room.changedPartIds=new Set(); room.removedPartIds=new Set(); room.physicsVelocities={};
   for(const [index,source] of (Array.isArray(map?.parts)?map.parts:[]).entries()){
     if(source&&source.isNPC){const nid=String(source.id||`map-part-${index}`);room.npcs[nid]={id:nid,name:String(source.name||'NPC').slice(0,80),x:Number(source.x)||0,y:Number(source.y)||0,z:Number(source.z)||0,look:source.look&&typeof source.look==='object'?CrixAvatar.sanitizeLook(source.look,{}):null,still:!!source.still};continue;}
@@ -1352,7 +1356,7 @@ async function warmClientFiles() {
     const file = path.join(__dirname, name);
     try { await gzipFile(file, (await fs.promises.stat(file)).mtimeMs); } catch (_) {}
   }
-  try { await rapierGzip(); } catch (_) {}
+  if (!LOWRES.low) { try { await rapierGzip(); } catch (_) {} }   // con poca memoria se prepara recién cuando alguien lo pide
 }
 setTimeout(() => warmClientFiles().catch(() => {}), 3000).unref();
 function sendClientFile(req, res, file) {
@@ -4365,7 +4369,11 @@ G('join_game', (socket, data) => {
       socket.emit('join_error', { message:'Este servidor está lleno. Probá con otro.' });
       return;
     }
-    if (!room.worldParts || room.pendingReset) { initializeRoomWorld(room,storedMap); restoreRoomFromSnapshot(room); }
+    if (!room.worldParts || room.pendingReset) {
+      initializeRoomWorld(room,storedMap); restoreRoomFromSnapshot(room);
+      const all = Object.values(room.worldParts);
+      log('SALA', `${mapId}: ${all.length} piezas (${all.filter(p => !p.anchored).length} sueltas), ${(storedMap.scripts || []).length} scripts · rss ${Math.round(process.memoryUsage().rss / 1048576)} MB`);
+    }
     const channel = gameChannel(mapId, instanceId);
     const pd = {
       socketId: socket.id, userId: userId||socket.id,
@@ -4401,7 +4409,7 @@ G('join_game', (socket, data) => {
       players: roomPlayers(room).filter(p=>p.socketId!==socket.id),
       avatars: room.avatars, serverNow: Date.now(),
       chat: room.chat.slice(-30), mapId, instanceId,
-      ...roomWorldSnapshot(room), scriptRuntime:room.scriptStatus,
+      ...roomWorldSnapshot(room), scriptRuntime:room.scriptStatus, physicsMode:room.physicsMode,
     });
     socket.to(channel).emit('player_joined', resumed ? { ...pd, resumed:true } : pd);
     socket.emit('join_ack', { socketId:socket.id, mapId, instanceId, playerCount:Object.keys(room.players).length, voice:voice.available(storedMap), resumed:!!resumed });

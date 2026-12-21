@@ -25,6 +25,7 @@
   const PLAYER_PUSH_MASS = 80;       // masa máxima que un jugador puede empujar «a pulso»
   const PLAYER_PUSH_GAIN = 0.45;
   const MAX_SUB = 3;                 // subpasos de Rapier por tick del servidor
+  const tune = { maxSub: MAX_SUB, iterations: 6 };   // el servidor los baja en contenedores chicos (el navegador usa estos)
 
   let R = null;                      // librería Rapier
   const isReady = () => !!R;
@@ -97,7 +98,7 @@
     if (!room.rigid) {
       const world = new R.World({ x: 0, y: -GRAVITY, z: 0 });
       world.timestep = STEP;
-      try { world.integrationParameters.numSolverIterations = 6; } catch (_) { /* versiones sin esta propiedad */ }
+      try { world.integrationParameters.numSolverIterations = tune.iterations; } catch (_) { /* versiones sin esta propiedad */ }
       room.rigid = { world, queue: new R.EventQueue(true), bodies: new Map(), byHandle: new Map(), pendingPush: new Map() };
     }
     return room.rigid;
@@ -111,7 +112,7 @@
 
   function removeBody(rs, id) {
     const rec = rs.bodies.get(id); if (!rec) return;
-    try { rs.byHandle.delete(rec.collider.handle); rs.world.removeRigidBody(rec.body); } catch (_) { /* ya no existe */ }
+    rs.awake = 3; try { rs.byHandle.delete(rec.collider.handle); rs.world.removeRigidBody(rec.body); } catch (_) { /* ya no existe */ }
     rs.bodies.delete(id);
   }
 
@@ -131,7 +132,7 @@
       .setRestitutionCombineRule(R.CoefficientCombineRule.Max).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);
     const collider = rs.world.createCollider(cd, body);
     const rec = { id: part.id, body, collider, kind, sig: signature(part), off, pose: { x: part.x, y: part.y, z: part.z, rx: num(part.rx, 0), ry: num(part.ry, 0), rz: num(part.rz, 0) }, v: { x: 0, y: 0, z: 0 }, moved: false, written: false };
-    rs.bodies.set(part.id, rec); rs.byHandle.set(collider.handle, part.id);
+    rs.bodies.set(part.id, rec); rs.byHandle.set(collider.handle, part.id); rs.awake = 3;
     return rec;
   }
 
@@ -169,10 +170,10 @@
       if (rec.cg !== want) { try { rec.collider.setCollisionGroups(want); rec.cg = want; } catch (_) { /* versión sin grupos */ } }
       if (dynamic) {
         handled.add(id);
-        if (poseDiffers(part, rec.pose)) { placeBody(rec, part, part.keepVel ? 'shift' : 'teleport'); rec.written = true; }   // un script la movió a mano (keepVel: corrección de la predicción del cliente, conserva la velocidad)
+        if (poseDiffers(part, rec.pose)) { rs.awake = 3; placeBody(rec, part, part.keepVel ? 'shift' : 'teleport'); rec.written = true; }   // un script la movió a mano (keepVel: corrección de la predicción del cliente, conserva la velocidad)
       } else if (poseDiffers(part, rec.pose)) {
         if (rec.kind !== 'kinematic') { rec.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); rec.kind = 'kinematic'; }
-        placeBody(rec, part, 'kinematic');
+        placeBody(rec, part, 'kinematic'); rs.awake = 3;
       }
     }
     for (const id of [...rs.bodies.keys()]) if (!seen.has(id)) removeBody(rs, id);
@@ -200,7 +201,12 @@
 
     // Tiempo real aunque el servidor vaya justo: como mucho MAX_SUB subpasos por tick, cada uno con el dt que haga falta.
     // (Antes se descartaba el tiempo que no daba abasto y todo caía en cámara lenta.)
-    const sub = Math.min(steps, MAX_SUB), subDt = sub > 0 ? (steps * STEP) / sub : STEP;
+    // Con todo en reposo y sin cambios no hay nada que calcular: no se avanza el mundo. Un golpe, un empujón o un script despiertan
+    // el cuerpo, y crear, quitar o mover una pieza deja `awake` para los próximos ticks.
+    let busy = rs.awake > 0;
+    if (busy) rs.awake--;
+    else for (const rec of rs.bodies.values()) if (rec.kind === 'dynamic' && !rec.body.isSleeping()) { busy = true; break; }
+    const sub = busy ? Math.min(steps, tune.maxSub) : 0, subDt = sub > 0 ? (steps * STEP) / sub : STEP;
     rs.world.timestep = subDt;
     for (let s = 0; s < sub; s++) {
       rs.world.step(rs.queue);
@@ -255,6 +261,15 @@
   function getMass(room, id) { const r = bodyOf(room, id); return r ? r.body.mass() : null; }
   function reset(room, id) { const r = room && room.rigid && room.rigid.bodies.get(id); if (r) { r.body.setLinvel({ x: 0, y: 0, z: 0 }, true); r.body.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
 
+  // Primer uso de cada función de Rapier = compilarla (segundos con 0,1 vCPU). Se hace al arrancar con un mundo diminuto.
+  function warmup() {
+    const box = (id, y, anchored) => ({ id, type: 'Block', x: 0, y, z: 0, sx: 2, sy: 2, sz: 2, rx: 0, ry: 0, rz: 0, anchored, material: 'Wood' });
+    const parts = { piso: box('piso', 0, true), caja: box('caja', 2.5, false), bola: { ...box('bola', 6, false), type: 'Sphere' } };
+    const room = { worldParts: parts };
+    try { for (let i = 0; i < 3; i++) step(room, Object.values(parts).map(part => ({ part, dyn: !part.anchored })), 1, [], []); }
+    finally { dispose(room); }
+  }
+
   // ── Carga de Rapier ────────────────────────────────────────────────────────────────────────────
   async function init(lib) {
     if (R) return true;
@@ -276,5 +291,5 @@
     return loading;
   }
 
-  return { init, load, isReady, step, dispose, getVelocity, setVelocity, addImpulse, setAngularVelocity, getAngularVelocity, getMass, reset, eulerToQuat, quatToEuler, GRAVITY, MAT };
+  return { init, load, isReady, step, dispose, tune, warmup, getVelocity, setVelocity, addImpulse, setAngularVelocity, getAngularVelocity, getMass, reset, eulerToQuat, quatToEuler, GRAVITY, MAT };
 });

@@ -479,6 +479,8 @@ function ensureLocal(key, localPath) {   // descarga bajo demanda si el archivo 
 }
 
 // ── Base de datos ──
+// La versión va al principio del archivo: se lee sin convertir toda la base en objetos (al arrancar duplicaba la memoria).
+const dbVersion = json => { const m = /^\{"_v":(\d+)[,}]/.exec(json); return m ? Number(m[1]) : Number(JSON.parse(json)._v) || 0; };
 let pendingDb = null, dbUploading = false, dbTimer = null, lastDbUpload = 0, dbFailures = 0;
 // ── Varias instancias: la base remota se baja y se fusiona (ver db-sync.js) ──
 let syncApi = null, lastEtag = null, pulling = null, syncWarnAt = 0, pullFailed = false;
@@ -550,7 +552,7 @@ async function uploadDb() {
   try {
     // Antes de subir, traer lo que otras instancias hayan guardado: así no se pisa su trabajo.
     // Si hubo cambios, la fusión ya generó una base nueva en `pendingDb` (vía saveDb).
-    if (syncApi) {
+    if (syncApi && env.CRIX_SYNC_MS !== '0') {   // con una sola instancia no hay nada ajeno que traer ni fusionar
       if (await pullRemote() && pendingDb !== null) { json = pendingDb; pendingDb = null; }
       // Si no se pudo mirar la base remota, subir la local la podría pisar con una más chica (así se perdían juegos): se reintenta luego.
       if (pullFailed) throw new Error('no se pudo comprobar la base remota antes de subir; no se sube para no pisarla');
@@ -669,9 +671,9 @@ async function restore() {
   try { lastEtag = await driver.etag(DB_KEY); } catch { lastEtag = null; }
   if (gz) {
     const json = (await gunzip(gz)).toString('utf8');
-    const remoteV = Number(JSON.parse(json)._v) || 0;
+    const remoteV = dbVersion(json);
     let localV = -1;
-    if (fs.existsSync(DATA_FILE)) { try { localV = Number(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))._v) || 0; } catch { localV = -1; } }
+    if (fs.existsSync(DATA_FILE)) { try { localV = dbVersion(fs.readFileSync(DATA_FILE, 'utf8')); } catch { localV = -1; } }
     if (remoteV >= localV) {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
       fs.writeFileSync(`${DATA_FILE}.restore.tmp`, json, 'utf8');

@@ -6452,7 +6452,8 @@ function netConnect() {
       sessionLost(t).then(()=>{ if(ME&&DB.get('token')===t&&socket&&!socket.connected) setTimeout(()=>{ try{ socket.auth={token:t}; socket.connect(); }catch(_){} },3000); });
     }
   });
-  socket.on('room_state',({players=[],avatars={},chat=[],runtimeParts=[],worldChanges=[],removedParts=[],collectedParts=[],scriptRuntime,serverNow})=>{
+  socket.on('room_state',({players=[],avatars={},chat=[],runtimeParts=[],worldChanges=[],removedParts=[],collectedParts=[],scriptRuntime,serverNow,physicsMode})=>{
+    if(physicsMode==='classic')window.gPhysicsMode='classic';   // el navegador predice con la misma física que usa el servidor
     if(serverNow>0)window._crixClockOff=serverNow-Date.now();   // reloj del servidor (para mover NPC en sincronía)
     clearRemotePlayers();players.forEach(player=>spawnRemote(player));try{for(const key of Object.keys(avatars||{}))applyAvatarDiff(key,avatars[key]);}catch(_){}
     if(chat.length)chat.forEach(message=>addGMsg(`${message.username}: ${message.text}`,'chat'));
