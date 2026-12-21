@@ -972,13 +972,21 @@ function emitPresence(userId) {
 // Última actividad de cada cuenta: cuándo entró, cuándo se fue y a qué jugó por última vez.
 // Se guarda en la cuenta (lastJoinAt, lastSeenAt, lastGame) pero NO sale en publicUser(): solo la ven la propia cuenta, un admin y sus amigos
 // (salvo que la persona active hideLastSeen). El juego solo se nombra si quien mira puede abrirlo (un juego privado no se filtra).
-function recordJoin(userId) { const u = DB.users[userId]; if (!u) return; u.lastJoinAt = Date.now(); saveDB(); }
+// Visitas, «jugó a», «visto por última vez»: cambian en cada entrada y salida, y guardar la base cuesta (serializar todo, escribir y
+// subir al bucket). En contenedores chicos se juntan en un guardado por minuto; en memoria quedan al instante y al apagar se guardan.
+let _activityTimer = null;
+function saveActivity() {
+  if (!LOWRES.low) return saveDB();
+  if (_activityTimer) return;
+  _activityTimer = setTimeout(() => { _activityTimer = null; saveDB(); }, 60000); _activityTimer.unref?.();
+}
+function recordJoin(userId) { const u = DB.users[userId]; if (!u) return; u.lastJoinAt = Date.now(); saveActivity(); }
 function recordGame(userId, mapId) {
   const u = DB.users[userId]; if (!u || !DB.maps[mapId]) return;
-  u.lastGame = { id:mapId, at:Date.now() }; saveDB();
+  u.lastGame = { id:mapId, at:Date.now() }; saveActivity();
 }
-function recordGameEnd(userId) { const u = DB.users[userId]; if (u?.lastGame) { u.lastGame.at = Date.now(); saveDB(); } }
-function recordSeen(userId) { const u = DB.users[userId]; if (!u) return; u.lastSeenAt = Date.now(); saveDB(); }
+function recordGameEnd(userId) { const u = DB.users[userId]; if (u?.lastGame) { u.lastGame.at = Date.now(); saveActivity(); } }
+function recordSeen(userId) { const u = DB.users[userId]; if (!u) return; u.lastSeenAt = Date.now(); saveActivity(); }
 function activityInfo(u, viewer) {
   if (!u || !viewer) return null;
   const self = viewer.id === u.id;
@@ -1326,12 +1334,42 @@ app.use((req, res, next) => {
 const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
+// index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.
+const gzipFiles = new Map();   // ruta → { mtime, data: Promise<Buffer> }
+function gzipFile(file, mtime) {
+  let c = gzipFiles.get(file);
+  if (!c || c.mtime !== mtime) {
+    c = { mtime, data: fs.promises.readFile(file).then(raw => new Promise((ok, fail) => require('zlib').gzip(raw, { level: 6 }, (e, gz) => e ? fail(e) : ok(gz)))) };
+    c.data.catch(() => gzipFiles.delete(file));
+    gzipFiles.set(file, c);
+  }
+  return c.data;
+}
+// Se dejan comprimidos al arrancar, de a uno, para que la primera persona que entra no pague ese trabajo.
+async function warmClientFiles() {
+  for (const name of PUBLIC_FILES) {
+    if (!/\.(html|js|svg)$/.test(name) || name === '/service-worker.js') continue;
+    const file = path.join(__dirname, name);
+    try { await gzipFile(file, (await fs.promises.stat(file)).mtimeMs); } catch (_) {}
+  }
+  try { await rapierGzip(); } catch (_) {}
+}
+setTimeout(() => warmClientFiles().catch(() => {}), 3000).unref();
+function sendClientFile(req, res, file) {
+  const plain = () => res.sendFile(file);
+  if (!/\.(html|js|svg)$/.test(file) || req.headers.range || !/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return plain();
+  fs.stat(file, (err, st) => {
+    if (err) return plain();
+    gzipFile(file, st.mtimeMs).then(gz => { res.type(path.extname(file)); res.set({ 'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding' }); res.send(gz); })
+      .catch(() => plain());
+  });
+}
 app.get('/', (req, res) => {
   // Una sola vez por navegador, pide que borre lo que ya tenía en el caché HTTP (archivos servidos antes con max-age/immutable).
   if (!/(?:^|;\s*)crix_cc=1(?:;|$)/.test(req.headers.cookie || '')) {
     res.set({ 'Clear-Site-Data': '"cache"', 'Set-Cookie': 'crix_cc=1; Max-Age=31536000; Path=/; SameSite=Lax' });
   }
-  res.sendFile(path.join(__dirname, 'index.html'));
+  sendClientFile(req, res, path.join(__dirname, 'index.html'));
 });
 // Página para probar la API de clasificación desde el navegador (misma dirección que Crix, sin problemas de CORS): /probar-api
 app.get('/probar-api', (req, res) => { res.set('Cache-Control', 'no-store'); res.sendFile(path.join(__dirname, 'probar-api.html')); });   // sin caché: así un deploy nuevo se ve enseguida
@@ -1426,19 +1464,22 @@ app.get(['/juego/:id', '/juego/:id/:slug'], sharePage('juego'));
 app.get(['/video/:id', '/video/:id/:slug'], sharePage('video'));
 app.get('/u/:username', sharePage('u'));
 // Rapier para el navegador: el paquete npm es CommonJS con el .wasm incrustado; se envuelve para exponerlo como window.CrixRapierLib.
-let rapierBrowserBundle = null, rapierBrowserGzip = null;
-app.get('/crix-rapier.js', (req, res) => {
+// La compresión es ASÍNCRONA: la versión síncrona (nivel 9) congelaba el servidor varios segundos en contenedores chicos, justo cuando
+// entraba alguien a un juego con piezas sueltas. Se hace una sola vez (ya al arrancar) y se reutiliza.
+let rapierBrowserGzip = null;   // Promise<Buffer>
+const rapierBundle = () => '(function(){var module={exports:{}},exports=module.exports;\n' + fs.readFileSync(require.resolve('@dimforge/rapier3d-compat'), 'utf8') + '\n;self.CrixRapierLib=module.exports.default||module.exports;})();';
+function rapierGzip() {
+  if (!rapierBrowserGzip) rapierBrowserGzip = new Promise((ok, fail) => require('zlib').gzip(rapierBundle(), { level: 6 }, (e, gz) => e ? fail(e) : ok(gz)))
+    .catch(e => { rapierBrowserGzip = null; throw e; });
+  return rapierBrowserGzip;
+}
+app.get('/crix-rapier.js', async (req, res) => {
   try {
-    if (!rapierBrowserBundle) {
-      const file = require.resolve('@dimforge/rapier3d-compat');
-      rapierBrowserBundle = '(function(){var module={exports:{}},exports=module.exports;\n' + fs.readFileSync(file, 'utf8') + '\n;self.CrixRapierLib=module.exports.default||module.exports;})();';
-    }
-    res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=604800, immutable', 'Vary': 'Accept-Encoding' });
-    if (/\bgzip\b/.test(req.headers['accept-encoding'] || '')) {   // 4,3 MB → ~1,2 MB; se comprime una sola vez
-      if (!rapierBrowserGzip) rapierBrowserGzip = require('zlib').gzipSync(rapierBrowserBundle, { level: 9 });
-      res.set('Content-Encoding', 'gzip'); return res.send(rapierBrowserGzip);
-    }
-    res.send(rapierBrowserBundle);
+    const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '') ? await rapierGzip() : null;
+    const body = gz || rapierBundle();
+    res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Vary': 'Accept-Encoding' });
+    if (gz) res.set('Content-Encoding', 'gzip');
+    res.send(body);
   } catch (err) { res.status(404).type('text/plain').send('Rapier no instalado'); }
 });
 // Identificador de esta versión del código: cambia solo en cada deploy (commit del hosting o, si no hay, un hash de los archivos de la app).
@@ -1500,7 +1541,7 @@ app.get(PUBLIC_FILES, (req, res) => {
   // El service worker y el manifiesto no deben quedar en caché para que las actualizaciones lleguen rápido.
   if (req.path === '/service-worker.js' || req.path === '/manifest.webmanifest') res.set('Cache-Control', 'no-cache');
   if (req.path === '/service-worker.js') res.set('Service-Worker-Allowed', '/');
-  res.sendFile(path.join(__dirname, req.path));
+  sendClientFile(req, res, path.join(__dirname, req.path));
 });
 
 // ── Límite de intentos de acceso por IP ──
@@ -1735,7 +1776,7 @@ app.post('/api/continue/ops', requireAuth, (req, res) => {
   rec.games.sort((a, b) => b.ts - a.ts); rec.games = rec.games.slice(0, CONT_GAMES_MAX);
   const vids = Object.entries(rec.videos);
   if (vids.length > CONT_VIDEOS_MAX) rec.videos = Object.fromEntries(vids.sort((a, b) => b[1].ts - a[1].ts).slice(0, CONT_VIDEOS_MAX));
-  saveDB();
+  saveActivity();
   toUser(req.user.id).emit('continue_update', {});          // los demás dispositivos de la cuenta se actualizan al momento
   res.json({ ok:true });
 });
@@ -3196,7 +3237,9 @@ app.post('/api/maps/:id/play', (req, res) => {
   if (!map || !canReadMap(map, viewer)) return res.status(404).json({ ok:false });
   if (!canEnterAdult(map, viewer)) return ageRequired(res);
   map.plays = (map.plays || 0) + 1;
-  saveDB();
+  const player = viewer && DB.users[viewer.id];
+  if (player) player.visits = (Number(player.visits) || 0) + 1;
+  saveActivity();
   io.emit('map_stats', { mapId:map.id, likes:map.likes || 0, plays:map.plays });
   res.json({ ok:true, plays:map.plays });
 });
@@ -4470,7 +4513,7 @@ io.on('connection', socket => {
   parental.guard(socket, () => DB);
   stats.total++;
   socket.emit('crix_build', { bid: BUILD_ID });   // cada dispositivo compara con la versión que tiene cargada: si es otra, se reinicia solo
-  for (const ev of Object.keys(gameHandlers)) socket.on(ev, (...args) => routeGame(socket, ev, args));   // sala, apps y avatares (ver gameHandlers)
+  for (const ev of Object.keys(gameHandlers)) socket.on(ev, (...args) => { try { routeGame(socket, ev, args); } catch (err) { console.error('[SALA] ' + ev + ':', err && err.stack ? err.stack : err); } });   // un mensaje mal formado no cuenta como error fatal del proceso   // sala, apps y avatares (ver gameHandlers)
   if (socket.data.user) socket.join(userRoom(socket.data.user.id));   // todos los dispositivos de la cuenta reciben sus avisos
 
   // ── Llamadas de voz y video (señalización WebRTC) ──
@@ -4951,7 +4994,7 @@ cluster.init(io).finally(() => adoptOrListen(() => {
 // Las salas vacías NO se guardan (por diseño se reinician al quedar sin jugadores). CRIX_ROOM_SNAP=0 lo desactiva.
 // ══════════════════════════════════════════════
 const ROOM_SNAP_ON = process.env.CRIX_ROOM_SNAP !== '0';
-const ROOM_SNAP_MS = Math.max(3000, Number(process.env.CRIX_ROOM_SNAP_MS) || 10000);
+const ROOM_SNAP_MS = Math.max(3000, Number(process.env.CRIX_ROOM_SNAP_MS) || (LOWRES.low ? 30000 : 10000));
 const ROOM_SNAP_TTL = Math.max(60000, Number(process.env.CRIX_ROOM_SNAP_TTL_MS) || 15 * 60 * 1000);   // pasado este tiempo la copia ya no se usa
 let pendingRoomSnaps = ROOM_SNAP_ON ? { ...persist.takeLoadedRoomSnapshots() } : {};   // copias recuperadas al arrancar, a la espera de que vuelvan los jugadores
 let _lastRoomSnapSig = '', _lastRoomSnapAt = 0, _lastRoomSnapEmpty = true;
