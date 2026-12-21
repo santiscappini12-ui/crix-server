@@ -1638,6 +1638,65 @@ app.post('/api/google', async (req, res) => {
 
 app.get('/api/session', requireAuth, (req, res) => res.json({ ok:true, user:safeUser(req.user) }));
 
+// ── Regalo de Navidad ──
+// Cada cuenta recibe UN regalo aleatorio por año, al entrar entre el 8 y el 25 de diciembre (hora de SEASON_TZ).
+// Es solo una insignia de perfil: no da ventajas en ningún juego, no toca el avatar ni los accesorios, y queda guardada para siempre.
+// Para cambiar las fechas: GIFT_DESDE / GIFT_HASTA. Para agregar regalos: sumar una línea a CHRISTMAS_GIFTS (w = probabilidad relativa).
+const GIFT_DESDE = [12, 8], GIFT_HASTA = [12, 25];
+const CHRISTMAS_GIFTS = [
+  { id:'arbolito',  emoji:'🎄', name:'Arbolito',            rarity:'común',      w:20 },
+  { id:'copo',      emoji:'❄️', name:'Copo de nieve',       rarity:'común',      w:20 },
+  { id:'media',     emoji:'🧦', name:'Media navideña',      rarity:'común',      w:20 },
+  { id:'galletita', emoji:'🍪', name:'Galletita de jengibre', rarity:'común',    w:20 },
+  { id:'cascabel',  emoji:'🔔', name:'Cascabel',            rarity:'común',      w:20 },
+  { id:'baston',    emoji:'🍬', name:'Bastón de caramelo',  rarity:'poco común', w:9 },
+  { id:'reno',      emoji:'🦌', name:'Reno',                rarity:'poco común', w:9 },
+  { id:'muneco',    emoji:'⛄', name:'Muñeco de nieve',     rarity:'poco común', w:9 },
+  { id:'vela',      emoji:'🕯️', name:'Vela de Navidad',     rarity:'poco común', w:9 },
+  { id:'papanoel',  emoji:'🎅', name:'Papá Noel',           rarity:'raro',       w:3 },
+  { id:'estrella',  emoji:'⭐', name:'Estrella dorada',     rarity:'raro',       w:3 },
+  { id:'aurora',    emoji:'🌟', name:'Aurora navideña',     rarity:'legendario', w:1 },
+];
+// Año del regalo si hoy está dentro de la ventana; 0 si no.
+function giftYearOpen(date = new Date()) {
+  try {
+    const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: SEASON_TZ, year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(date).forEach(x => { o[x.type] = x.value; });
+    const y = +o.year, m = +o.month, d = +o.day, n = m * 100 + d;
+    return n >= GIFT_DESDE[0] * 100 + GIFT_DESDE[1] && n <= GIFT_HASTA[0] * 100 + GIFT_HASTA[1] ? y : 0;
+  } catch (_) { return 0; }
+}
+function pickChristmasGift() {
+  const total = CHRISTMAS_GIFTS.reduce((a, g) => a + g.w, 0);
+  let r = crypto.randomInt(total);
+  for (const g of CHRISTMAS_GIFTS) { if (r < g.w) return g; r -= g.w; }
+  return CHRISTMAS_GIFTS[0];
+}
+// Entrega el regalo del año si corresponde y todavía no lo tiene. Devuelve el registro del año (o null).
+function grantChristmasGift(user) {
+  const year = giftYearOpen();
+  if (!year || !user) return null;
+  if (!user.gifts || typeof user.gifts !== 'object') user.gifts = {};
+  const key = 'navidad' + year;
+  if (!user.gifts[key]) {
+    const g = pickChristmasGift();
+    user.gifts[key] = { id:g.id, emoji:g.emoji, name:g.name, rarity:g.rarity, year, at:Date.now(), seen:false };
+    saveDB();
+    log('GIFT', user.username + ' ' + key + ' ' + g.id);
+  }
+  return user.gifts[key];
+}
+// El cliente lo pide al abrir la app: entrega el regalo (una sola vez por año) y dice si falta mostrárselo.
+app.get('/api/gift', requireAuth, (req, res) => {
+  const g = grantChristmasGift(req.user);
+  res.set('Cache-Control', 'no-store').json({ ok:true, gift: g || null, pending: !!(g && !g.seen) });
+});
+app.post('/api/gift/ack', requireAuth, (req, res) => {
+  let changed = false;
+  for (const g of Object.values(req.user.gifts || {})) if (g && !g.seen) { g.seen = true; changed = true; }
+  if (changed) saveDB();
+  res.json({ ok:true });
+});
+
 // ── Continuar jugando / viendo: por CUENTA (antes vivía solo en el localStorage de cada dispositivo) ──
 // Se guarda aparte de `users` (esa colección se lista a otras personas): DB.cont[userId] = { games:[{id,ts}], videos:{id:{pos,dur,ts}} }.
 // Los dispositivos mandan operaciones con su hora (ts) y gana la más reciente, así un dispositivo sin conexión puede subirlas después.

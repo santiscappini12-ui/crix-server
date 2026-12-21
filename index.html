@@ -443,6 +443,16 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 /* ═══ MODAL ═══ */
 .mo-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:600;display:none;align-items:center;justify-content:center;padding:16px;}
 .mo-overlay.open{display:flex;}
+.gift-box{text-align:center;max-width:380px;overflow:hidden;}
+.gift-emoji{font-size:84px;line-height:1.1;margin:6px 0 2px;animation:giftPop .7s cubic-bezier(.2,1.4,.4,1) both;}
+.gift-rar{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;padding:3px 10px;border-radius:99px;background:var(--bg3,#222);color:var(--text2);}
+.gift-rar.raro{background:#3b2a6b;color:#d9c6ff}.gift-rar.legendario{background:#6b4a0b;color:#ffe08a}
+.gift-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.gift-snow i{position:absolute;top:-10px;font-style:normal;opacity:.8;animation:giftFall linear infinite}
+.pf-gifts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.pf-gift{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--bg3,#222);color:var(--text2)}
+@keyframes giftPop{0%{transform:scale(.2) rotate(-20deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes giftFall{to{transform:translateY(420px) rotate(240deg)}}
 .mo-box{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:22px;width:min(460px,100%);max-height:90vh;overflow-y:auto;display:flex;flex-direction:column;gap:12px;}
 .mo-box h3{font-family:var(--display);font-size:18px;font-weight:800;}
 .mo-btns{display:flex;gap:8px;}
@@ -2571,6 +2581,40 @@ function ageWatchStart() {
   }, 4000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && !ageIsOk() && ageFlag.get()) ageWatchStart(); });
+// ── Regalo de Navidad: el servidor lo entrega una vez por año (8–25 de dic.); acá solo se muestra. Es solo una insignia de perfil. ──
+let _giftBusy = false;
+async function christmasGiftCheck() {
+  if (_giftBusy || !ME || !DB.get('token')) return;
+  _giftBusy = true;
+  try {
+    const r = await apiRequest('/api/gift');
+    if (r && r.gift) {   // se guarda en la cuenta local para que se vea en el perfil sin esperar otra sincronización
+      ME.gifts = Object.assign({}, ME.gifts, { ['navidad' + r.gift.year]: r.gift });
+      const us = getUsers(); us[ME.id] = Object.assign({}, us[ME.id], { gifts: ME.gifts }); DB.set('users', us);
+    }
+    if (r && r.pending && r.gift) christmasGiftModal(r.gift);
+  } catch (_) { /* sin conexión o servidor reiniciando: se vuelve a intentar en la próxima apertura */ }
+  finally { _giftBusy = false; }
+}
+function christmasGiftModal(g) {
+  if (document.getElementById('mo-gift')) return;
+  const ov = document.createElement('div'); ov.className = 'mo-overlay open'; ov.id = 'mo-gift';
+  const flakes = Array.from({ length: 14 }, (_, i) => '<i style="left:' + Math.round(Math.random() * 100) + '%;font-size:' + (10 + Math.round(Math.random() * 12)) + 'px;animation-duration:' + (4 + Math.random() * 4).toFixed(1) + 's;animation-delay:-' + (Math.random() * 6).toFixed(1) + 's">' + (i % 3 ? '❄️' : '✨') + '</i>').join('');
+  ov.innerHTML = '<div class="mo-box gift-box"><div class="gift-snow">' + flakes + '</div>' +
+    '<h3>🎁 ¡Feliz Navidad, ' + esc(ME.username) + '!</h3>' +
+    '<div style="font-size:13px;color:var(--text2)">Crix te regala una insignia para tu perfil</div>' +
+    '<div class="gift-emoji">' + esc(g.emoji) + '</div>' +
+    '<div style="font-size:18px;font-weight:800;margin-bottom:6px">' + esc(g.name) + '</div>' +
+    '<span class="gift-rar ' + (g.rarity === 'raro' ? 'raro' : g.rarity === 'legendario' ? 'legendario' : '') + '">' + esc(g.rarity) + '</span>' +
+    '<div style="font-size:12px;color:var(--text3);margin:12px 0 14px;line-height:1.5">Es solo un detalle de perfil: no cambia nada en los juegos. Vuelve el año que viene por otro.</div>' +
+    '<button class="btn btn-p" id="gift-ok">¡Gracias! 🎄</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('#gift-ok').onclick = () => { ov.remove(); apiRequest('/api/gift/ack', { method:'POST', body:{} }).catch(() => {}); };
+}
+function giftBadgesHtml(u) {
+  const gs = u && u.gifts && typeof u.gifts === 'object' ? Object.values(u.gifts).filter(g => g && g.emoji).sort((a, b) => (b.year || 0) - (a.year || 0)) : [];
+  return gs.length ? '<div class="pf-gifts">' + gs.map(g => '<span class="pf-gift" title="Regalo de Navidad ' + esc(String(g.year || '')) + '">' + esc(g.emoji) + ' ' + esc(g.name) + ' · ' + esc(String(g.year || '')) + '</span>').join('') + '</div>' : '';
+}
 function ageGateModal(label) {
   return new Promise(resolve => {
     if (!ME) { showToast(clsT('ageNeedLogin')); return resolve(false); }
@@ -3185,6 +3229,7 @@ function bootApp() {
   document.getElementById('s-auth').classList.remove('active');
   document.getElementById('nav').style.display = 'flex';
   updateOwnAvatar();
+  try { christmasGiftCheck(); } catch (_) {}
   // Boton admin si es Crix
   document.querySelectorAll('.nav-tabs .nav-admin-btn').forEach(b => b.remove());
   if (ME.isAdmin) {
@@ -4035,6 +4080,7 @@ function renderProfile(uid) {
     '<div style="flex:1">'+
     '<div class="pf-name">'+(isBanned&&!isMe?'<span style="color:var(--red)">🚫 </span>':'')+esc(u.username)+'</div>'+
     '<div class="pf-handle">#'+u.id+'</div>'+
+    giftBadgesHtml(u)+
     '<div class="pf-join">Miembro desde '+dateStr(u.created)+'</div>'+
     ageTagHtml+
     (u.currentGameId && u.currentInstanceId ? '<div class="pf-bio">🎮 Jugando ahora: '+esc(u.currentGameName||'un juego')+' · '+(u.currentInstancePlayers||1)+' en esta instancia</div>' : '')+
