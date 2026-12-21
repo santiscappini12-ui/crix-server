@@ -4935,6 +4935,7 @@ const FOLDERS = [
   {id:'GameSettings',icon:'⚙️',label:'Configuración del juego',isSettings:true},
 ];
 let stLighting = normalizeLighting();
+const _expOpen = new Set(['Mundo']);   // carpetas abiertas del explorador: no se cierran solas al agregar o cambiar algo
 function refreshExplorer() {
   const el = document.getElementById('explorer'); let html2 = '';
   const query=(document.getElementById('hub-explorer-search')?.value||'').trim().toLowerCase();
@@ -4946,7 +4947,7 @@ function refreshExplorer() {
       '<div style="padding:5px 12px;font-size:11px;cursor:pointer;color:var(--text2)" onmousedown="event.preventDefault();stuAddToFolder(\''+t+'\',\''+f.id+'\')">'+typeIcon(t)+' '+t+'</div>'
     ).join('');
     html2 += '<div class="exp-folder">';
-    html2 += '<div class="exp-folder-hd '+(f.id==='Mundo'?'open':'')+'" onclick="'+(f.isLighting?'openLightingProps()':f.isGui?'openGuiEditor()':f.isSettings?'openGameSettings()':'toggleFolder(this)')+'">';
+    html2 += '<div class="exp-folder-hd '+(_expOpen.has(f.id)?'open':'')+'" onclick="'+(f.isLighting?'openLightingProps()':f.isGui?'openGuiEditor()':f.isSettings?'openGameSettings()':'toggleFolder(this,\''+f.id+'\')')+'">';
     html2 += '<span class="exp-arrow">▶</span><span>'+f.icon+'</span>';
     html2 += '<span style="flex:1;font-size:11px">'+f.label+'</span>';
     if (count) html2 += '<span style="font-size:9px;color:var(--text3)">'+count+'</span>';
@@ -5023,7 +5024,7 @@ function applyLighting() {
   applyLightingToScene(stScene, stLighting, stRenderer && stRenderer.domElement);
   if (stMapId) { const maps=getMaps(); if(maps[stMapId]){maps[stMapId].lighting=JSON.parse(JSON.stringify(stLighting));setMaps(maps);} }
 }
-function toggleFolder(el) { el.classList.toggle('open'); }
+function toggleFolder(el, id) { el.classList.toggle('open'); if (id) { if (el.classList.contains('open')) _expOpen.add(id); else _expOpen.delete(id); } }
 function typeIcon(t) { return {Block:'📦',Sphere:'🔵',Cylinder:'⬭',Wedge:'◥',Andamio:'⊞',Spawn:'⚑',NPC:'🤖',ImportedMesh:'🧩',Sound:'🔊'}[t]||'📦'; }
 function updateStStatus() { document.getElementById('stu-status').textContent = `${stParts.length} partes · ${stScripts.length} scripts · #${stMapId||'?'}`; }
 function delScript(id) { if(!stScripts.some(s=>s.id===id))return;recordStudioHistory();stScripts = stScripts.filter(s => s.id !== id); refreshExplorer(); }
@@ -11430,8 +11431,18 @@ const CrixAudio = (() => {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
   }
-  const unlock = () => { try { ac(); } catch {} };
-  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, unlock, { passive: true }));
+  // Los navegadores (sobre todo celular y Safari) solo dejan sonar al AudioContext si se lo reanuda DENTRO de un gesto "completo":
+  // touchend / pointerup / click. Con pointerdown o touchstart queda suspendido y no avisa. Por eso se reintenta en cada gesto hasta que corra.
+  let warned = false;
+  const unlock = () => {
+    try {
+      const c = ac(); if (!c) return;
+      if (c.state !== 'running') c.resume().catch(() => {});
+      try { const b = c.createBuffer(1, 1, 22050), src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start(0); } catch {}   // pulso mudo: termina de desbloquear iOS
+    } catch {}
+  };
+  ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown', 'mousedown'].forEach(ev => addEventListener(ev, unlock, { passive: true, capture: true }));
+  const nudge = () => { if (ctx && ctx.state !== 'running' && !warned) { warned = true; try { showToast('🔊 Tocá la pantalla para activar el sonido', 4000); } catch {} } };
   function url(mid, sid) {
     const m = getMaps()[mid], base = '/api/maps/' + enc(mid) + '/sounds/' + enc(sid), token = DB.get('token');
     return (m && (m.privacy || 'public') !== 'public' && token) ? base + '?t=' + enc(token) : base;
@@ -11471,8 +11482,9 @@ const CrixAudio = (() => {
   }
   function endVoice(v) { if (voices.get(v.id) === v) voices.delete(v.id); try { v.gain.disconnect(); if (v.panner) v.panner.disconnect(); } catch {} }
   async function play(key, o = {}, opts = {}) {
-    const d = (opts.direct && opts.direct.sid) ? opts.direct : resolve(key); if (!d) { try { appendOutput('[warn] Sonido no encontrado: ' + key, 'warn'); } catch {} return null; }
+    const d = (opts.direct && opts.direct.sid) ? opts.direct : resolve(key); if (!d) { try { appendOutput('[warn] Sonido no encontrado: ' + key, 'warn'); } catch {} try { showToast('🔇 Sonido no encontrado: «' + key + '» (¿tiene audio importado y está guardado?)', 5000); } catch {} return null; }
     if (!ac()) return null;
+    setTimeout(nudge, 600);
     const num = (v, lo, hi, def) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def; };
     const vol = num(o.volume, 0, 10, d.volume), speed = num(o.speed, 0.1, 4, d.speed), loop = o.loop !== undefined ? !!o.loop : d.loop;
     const part = o.part !== undefined ? String(o.part || '') : d.part;
@@ -11495,7 +11507,7 @@ const CrixAudio = (() => {
         const buf = await loadBuffer(d.mid, d.sid); if (voices.get(id) !== v) return v;
         startBuf(v, buf, 0);
       }
-    } catch (err) { endVoice(v); try { appendOutput('[warn] No se pudo reproducir «' + key + '»: ' + (err && err.message || err), 'warn'); } catch {} return null; }
+    } catch (err) { endVoice(v); try { appendOutput('[warn] No se pudo reproducir «' + key + '»: ' + (err && err.message || err), 'warn'); } catch {} try { showToast('🔇 No se pudo reproducir «' + key + '»: ' + (err && err.message || err), 5000); } catch {} return null; }
     return v;
   }
   function startBuf(v, buf, offset) {
@@ -11554,7 +11566,7 @@ function openSoundProps(id) {
   const s = stScripts.find(x => x.id === id && x.type === 'Sound'); if (!s) return;
   const m = getMaps()[stMapId] || {}, assets = m.sounds || {}, meta = assets[s.soundId], A = esc(id);
   const num = (k, label, min, max, step) => '<div class="prop-row"><div class="prop-lbl">' + label + '</div><input class="prop-inp" type="number" min="' + min + '" max="' + max + '" step="' + step + '" value="' + (s[k] ?? '') + '" onchange="stSoundUpdate(\'' + A + '\',\'' + k + '\',this.value)"></div>';
-  const tgl = (k, label) => '<div class="prop-row"><div class="tgl-row" onclick="stSoundUpdate(\'' + A + '\',\'' + k + '\',!' + (s[k] ? 'true' : 'false') + ');this.querySelector(\'.tgl\').classList.toggle(\'on\')"><div class="tgl ' + (s[k] ? 'on' : '') + '"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">' + label + '</span></div></div>';
+  const tgl = (k, label) => '<div class="prop-row"><div class="tgl-row" onclick="var t=this.querySelector(\'.tgl\');t.classList.toggle(\'on\');stSoundUpdate(\'' + A + '\',\'' + k + '\',t.classList.contains(\'on\'))"><div class="tgl ' + (s[k] ? 'on' : '') + '"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">' + label + '</span></div></div>';
   const opts = Object.keys(assets).map(k => '<option value="' + esc(k) + '"' + (k === s.soundId ? ' selected' : '') + '>' + esc(assets[k].name) + ' (' + fmtBytes(assets[k].size) + ')</option>').join('');
   const tglOff = (key, label) => '<div class="prop-row"><div class="tgl-row" onclick="stSettings.'+key+'=!stSettings.'+key+';this.querySelector(\'.tgl\').classList.toggle(\'on\',!!stSettings.'+key+')"><div class="tgl '+(s[key]===true?'on':'')+'"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">'+label+'</span></div></div>';   // apagado por defecto
   document.getElementById('props-body').innerHTML =
@@ -11567,6 +11579,7 @@ function openSoundProps(id) {
     num('volume', 'Volumen (0 – 10)', 0, 10, 0.1) + num('speed', 'Velocidad / tono (0.1 – 4)', 0.1, 4, 0.05) + tgl('looped', 'En bucle (Looped)') + tgl('playOnStart', 'Reproducir al iniciar el juego') +
     '<div class="prop-row"><div class="prop-lbl">Pieza emisora (vacío = sonido normal; con nombre de pieza = sonido 3D que sale de ella)</div><input class="prop-inp" maxlength="80" value="' + esc(s.part || '') + '" onchange="stSoundUpdate(\'' + A + '\',\'part\',this.value)"></div>' +
     num('refDistance', 'Distancia a volumen pleno (unidades)', 0.1, 1000, 1) + num('maxDistance', 'Distancia máxima (unidades)', 1, 10000, 10) +
+    '<div style="padding:8px 12px;font-size:10px;color:var(--yellow);line-height:1.6">ℹ️ «En bucle» solo hace que se repita. Para que suene tenés que activar «Reproducir al iniciar el juego» o llamar <code>game.sound.play("' + esc(s.name) + '")</code> desde un script.</div>' +
     '<div style="padding:10px 12px;font-size:10px;color:var(--text3);line-height:1.6">Formatos: MP3, OGG, WAV, FLAC, M4A, AAC, WEBM, AIFF. Los audios largos se reproducen en streaming. Se guarda con 💾 Guardar.</div>';
 }
 function stSoundId(file) { let h = 5381; const t = file.name + file.size + file.lastModified; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sn_' + (h >>> 0).toString(36) + Date.now().toString(36).slice(-4); }
@@ -11597,13 +11610,13 @@ async function stuImportSound(e, scriptId) {
     const cur = getMaps(), assets = (cur[stMapId] || {}).sounds || {};
     if (scriptId && stScripts.some(x => x.id === scriptId) && files.length === 1) stScripts.find(x => x.id === scriptId).soundId = last;
     else files.forEach((f, i) => { const sid = Object.keys(assets).find(k => assets[k].name === (f.name.replace(/\.[^.]+$/, '').slice(0, 60))); if (sid && !stScripts.some(x => x.type === 'Sound' && x.soundId === sid)) stScripts.push({ id: 'snd_' + Date.now() + '_' + i, name: assets[sid].name, type: 'Sound', soundId: sid, volume: 1, speed: 1, looped: false, playOnStart: false, part: '', maxDistance: 120, refDistance: 8, code: '', language: 'javascript', parent: 'SoundService' }); });
-    stuSave(); refreshExplorer(); if (scriptId) openSoundProps(scriptId); showToast('🔊 Audio importado');
+    stuSave(); _expOpen.add('SoundService'); refreshExplorer(); if (scriptId) openSoundProps(scriptId); showToast('🔊 Audio importado');
   } catch (err) { status(''); showToast('No se pudo importar: ' + err.message); }
 }
 function stuAddSound(folderId) {
   recordStudioHistory(); const id = 'snd_' + Date.now(), n = stScripts.filter(x => x.type === 'Sound').length + 1;
   stScripts.push({ id, name: 'Sound' + n, type: 'Sound', soundId: '', volume: 1, speed: 1, looped: false, playOnStart: false, part: '', maxDistance: 120, refDistance: 8, code: '', language: 'javascript', parent: folderId || 'SoundService' });
-  refreshExplorer(); openSoundProps(id);
+  _expOpen.add(folderId || 'SoundService'); refreshExplorer(); openSoundProps(id);
 }
 </script>
 <!-- ═══ CONFIGURACIÓN / INVITADO ═══ -->
