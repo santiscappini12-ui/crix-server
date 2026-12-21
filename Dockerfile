@@ -15,4 +15,4 @@ RUN npm ci --omit=dev
 COPY --chown=node:node . .
 
 EXPOSE 8080
-CMD ["node", "--no-node-snapshot", "start.js"]
+CMD ["node", "--no-node-snapshot", "--max-old-space-size=140", "start.js"]

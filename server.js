@@ -15,9 +15,13 @@ let rapierLib = null;
 // CRIX_PHYSICS=classic: el servidor no carga Rapier (menos memoria y CPU) y todas las salas usan la física clásica.
 const CLASSIC_ONLY = process.env.CRIX_PHYSICS === 'classic';
 if (CLASSIC_ONLY) console.log('[FÍSICA] CRIX_PHYSICS=classic: física clásica en todas las salas');
-else try { rapierLib = require('@dimforge/rapier3d-compat'); } catch (err) { console.warn('[FÍSICA] Rapier no instalado, se usa la física clásica:', err.message); }
 if (LOWRES.low) Object.assign(CrixRigid.tune, { maxSub: 2, iterations: 4 });   // menos cálculo por tick, misma física realista
-if (rapierLib) CrixRigid.init(rapierLib).then(() => { try { CrixRigid.warmup(); } catch (e) { console.warn('[FÍSICA] Precalentado:', e.message); } console.log('[FÍSICA] Rapier listo: física realista activa'); }).catch(err => console.warn('[FÍSICA] No se pudo iniciar Rapier:', err.message));
+// En contenedores chicos Rapier se carga 60 s DESPUÉS de arrancar, para que no compita con el arranque. Mientras tanto rige la física clásica.
+function startRapier() {
+  try { rapierLib = require('@dimforge/rapier3d-compat'); } catch (err) { console.warn('[FÍSICA] Rapier no instalado, se usa la física clásica:', err.message); }
+  if (rapierLib) CrixRigid.init(rapierLib).then(() => { try { CrixRigid.warmup(); } catch (e) { console.warn('[FÍSICA] Precalentado:', e.message); } console.log('[FÍSICA] Rapier listo: física realista activa'); }).catch(err => console.warn('[FÍSICA] No se pudo iniciar Rapier:', err.message));
+}
+if (!CLASSIC_ONLY) { if (LOWRES.low) setTimeout(startRapier, 60000).unref(); else startRapier(); }
 const CrixNames = require('./crix-names.js');   // nombres de Crix + conversión de los nombres anteriores (juegos ya guardados)
 const CrixJoints = require('./crix-joints.js');
 const CrixObjects = require('./crix-objects.js');
@@ -2598,6 +2602,11 @@ app.post('/api/maps/:id/instances', requireAuth, (req, res) => {
   const map = DB.maps[req.params.id];
   if (!map || !canReadMap(map, req.user)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
   if (!canEnterAdult(map, req.user)) return ageRequired(res);
+  // CRIX_ROOM_HOST = CRIX_NODE_ID de otra máquina: si está viva, las partidas nuevas (física y scripts) corren allá. Si no, acá como siempre.
+  const host = process.env.CRIX_ROOM_HOST;
+  if (cluster.enabled && /^[0-9a-f]{8}$/.test(host || '') && host !== cluster.nodeId && cluster.alive(host) && !(req.body && req.body.playtest === true)) {
+    return res.status(201).json({ ok:true, instance:{ id:host + '-' + crypto.randomUUID(), mapId:req.params.id, startedAt:Date.now() } });
+  }
   const instanceId = cluster.nodeId + '-' + crypto.randomUUID();   // el prefijo dice qué instancia del servidor es dueña de la sala
   const room = getRoom(req.params.id, instanceId);
   // ▶ Probar del Studio: misma sala y mismo entorno de scripts que el juego real, pero invisible para el resto (solo quien edita el juego).
