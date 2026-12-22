@@ -1500,6 +1500,7 @@ const CrixLoading = (() => {
 <script src="/crix-rigid.js"></script>
 <script src="/crix-predict.js"></script>
 <script src="/crix-steps.js"></script>
+<script src="/crikets-ui.js" defer></script>
 <script src="/crix-voice-core.js"></script>
 <script src="/crix-voice.js"></script>
 <script>
@@ -2626,6 +2627,7 @@ async function christmasGiftCheck() {
       ME.gifts = Object.assign({}, ME.gifts, { ['navidad' + r.gift.year]: r.gift });
       const us = getUsers(); us[ME.id] = Object.assign({}, us[ME.id], { gifts: ME.gifts }); DB.set('users', us);
     }
+    if (r && r.crikets) { showToast('🎁 ¡Feliz Navidad! Te regalamos ' + r.crikets + ' Crikets 🪙'); window.CrikUI?.refresh(); }
     if (r && r.pending && r.gift) christmasGiftModal(r.gift);
   } catch (_) { /* sin conexión o servidor reiniciando: se vuelve a intentar en la próxima apertura */ }
   finally { _giftBusy = false; }
@@ -4304,6 +4306,7 @@ function accListHTML() {
       <div class="set-note" style="margin:0">${a.gone ? '' : (a.scope === 'public' ? '🌍 Para todos' : '🔒 Solo yo') + (a.hasModel ? ' · 3D' : '') + (mine ? '' : ' · ' + esc(a.authorName || ''))}</div></div>
       ${a.gone && !on ? '' : `<button class="btn ${on ? 'btn-p' : 'btn-g'}" style="${accBtn}" onclick="accToggle('${a.id}')">${on ? (a.gone ? 'Quitar' : 'Puesto ✓') : 'Poner'}</button>`}
       ${!a.gone && window.CrixOffline ? CrixOffline.button('accessory', a, accBtn).replace(/>[^<]*<\/button>$/, '>' + (CrixOffline.has('accessory', a.id) ? '✅' : '📥') + '</button>') : ''}
+      ${!a.gone && window.CrikUI ? CrikUI.accButton(a, mine, accBtn) : ''}
       ${mine && !a.gone ? `<button class="btn btn-g" style="${accBtn}" title="Editar" onclick="accEdit('${a.id}')">✏️</button>` : ''}
       ${!mine && !a.gone && ME && a.authorId !== ME.id ? `<button class="btn btn-g" style="${accBtn}" title="Denunciar" onclick="crixReport('accessory','${a.id}')">🚩</button>` : ''}
       ${canDel ? `<button class="btn btn-g" style="${accBtn}" title="Borrar" onclick="accDelete('${a.id}')">🗑</button>` : ''}</div>`;
@@ -6588,6 +6591,7 @@ function netConnect() {
   socket.on('part_owner',({id,sid}={})=>{const o=runtimeObjects.get(String(id));if(!o)return;o._mine=sid===socket.id;if(!o._mine)o._touchAt=0;});
   socket.on('pred_verdict',({t,parts=[]}={})=>{for(const part of parts)_applyPredVerdict(part,t);});   // el servidor decidió qué estado es el real
   socket.on('script_remote',({name,data}={})=>{if(name)dispatchScriptEvent('remote:'+String(name),[data]);});
+  window.CrikUI?.bind(socket);
   socket.on('server_player_cmd',command=>{if(gPlayer&&command&&typeof command==='object')_playerCommand(command);});
   socket.on('script_output',message=>appendOutput('['+(message.script||'Servidor')+'] '+(message.text||''),message.cls||''));
   socket.on('join_ack',({playerCount,mapId,instanceId,voice,resumed})=>{try{window.CrixVoice&&CrixVoice.onJoined({mapId,instanceId,voice});}catch(_){}updateNetPill('🟢',`${playerCount} jugador${playerCount!==1?'es':''}`);addGMsg(resumed?'🔄 Reconectado a la partida':`✅ Conectado (${playerCount} en sala)`,'sys');});
@@ -6637,7 +6641,8 @@ const _netConnectWithJoinErrors = netConnect;
 netConnect = function() {
   _netConnectWithJoinErrors();
   if (socket) setupGlobalLiveEvents();
-  if (socket) socket.on('join_error', ({message, code}) => {
+  if (socket) socket.on('join_error', ({message, code, mapId}) => {
+    if (code === 'CRIKETS_REQUIRED') window.CrikUI?.buy('map', mapId);
     netCurrentMapId = null; netCurrentInstanceId = null;
     clearRemotePlayers();
     if (code === 'AGE_REQUIRED' && !document.getElementById('mo-age')) ageGateModal('18+');

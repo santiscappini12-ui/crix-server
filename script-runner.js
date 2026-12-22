@@ -528,6 +528,13 @@ const ISOLATE_EXTRAS = String.raw`
       for (const script of __crixScripts) { const fn = kind === 'added' ? script.onPlayerAdded : script.onPlayerRemoved; if (typeof fn === 'function' && !script.disabled) { try { __guard(fn(player), script.name); } catch (err) { error(script.name + ': ' + (err && err.message || err)); } } }
     }
     const __pc = (p, op, payload) => __playerCmd(__uid(p), op, JSON.stringify(payload || {}));
+    const __crik = (p, op, extra) => __asyncCall('crik', Object.assign({ userId: __uid(p), op }, extra), 12);
+    game.startMission = (p, id) => __crik(p, 'start', { mission: String(id).slice(0, 40) });
+    game.completeMission = (p, id, reward, opts) => __crik(p, 'complete', { mission: String(id).slice(0, 40), reward, hard: !!(opts && opts.hard) });
+    game.promptPurchase = (p, product) => __crik(p, 'buy', { product: String(product) });
+    game.ownsProduct = (p, product) => __crik(p, 'owns', { product: String(product) });
+    game.consumeProduct = (p, product) => __crik(p, 'consume', { product: String(product) });
+    game.promptDonation = (from, to, amount) => __crik(from, 'donate', { toId: __uid(to), amount });
     game.teleportPlayer = (p, pos) => __pc(p, 'teleport', __v3(pos));
     game.launchPlayer = (p, vel) => __pc(p, 'launch', __v3(vel));
     game.setPlayerSpeed = (p, percent) => __pc(p, 'speed', { value: Number(percent) || 100 });
@@ -954,7 +961,11 @@ function createRoom(message) {
     kind=String(kind);id=Number(id);const now=Date.now();
     if(String(json).length>150*1024)throw new Error('El pedido es demasiado grande');
     let payload;try{payload=JSON.parse(String(json));}catch(_){throw new Error('Pedido inválido');}
-    if(kind==='ds'){
+    if(kind==='crik'){
+      room.dsTimes=room.dsTimes.filter(time=>now-time<1000);
+      if(room.dsTimes.length>=60)throw new Error('Demasiados pedidos (máx. 60 por segundo)');room.dsTimes.push(now);
+      send({type:'crikRequest',roomId:room.id,id,req:payload});
+    } else if(kind==='ds'){
       room.dsTimes=room.dsTimes.filter(time=>now-time<1000);
       if(room.dsTimes.length>=60)throw new Error('Demasiados pedidos al DataStore (máx. 60 por segundo)');room.dsTimes.push(now);
       send({type:'dsRequest',roomId:room.id,id,req:payload});

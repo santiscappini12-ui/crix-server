@@ -916,3 +916,18 @@ La burbuja del logo se viste sola según la fecha (`crix-season.js`, el mismo ar
 - Se ve en el logo de la barra y del login, en las animaciones de carga y de «Enviado», y en el ícono de la pestaña.
 - El servidor (hora de Argentina, `CRIX_SEASON_TZ` para cambiarla) sirve íconos de temporada en `/manifest.webmanifest`, `/icons/*.png`, `/favicon-48.png`, `/favicon.svg` y `/crix-icon.svg`: la PWA instalada actualiza su ícono sola.
 - Los PNG están en `icons/season/` (hasta 2050). Para más años: `node tools/make-season-icons.js 2051 2080` (requiere `rsvg-convert`).
+
+## Crikets 🪙 (moneda de Crix)
+
+```js
+await game.startMission(jugador, 'torre');
+const r = await game.completeMission(jugador, 'torre', 500);              // {ok, amount} o {ok:false, reason}
+await game.completeMission(jugador, 'jefe', 1000, { hard: true });
+await game.promptPurchase(jugador, 'espada');                             // producto creado en el panel 🪙
+if (await game.ownsProduct(jugador, 'espada')) { /* ... */ }
+await game.consumeProduct(jugador, 'pocion');                             // true si gastó una
+await game.promptDonation(jugador, otroJugador, 50);
+```
+
+Esfuerzo mínimo: normal 30 s, 60 m, 8 zonas, 4 giros; difícil (o más de 500) 180 s, 400 m, 40 zonas, 20 giros.
+Cada misión paga una vez cada 24 h por jugador y hay un tope de 3000 por día (constantes en `crikets.js`).

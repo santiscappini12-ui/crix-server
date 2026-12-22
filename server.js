@@ -563,7 +563,15 @@ function handleScriptRunnerMessage(message) {
     return;
   }
   if(message.type==='watch'){if(room.watched.size<200)room.watched.add(String(message.key||'').slice(0,120));return;}
+  if(message.type==='crikRequest'){
+    const reply={type:'dsResponse',roomId:message.roomId,id:message.id};
+    try{reply.ok=true;reply.result=crik.fromScript(room,message.req||{});}
+    catch(error){reply.ok=false;reply.error=error.crik?error.message:'Error de Crikets';}
+    if(scriptRunner?.connected)scriptRunner.send(reply);
+    return;
+  }
   if(message.type==='playerCommand'){
+    if(message.op==='teleport'||message.op==='launch')crik.teleported(room,String(message.userId));
     const target=roomPlayers(room).find(player=>String(player.userId)===String(message.userId));
     if(target)io.to(target.socketId).emit('server_player_cmd',{op:String(message.op||''),...(message.payload&&typeof message.payload==='object'?message.payload:{})});
     return;
@@ -1425,7 +1433,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.
@@ -1862,7 +1870,8 @@ function grantChristmasGift(user) {
 // El cliente lo pide al abrir la app: entrega el regalo (una sola vez por año) y dice si falta mostrárselo.
 app.get('/api/gift', requireAuth, (req, res) => {
   const g = grantChristmasGift(req.user);
-  res.set('Cache-Control', 'no-store').json({ ok:true, gift: g || null, pending: !!(g && !g.seen) });
+  const crikets = g ? crik.gift(req.user.id, g.year, 8000) : 0;   // solo dentro de las fechas del regalo (hasta el 25/12)
+  res.set('Cache-Control', 'no-store').json({ ok:true, crikets, gift: g || null, pending: !!(g && !g.seen) });
 });
 app.post('/api/gift/ack', requireAuth, (req, res) => {
   let changed = false;
@@ -2063,6 +2072,9 @@ app.delete('/api/accessories/:id', requireAuth, (req, res) => {
   saveDB(); io.emit('accessory_updated', { id:a.id }); res.json({ ok:true });
 });
 
+const crik = require('./crikets')({ getDB:() => DB, save:saveDB, io, rooms, roomPlayers, roomKey, isPublic:mapIsPublic, canEdit:canEditMap });
+crik.routes(app, requireAuth);
+
 app.put('/api/prefs', requireAuth, (req, res) => {
   const input = req.body && req.body.prefs;
   if (!input || typeof input !== 'object' || Array.isArray(input)) return res.status(400).json({ ok:false, err:'Preferencias inválidas' });
@@ -2134,6 +2146,7 @@ app.post('/api/user/:id', (req, res) => {
       return res.status(403).json({ ok:false, err:'No podés editar esta cuenta' });
     const u = DB.users[req.params.id];
     if (!u) return res.json({ ok:false });
+    crik.filterLook(u.id, req.body.look);
     if (req.body.avatar !== undefined && req.body.avatar !== '' &&
         (typeof req.body.avatar !== 'string' || req.body.avatar.length > 180000 ||
          !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(req.body.avatar)))
@@ -2689,6 +2702,7 @@ app.get('/api/maps/:id/offline-pack', (req, res) => {
   const m = DB.maps[req.params.id], viewer = readSession(req) || userFromToken(req.query.t);
   if (!m || !canReadMap(m, viewer)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
   if (!canEnterAdult(m, viewer)) return ageRequired(res);
+  if (!crik.canPlay(m, viewer)) return res.status(402).json({ ok:false, code:'CRIKETS_REQUIRED', err:'Primero tenés que comprar este juego' });
   if (!mayDownload(m, viewer)) return res.status(403).json({ ok:false, code:'DOWNLOAD_NOT_ALLOWED', err:'Su creador no permitió descargar esta creación' });
   const id = encodeURIComponent(m.id);
   const textures = (m.textureIds || []).filter(t => TEX_ID_RE.test(t)).map(t => ({ id:t, url:`/api/maps/${id}/textures/${encodeURIComponent(t)}` }));
@@ -3136,6 +3150,7 @@ app.post('/api/maps/:id/app-ticket', (req, res) => {
   const user = readSession(req), map = DB.maps[req.params.id];
   if (!map || !MAP_ID_RE.test(req.params.id) || !canReadMap(map, user)) return res.status(404).json({ ok:false, err:'App no encontrada' });
   if (!canEnterAdult(map, user)) return ageRequired(res);
+  if (!crik.canPlay(map, user)) return res.status(402).json({ ok:false, code:'CRIKETS_REQUIRED', err:`Esta app cuesta ${crik.priceOf(map.id)} Crikets` });
   const entry = appEntryOf(map); if (!entry) return res.status(404).json({ ok:false, err:'Esta app todavía no tiene archivos' });
   const tk = makeAppTicket(map.id, user && user.id);
   res.json({ ok:true, url: `/appfs/${encodeURIComponent(map.id)}/${tk}/${entry.split('/').map(encodeURIComponent).join('/')}`, entry });
@@ -3143,7 +3158,7 @@ app.post('/api/maps/:id/app-ticket', (req, res) => {
 async function serveAppFile(req, res) {
   const id = req.params.id, map = DB.maps[id], t = MAP_ID_RE.test(id) ? checkAppTicket(id, req.params.tk) : null;
   const nf = () => res.status(404).set('Cache-Control', 'no-store').type('text/plain; charset=utf-8').send('No encontrado');
-  if (!map || !t || !canReadMap(map, t.user) || !canEnterAdult(map, t.user) || !appCount(map)) return nf();
+  if (!map || !t || !canReadMap(map, t.user) || !canEnterAdult(map, t.user) || !appCount(map) || !crik.canPlay(map, t.user)) return nf();
   const q = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
   let rel = [].concat(req.params.rel || []).join('/');
   const isDir = !rel || req.path.endsWith('/');
@@ -4353,6 +4368,11 @@ function routeJoin(socket, data) {
   cluster.sendTo(owner, { type:'fwd', sid:socket.id, ev:'join_game', args:[{ mapId, instanceId, username:data?.username, look:data?.look, pos:data?.pos }], user:userBrief(socket.data.user) });
 }
 function routeGame(socket, ev, args) {
+  if (ev === 'join_game' && args[0]) {
+    const map = DB.maps[args[0].mapId], user = socket.data.user;
+    if (!crik.canPlay(map, user)) return socket.emit('join_error', { code:'CRIKETS_REQUIRED', mapId:map.id, message:`Este juego cuesta ${crik.priceOf(map.id)} Crikets` });
+    crik.filterLook(user?.id, args[0].look);
+  }
   if (!cluster.enabled) return gameHandlers[ev](socket, ...args);
   if (ev === 'join_game') return routeJoin(socket, args[0]);
   const owner = socket.data.gameOwner;
@@ -4613,6 +4633,7 @@ G('avatar_self', (socket, data) => {
     const diffs = [];
     for (const cmd of cmds) { const diff = CrixAvatar.sanitizeCommand(cmd); if (diff && !diff.move) { CrixAvatar.mergeState(state, diff); diffs.push(diff); } }
     if (JSON.stringify(state).length > 24000) { delete room.avatars[socket.id]; return; }   // tope de tamaño por avatar
+    if (state.look) crik.filterLook(player.userId, state.look);
     if (state.look) player.look = CrixAvatar.sanitizeLook(state.look, player.look);
     for (const diff of diffs) socket.to(gameChannel(meta.mapId, meta.instanceId)).emit('avatar_cmd', { target:socket.id, diff });
 });
