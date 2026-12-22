@@ -178,6 +178,28 @@
     }
     for (const id of [...rs.bodies.keys()]) if (!seen.has(id)) removeBody(rs, id);
 
+    // Jugadores quietos: cuerpo fijo para que las piezas que vienen reboten en ellos. Al caminar se quita y rige el empuje de abajo.
+    if (!rs.people) rs.people = new Map();
+    const stillNow = new Set();
+    for (const pl of (Array.isArray(players) ? players : [])) {
+      if (Math.hypot(num(pl.vx, 0), num(pl.vz, 0)) >= 0.5) continue;
+      const key = String(pl.userId || pl.socketId || pl.username), x = num(pl.x, 0), y = num(pl.y, 0) + 1.6, z = num(pl.z, 0);
+      let col = rs.people.get(key);
+      if (!col) {
+        // No se crea encima de una pieza suelta (está parado en ella o la toca): saldría despedida.
+        const touching = [...rs.bodies].some(([id, rec]) => {
+          if (rec.kind !== 'dynamic' || !helpers || !helpers.extentsOf) return false;
+          const t = rec.body.translation(), e = helpers.extentsOf(room.worldParts[id]);
+          return Math.abs(t.x - x) < e.ex + 0.5 && Math.abs(t.z - z) < e.ez + 0.5 && Math.abs(t.y - y) < e.ey + 1.55;
+        });
+        if (touching) continue;
+        col = rs.world.createCollider(R.ColliderDesc.cuboid(0.5, 1.5, 0.5).setTranslation(x, y, z));
+        rs.people.set(key, col);
+      } else col.setTranslation({ x, y, z });
+      stillNow.add(key);
+    }
+    for (const [key, col] of rs.people) if (!stillNow.has(key)) { rs.world.removeCollider(col, false); rs.people.delete(key); }
+
     // Jugadores que empujan piezas sueltas: la fuerza que logran depende de la masa de la pieza.
     for (const pl of (Array.isArray(players) ? players : [])) {
       const vx = num(pl.vx, 0), vz = num(pl.vz, 0), sp = Math.hypot(vx, vz);

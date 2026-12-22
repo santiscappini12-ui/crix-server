@@ -372,7 +372,7 @@ function stepDynamicBody(room, ps, e, entries, byId, landings) {
       dy = landTop - oldBottom;
       const bounce = Math.min((mat.bounce + matOf(landOn.part).bounce) * 0.5 * 2, 0.95);
       if (-vy > BOUNCE_MIN && bounce > 0.02) vy = -vy * bounce;     // rebota: no queda apoyada
-      else { vy = 0; ps.support.set(id, landOn.part.id); }
+      else { vy = 0; if (!landOn.isPlayer) ps.support.set(id, landOn.part.id); }
       if (part.type === 'Sphere') {
         // al tocar con velocidad horizontal (o con giro previo) la fricción del impacto convierte avance en giro y viceversa
         const sp = ps.spin.get(id);
@@ -525,7 +525,11 @@ function stepRoom(room, now, players) {
       ps.support.delete(part.id);
     }
   }
-  for (let s = 0; s < steps; s++) for (const entry of dynamics) stepDynamic(room, ps, entry, entries, byId, landings);
+  // Los jugadores quietos son un obstáculo: las piezas sueltas que vienen rebotan o se frenan en vez de atravesarlos.
+  const still = (Array.isArray(players) ? players : []).filter(p => Math.hypot(Number(p.vx) || 0, Number(p.vz) || 0) < 0.5)
+    .map(p => ({ part: { id: 'p:' + (p.userId || p.socketId || p.username), canCollide: true }, box: playerBox(p), isPlayer: true }));
+  const solids = still.length ? entries.concat(still) : entries;
+  for (let s = 0; s < steps; s++) for (const entry of dynamics) stepDynamic(room, ps, entry, solids, byId, landings);
   for (const entry of rigidEntries) {
     const part = entry.part;
     if (Math.abs(part.y - entry.startY) > 1e-4 || Math.abs(part.x - entry.startX) > 1e-4 || Math.abs(part.z - entry.startZ) > 1e-4 ||

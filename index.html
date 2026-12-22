@@ -1849,7 +1849,7 @@ function stepDynamicBody(room, ps, e, entries, byId, landings) {
       dy = landTop - oldBottom;
       const bounce = Math.min((mat.bounce + matOf(landOn.part).bounce) * 0.5 * 2, 0.95);
       if (-vy > BOUNCE_MIN && bounce > 0.02) vy = -vy * bounce;     // rebota: no queda apoyada
-      else { vy = 0; ps.support.set(id, landOn.part.id); }
+      else { vy = 0; if (!landOn.isPlayer) ps.support.set(id, landOn.part.id); }
       if (part.type === 'Sphere') {
         // al tocar con velocidad horizontal (o con giro previo) la fricción del impacto convierte avance en giro y viceversa
         const sp = ps.spin.get(id);
@@ -2001,7 +2001,11 @@ function stepRoom(room, now, players) {
       ps.support.delete(part.id);
     }
   }
-  for (let s = 0; s < steps; s++) for (const entry of dynamics) stepDynamic(room, ps, entry, entries, byId, landings);
+  // Los jugadores quietos son un obstáculo: las piezas sueltas que vienen rebotan o se frenan en vez de atravesarlos.
+  const still = (Array.isArray(players) ? players : []).filter(p => Math.hypot(Number(p.vx) || 0, Number(p.vz) || 0) < 0.5)
+    .map(p => ({ part: { id: 'p:' + (p.userId || p.socketId || p.username), canCollide: true }, box: playerBox(p), isPlayer: true }));
+  const solids = still.length ? entries.concat(still) : entries;
+  for (let s = 0; s < steps; s++) for (const entry of dynamics) stepDynamic(room, ps, entry, solids, byId, landings);
   for (const entry of rigidEntries) {
     const part = entry.part;
     if (Math.abs(part.y - entry.startY) > 1e-4 || Math.abs(part.x - entry.startX) > 1e-4 || Math.abs(part.z - entry.startZ) > 1e-4 ||
@@ -6287,6 +6291,14 @@ function _stepPlayer(mx, mz, moving) {
     gVelX += (dir.x * G_SPD * gAnalog - gVelX) * k; gVelZ += (dir.z * G_SPD * gAnalog - gVelZ) * k;
     gTargetRY = Math.atan2(dir.x, dir.z);
   } else { const f = gOnGround ? 0.55 : 0.03; gVelX *= 1 - f; gVelZ *= 1 - f; if (Math.abs(gVelX) < 1e-3) gVelX = 0; if (Math.abs(gVelZ) < 1e-3) gVelZ = 0; }
+  // Una pieza que se mueve hacia el jugador lo empuja aunque esté quieto (_moveAxis solo corrige cuando él camina).
+  for (const col of gColliders) {
+    const dx = col._dx || 0, dz = col._dz || 0, b = col.box;
+    if (col === gGround || (!dx && !dz) || Math.hypot(dx, dz) > 2) continue;
+    if (!(p.x + AV_HW > b.min.x && p.x - AV_HW < b.max.x && p.z + AV_HD > b.min.z && p.z - AV_HD < b.max.z && p.y + AV_H > b.min.y && p.y < b.max.y - STEP_UP)) continue;
+    if (Math.abs(dx) >= Math.abs(dz)) { if ((p.x - (b.min.x + b.max.x) / 2) * dx > 0) _moveAxis('x', (dx > 0 ? b.max.x + AV_HW : b.min.x - AV_HW) + Math.sign(dx) * 1e-3 - p.x); }
+    else if ((p.z - (b.min.z + b.max.z) / 2) * dz > 0) _moveAxis('z', (dz > 0 ? b.max.z + AV_HD : b.min.z - AV_HD) + Math.sign(dz) * 1e-3 - p.z);
+  }
   _moveAxis('x', gVelX); _moveAxis('z', gVelZ);
   // Vertical.
   gVelY = Math.max(-MAX_FALL_PLAYER, gVelY - G_GRAV);
