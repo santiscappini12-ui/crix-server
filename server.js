@@ -86,6 +86,8 @@ const LIM = {
 // Sin caché en ningún lado: TODA respuesta sale con no-store (el navegador no la guarda) y sin ETag/Last-Modified (nada que revalidar).
 // Se aplica al enviar las cabeceras, así pisa lo que pongan las rutas (public, max-age, immutable…).
 app.disable('etag');
+// Detrás de un proxy (Render) sin esto todos comparten una IP y el límite de intentos bloquea a todo el mundo.
+app.set('trust proxy', Number(process.env.CRIX_TRUST_PROXY ?? (process.env.RENDER ? 1 : 0)));
 app.use((req, res, next) => {
   const wh = res.writeHead;
   res.writeHead = function (...args) {
@@ -179,6 +181,7 @@ function loadDB() {
         else delete DB.convs[conversationId];
       }
       let rolesChanged = false;
+      for (const u of Object.values(DB.users)) if (u.color !== undefined && !/^#[0-9a-f]{6}$/i.test(String(u.color))) { u.color = '#5b8def'; rolesChanged = true; }   // limpia colores inyectados
       const crixUser = Object.values(DB.users).find(user => user.username?.toLowerCase() === 'crix');
       const crixAdminConfigured = !!(crixUser && process.env.CRIX_ADMIN_PASSWORD && verifyPassword(process.env.CRIX_ADMIN_PASSWORD, crixUser.pw));
       for (const user of Object.values(DB.users)) {
@@ -2036,6 +2039,8 @@ app.post('/api/user/:id', (req, res) => {
       else if (typeof req.body.look !== 'object' || JSON.stringify(req.body.look).length > 1200) return res.status(400).json({ ok:false, err:'Aspecto de avatar inválido' });
       else u.look = CrixAvatar.profileLook(req.body.look);   // sin expresión ni tamaño: eso lo hacen solo las animaciones
     }
+    if (req.body.color !== undefined && !/^#[0-9a-f]{6}$/i.test(String(req.body.color)))
+      return res.status(400).json({ ok:false, err:'Color inválido' });
     const allowed = ['bio','color','games','visits','following','liked','onlineAt','avatar','hideFromSearch','hideLastSeen'];
     // Solo un admin pone/quita bans. Poner: objeto. Quitar: banned:null (o false). Antes un cuerpo SIN 'banned' (lo que mandaba
     // "Desbanear" tras hacer delete u.banned) se ignoraba, y el ban seguía en el servidor y volvía en la próxima sincronización.
@@ -3936,6 +3941,10 @@ app.post('/api/email/request', async (req, res) => {
   try {
     const user = resolveMailUser(req);
     if (!user) return res.status(401).json({ ok:false, err:'No pudimos identificar tu cuenta. Iniciá sesión de nuevo.' });
+    // Con solo la sesión no alcanza: un token robado podría cambiar el mail y después "recuperar" la cuenta.
+    const b = req.body || {};
+    if (!b.appealToken && !b.username && !user.googleSub && (typeof b.currentPw !== 'string' || b.currentPw.length > 128 || !verifyPassword(b.currentPw, user.pw)))
+      return res.status(403).json({ ok:false, err:'Escribí tu contraseña actual para vincular o cambiar el mail.' });
     const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
     if (!EMAIL_RE.test(email)) return res.status(400).json({ ok:false, err:'Ese mail no es válido.' });
     if (!mailConfigured()) return res.status(503).json({ ok:false, err:'El envío de mails no está disponible ahora. Probá más tarde.' });
@@ -4002,6 +4011,10 @@ async function mailUser(to, subject, text) {
   try { await sendMailRaw({ to, subject: String(subject).slice(0, 200), text }); return true; }
   catch (e) { console.error('[MAIL] no se pudo responder a ' + maskEmail(to) + ': ' + e.message); return false; }
 }
+
+// ── RECUPERAR CONTRASEÑA ──
+require('./password-reset')(app, { getDB:() => DB, saveDB, hashPassword, tokenHash, limited:authLimited, sendMail:sendMailRaw, mailConfigured,
+  onReset:user => { for (const [k, h] of handoffs) if (h.userId === user.id) handoffs.delete(k); io.in(userRoom(user.id)).disconnectSockets(true); log('RESET', user.username); } });
 
 // ── APELACIONES DE BANEO ──
 app.post('/api/appeals', async (req, res) => {

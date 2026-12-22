@@ -670,9 +670,29 @@ window.CrixSplash = (() => {
         <input class="inp" id="a-p" type="password" placeholder="••••••••" autocomplete="current-password">
       </div>
       <button class="btn btn-p" style="width:100%;margin-top:4px" onclick="doLogin()">Entrar →</button>
+      <div style="text-align:center;font-size:12px;margin-top:10px"><button class="link-btn" onclick="swapForm('forgot')">¿Olvidaste tu contraseña?</button></div>
       <div style="text-align:center;font-size:12px;color:var(--text2);margin-top:14px">
         ¿Sin cuenta? <button class="link-btn" onclick="swapForm('reg')">Registrate gratis</button>
       </div>
+    </div>
+    <div id="form-forgot" style="display:none">
+      <h2>Recuperar contraseña</h2>
+      <div class="field-grp">
+        <label class="field-lbl">Usuario</label>
+        <input class="inp" id="f-u" placeholder="tu_nombre" autocomplete="username">
+      </div>
+      <button class="btn btn-g" style="width:100%;margin-bottom:10px" onclick="doForgot()">Enviar código a mi mail</button>
+      <div id="f-msg" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
+      <div class="field-grp">
+        <label class="field-lbl">Código</label>
+        <input class="inp" id="f-c" placeholder="XXXXX-XXXXX" maxlength="11" autocomplete="one-time-code">
+      </div>
+      <div class="field-grp">
+        <label class="field-lbl">Nueva contraseña</label>
+        <input class="inp" id="f-p" type="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password">
+      </div>
+      <button class="btn btn-p" style="width:100%" onclick="doReset()">Cambiar contraseña</button>
+      <div style="text-align:center;font-size:12px;margin-top:14px"><button class="link-btn" onclick="swapForm('login')">Volver a iniciar sesión</button></div>
     </div>
     <div id="form-reg" style="display:none">
       <h2>Crear Cuenta</h2>
@@ -2933,8 +2953,23 @@ function sessionProfile(user, users = {}) {
     return { from, fromName:sender.username || 'Usuario', fromColor:sender.color || '#2f80ff', at:new Date().toISOString() };
   }) };
 }
-function swapForm(to) { document.getElementById('form-login').style.display = to === 'login' ? '' : 'none'; document.getElementById('form-reg').style.display = to === 'reg' ? '' : 'none'; document.getElementById('auth-err').style.display = 'none'; }
+function swapForm(to) { document.getElementById('form-login').style.display = to === 'login' ? '' : 'none'; document.getElementById('form-reg').style.display = to === 'reg' ? '' : 'none'; document.getElementById('form-forgot').style.display = to === 'forgot' ? '' : 'none'; document.getElementById('auth-err').style.display = 'none'; }
 function authErr(m) { const e = document.getElementById('auth-err'); e.textContent = m; e.style.display = 'block'; }
+async function doForgot() {
+  document.getElementById('auth-err').style.display = 'none';
+  try {
+    const r = await apiRequest('/api/password/forgot', { method:'POST', body:{ username:document.getElementById('f-u').value.trim() }, token:'' });
+    document.getElementById('f-msg').textContent = r.msg;
+  } catch (err) { authErr(err.message); }
+}
+async function doReset() {
+  document.getElementById('auth-err').style.display = 'none';
+  try {
+    await apiRequest('/api/password/reset', { method:'POST', body:{ username:document.getElementById('f-u').value.trim(), code:document.getElementById('f-c').value, pw:document.getElementById('f-p').value }, token:'' });
+    ['f-c','f-p'].forEach(id => document.getElementById(id).value = '');
+    swapForm('login'); showToast('✅ Contraseña cambiada. Iniciá sesión.');
+  } catch (err) { authErr(err.message); }
+}
 async function doLogin() {
   document.getElementById('auth-err').style.display = 'none';
   const username = document.getElementById('a-u').value.trim();
@@ -12773,7 +12808,7 @@ window.openSettings = function () {
   if (GUEST) {
     box.innerHTML = '<div class="set-note">Estás en modo invitado: podés mirar juegos, videos y foros, pero no crear ni jugar.</div><button class="btn btn-p" onclick="leaveGuest()">🔑 Iniciar sesión o registrarme</button>';
   } else if (ME) {
-    box.innerHTML = '<div class="set-note"><span>Sesión iniciada como</span> <b></b></div><button class="btn btn-red" onclick="closeModal(\'mo-settings\');logout()">← Cerrar sesión</button>';
+    box.innerHTML = '<div class="set-note"><span>Sesión iniciada como</span> <b></b></div><button class="btn btn-g" style="margin-bottom:8px" onclick="closeModal(\'mo-settings\');crixLinkEmail({}, null, \'Sirve para recuperar tu contraseña.\')">✉️ Mail de recuperación</button><button class="btn btn-red" onclick="closeModal(\'mo-settings\');logout()">← Cerrar sesión</button>';
     box.querySelector('b').textContent = ME.username;
     box.insertAdjacentHTML('afterbegin', '<button class="btn btn-g" style="margin-bottom:10px" onclick="closeModal(\'mo-settings\');openClsApi()">🔑 Conseguir API de clasificación</button>');
   } else box.innerHTML = '';

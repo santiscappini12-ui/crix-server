@@ -74,10 +74,12 @@
     const email = document.createElement('input'); email.type = 'email'; email.maxLength = 200; email.placeholder = 'tu@mail.com'; email.autocomplete = 'email'; email.style.cssText = field;
     const code = document.createElement('input'); code.inputMode = 'numeric'; code.maxLength = 6; code.placeholder = 'Código de 6 dígitos'; code.style.cssText = field + ';display:none';
     const msg = document.createElement('div'); msg.style.cssText = 'font-size:12px;color:var(--red);min-height:16px;margin-bottom:4px';
+    const current = document.createElement('input'); current.type = 'password'; current.placeholder = 'Tu contraseña actual'; current.autocomplete = 'current-password'; current.style.cssText = field;
+    if (noAuth || (ME && ME.passwordless)) current.style.display = 'none';
     const body = extra => Object.assign({}, ctx.appealToken ? { appealToken:ctx.appealToken } : ctx.username ? { username:ctx.username, pw:ctx.pw } : {}, extra);
     const send = button('Enviar código', 'btn-p', async () => {
       msg.textContent = ''; send.disabled = true;
-      const r = await call('/api/email/request', body({ email:email.value }), noAuth);
+      const r = await call('/api/email/request', body(Object.assign({ email:email.value }, noAuth ? {} : { currentPw:current.value })), noAuth);
       send.disabled = false;
       if (!r.ok) { msg.textContent = r.err || 'No se pudo enviar el código'; return; }
       code.style.display = ''; verify.style.display = ''; send.textContent = 'Reenviar código';
@@ -94,7 +96,7 @@
       if (onDone) onDone(r);
     });
     verify.style.display = 'none';
-    el.append(info, email, code, msg, send, verify, button('Cancelar', 'btn-g', () => document.getElementById('crix-report-box').remove()));
+    el.append(info, email, current, code, msg, send, verify, button('Cancelar', 'btn-g', () => document.getElementById('crix-report-box').remove()));
   };
 
   window.crixReport = function (type, id) {
