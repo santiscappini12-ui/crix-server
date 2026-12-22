@@ -66,8 +66,10 @@
   // Vincula y verifica un mail (código de 6 dígitos). ctx: {} con sesión · { appealToken } o { username, pw } si la cuenta está baneada.
   window.crixLinkEmail = function (ctx, onDone, why) {
     ctx = ctx || {};
+    const forced = !!ctx.required;
     const noAuth = !!(ctx.appealToken || ctx.username);
     const el = box('✉️ Vincular mail');
+    if (forced) document.getElementById('crix-report-box').onclick = null;   // no se cierra tocando afuera
     const info = document.createElement('div');
     info.style.cssText = 'font-size:13px;color:var(--text2);margin-bottom:8px';
     info.textContent = (why ? why + ' ' : '') + 'Te mandamos un código para confirmar que el mail es tuyo. No lo mostramos a otras personas.';
@@ -75,13 +77,16 @@
     const code = document.createElement('input'); code.inputMode = 'numeric'; code.maxLength = 6; code.placeholder = 'Código de 6 dígitos'; code.style.cssText = field + ';display:none';
     const msg = document.createElement('div'); msg.style.cssText = 'font-size:12px;color:var(--red);min-height:16px;margin-bottom:4px';
     const current = document.createElement('input'); current.type = 'password'; current.placeholder = 'Tu contraseña actual'; current.autocomplete = 'current-password'; current.style.cssText = field;
-    if (noAuth || (ME && ME.passwordless)) current.style.display = 'none';
+    if (noAuth || (ME && (ME.passwordless || !(ME.mail && ME.mail.verified)))) current.style.display = 'none';
     const body = extra => Object.assign({}, ctx.appealToken ? { appealToken:ctx.appealToken } : ctx.username ? { username:ctx.username, pw:ctx.pw } : {}, extra);
     const send = button('Enviar código', 'btn-p', async () => {
       msg.textContent = ''; send.disabled = true;
       const r = await call('/api/email/request', body(Object.assign({ email:email.value }, noAuth ? {} : { currentPw:current.value })), noAuth);
       send.disabled = false;
-      if (!r.ok) { msg.textContent = r.err || 'No se pudo enviar el código'; return; }
+      if (!r.ok) { msg.textContent = r.err || 'No se pudo enviar el código'; if (/contraseña actual/.test(r.err || '')) current.style.display = '';
+        // Si el mail no se puede mandar (cupo o servicio caído) no se deja a nadie afuera de su cuenta.
+        if (forced && !/no es válido/.test(r.err || '')) later.style.display = '';
+        return; }
       code.style.display = ''; verify.style.display = ''; send.textContent = 'Reenviar código';
       info.textContent = 'Listo: te mandamos un código a ' + email.value.trim() + '. Revisá también la carpeta de spam.';
     });
@@ -90,14 +95,24 @@
       const r = await call('/api/email/verify', body({ code:code.value }), noAuth);
       verify.disabled = false;
       if (!r.ok) { msg.textContent = r.err || 'No se pudo verificar'; return; }
-      if (!noAuth && ME) { ME.mail = r.mail; try { saveMe(); } catch (_) {} }
+      if (!noAuth && ME) { ME.mail = r.mail; ME.needsMail = false; try { saveMe(); } catch (_) {} }
       document.getElementById('crix-report-box')?.remove();
       showToast('✅ Mail verificado');
       if (onDone) onDone(r);
     });
     verify.style.display = 'none';
-    el.append(info, email, current, code, msg, send, verify, button('Cancelar', 'btn-g', () => document.getElementById('crix-report-box').remove()));
+    const close = () => document.getElementById('crix-report-box').remove();
+    const later = button('Más tarde', 'btn-g', () => { mailSkipped = true; close(); });
+    later.style.display = 'none';
+    el.append(info, email, current, code, msg, send, verify, forced ? button('Cerrar sesión', 'btn-g', () => { close(); logout(); }) : button('Cancelar', 'btn-g', close), later);
   };
+
+  // Las cuentas sin mail verificado tienen que cargar uno (el servidor lo marca con needsMail).
+  let mailSkipped = false;
+  setInterval(() => {
+    if (mailSkipped || typeof ME === 'undefined' || !ME || ME.guest || !ME.needsMail || document.getElementById('crix-report-box')) return;
+    window.crixLinkEmail({ required:true }, null, 'Para seguir usando Crix cargá un mail: es la única forma de recuperar tu contraseña.');
+  }, 3000);
 
   window.crixReport = function (type, id) {
     if (!ME) return showToast('Iniciá sesión para denunciar');

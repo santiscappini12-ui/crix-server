@@ -708,6 +708,16 @@ window.CrixSplash = (() => {
         <label class="field-lbl">Repetir Contraseña</label>
         <input class="inp" id="r-p2" type="password" placeholder="••••••••">
       </div>
+      <div class="field-grp">
+        <label class="field-lbl">Mail (para recuperar tu contraseña)</label>
+        <input class="inp" id="r-m" type="email" maxlength="200" placeholder="tu@mail.com" autocomplete="email">
+      </div>
+      <button class="btn btn-g" style="width:100%;margin-bottom:10px" onclick="doRegCode()">Enviar código a mi mail</button>
+      <div id="r-msg" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
+      <div class="field-grp">
+        <label class="field-lbl">Código</label>
+        <input class="inp" id="r-c" inputmode="numeric" maxlength="6" placeholder="Código de 6 dígitos" autocomplete="one-time-code">
+      </div>
       <label style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text2);margin-bottom:10px"><input type="checkbox" id="r-rules"><span>Acepto las <button type="button" class="link-btn" onclick="event.preventDefault();crixShowRules()">reglas de uso</button></span></label>
       <button class="btn btn-p" style="width:100%;margin-top:4px" onclick="doRegister()">Crear Cuenta →</button>
       <div style="text-align:center;font-size:12px;color:var(--text2);margin-top:14px">
@@ -2983,12 +2993,21 @@ async function doLogin() {
     if (err.payload?.err !== 'Usuario no encontrado') { authErr(err.message); return; }
     const legacy = Object.values(getUsers()).find(x => x.username.toLowerCase() === username.toLowerCase());
     if (!legacy || legacy.pw !== btoa(unescape(encodeURIComponent(password)))) { authErr('Usuario no encontrado o contraseña incorrecta.'); return; }
-    try {
-      const result = await apiRequest('/api/register', { method:'POST', body:{ username:legacy.username, pw:password, color:legacy.color, acceptRules: confirm(window.crixT('Para pasar tu cuenta tenés que aceptar las reglas de uso de Crix (no publicar nada ilegal, dañino ni abusar de los servidores). ¿Aceptás?')) ? (window.CRIX_RULES_VERSION || 4) : 0 }, token:'' });
-      loginAs(result.user, result.token, legacy.id, password);
-    } catch (migrationError) { authErr(migrationError.message); }
+    _legacyReg = legacy;
+    swapForm('reg');
+    document.getElementById('r-u').value = legacy.username;
+    document.getElementById('r-p').value = document.getElementById('r-p2').value = password;
+    authErr('Para pasar tu cuenta, cargá tu mail y el código.');
   }
 }
+async function doRegCode() {
+  document.getElementById('auth-err').style.display = 'none';
+  try {
+    const r = await apiRequest('/api/register/code', { method:'POST', body:{ email:document.getElementById('r-m').value.trim() }, token:'' });
+    document.getElementById('r-msg').textContent = r.skip ? 'No hace falta código: ya podés crear la cuenta.' : 'Te mandamos un código. Revisá también spam.';
+  } catch (err) { authErr(err.message); }
+}
+let _legacyReg = null;   // cuenta vieja (solo de este navegador) que se está pasando al servidor
 async function doRegister() {
   document.getElementById('auth-err').style.display = 'none';   // borra el error anterior al reintentar
   const username = document.getElementById('r-u').value.trim();
@@ -3001,8 +3020,10 @@ async function doRegister() {
   if (!/^[a-zA-Z0-9_]+$/.test(username)) { authErr('Solo letras, números y guión bajo.'); return; }
   if (!document.getElementById('r-rules').checked) { authErr('Tenés que aceptar las reglas de uso.'); return; }
   try {
-    const result = await apiRequest('/api/register', { method:'POST', body:{ username, pw:password, color:randColor(), acceptRules: window.CRIX_RULES_VERSION || 4 }, token:'' });
-    loginAs(result.user, result.token, null, password);
+    const legacy = _legacyReg && _legacyReg.username.toLowerCase() === username.toLowerCase() ? _legacyReg : null;
+    const result = await apiRequest('/api/register', { method:'POST', body:{ username, pw:password, color:legacy ? legacy.color : randColor(), acceptRules: window.CRIX_RULES_VERSION || 4,
+      email:document.getElementById('r-m').value.trim(), code:document.getElementById('r-c').value }, token:'' });
+    loginAs(result.user, result.token, legacy && legacy.id, password);
   } catch (err) { authErr(err.message); }
 }
 function loginAs(user, token, legacyId, password) {

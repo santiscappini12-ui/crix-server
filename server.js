@@ -1101,7 +1101,7 @@ function banActive(u) {
 }
 // +18: el detalle (cómo lo consiguió cada cuenta) NUNCA sale de acá. La cuenta solo recibe un booleano sobre sí misma
 // (el cliente lo usa para abrir o no contenido +18, no lo muestra). Ninguna cuenta, ni admin, ve el detalle: solo el sistema y los scripts.
-function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,parental:___p,...s}=u; s.passwordless = !!u.googleSub; s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
+function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,parental:___p,...s}=u; s.passwordless = !!u.googleSub; s.needsMail = mailRequired(u.username) && !u.googleSub && !hasMail(u); s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
 function publicUser(u) {
   if (!u) return null;
   const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, lastJoinAt:______________, lastSeenAt:_______________, lastGame:________________, parental:_________________, ...profile } = u;
@@ -1651,6 +1651,34 @@ function authLimited(req, res) {
 setInterval(() => { const now = Date.now(); for (const [ip, e] of authAttempts) if (now - e.first > 10 * 60 * 1000) authAttempts.delete(ip); }, 60 * 1000);
 
 // ── REGISTER ──
+// Toda cuenta con contraseña necesita un mail verificado (sirve para recuperarla). Sin envío de mails configurado no se exige;
+// la cuenta Crix (admin) se recupera con CRIX_ADMIN_PASSWORD.
+const mailRequired = username => mailConfigured() && String(username).toLowerCase() !== 'crix';
+app.post('/api/register/code', async (req, res) => {
+  if (authLimited(req, res)) return;
+  try {
+    if (!mailConfigured()) return res.json({ ok:true, skip:true });
+    const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ ok:false, err:'Ese mail no es válido.' });
+    if (mailLimitMsg()) return res.status(429).json({ ok:false, err:mailLimitMsg() });
+    const codes = DB.regCodes || (DB.regCodes = {}), now = Date.now(), key = tokenHash(email);
+    for (const [k, c] of Object.entries(codes)) if (now - c.sentAt > 24 * 3600 * 1000) delete codes[k];
+    const prev = codes[key], count = prev ? prev.count : 0;
+    if (prev && now - prev.sentAt < 60 * 1000) return res.status(429).json({ ok:false, err:'Esperá un minuto para pedir otro código.' });
+    if (count >= 5) return res.status(429).json({ ok:false, err:'Demasiados códigos para ese mail. Probá mañana.' });
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    codes[key] = { hash:tokenHash(code), expiresAt:now + 15 * 60 * 1000, sentAt:now, tries:0, count:count + 1 };
+    saveDB();
+    try {
+      await sendMailRaw({ to:email, subject:'Tu código para crear tu cuenta de Crix', text:`Tu código para crear tu cuenta de Crix es: ${code}\n\nVence en 15 minutos. Si no lo pediste vos, ignorá este mensaje.` });
+    } catch (e) {
+      delete codes[key]; saveDB();
+      console.error('[MAIL] no se pudo mandar el código de registro: ' + e.message);
+      return res.status(502).json({ ok:false, err:'No pudimos mandar el mail. Revisá la dirección o probá más tarde.' });
+    }
+    res.json({ ok:true });
+  } catch (e) { res.status(500).json({ ok:false, err:'No se pudo enviar el código.' }); }
+});
 app.post('/api/register', (req, res) => {
   if (authLimited(req, res)) return;
   try {
@@ -1672,6 +1700,16 @@ app.post('/api/register', (req, res) => {
       return res.status(503).json({ ok:false, err:'La cuenta Crix aún no está configurada por el administrador del servidor' });
     if (isCrix && pw !== adminPassword)
       return res.status(403).json({ ok:false, err:'La contraseña de administración no coincide' });
+    let mail = null;
+    if (mailRequired(username)) {
+      const email = String(req.body.email || '').trim().toLowerCase().slice(0, 200), key = tokenHash(email);
+      const rec = (DB.regCodes || {})[key];
+      if (!EMAIL_RE.test(email) || !rec || !rec.hash || rec.expiresAt <= Date.now() || rec.tries >= 5)
+        return res.status(400).json({ ok:false, err:'Pedí un código para tu mail y escribilo para crear la cuenta.' });
+      if (rec.hash !== tokenHash(String(req.body.code || '').trim())) { rec.tries++; saveDB(); return res.status(400).json({ ok:false, err:'El código no es correcto.' }); }
+      delete rec.hash;   // un solo uso (queda la cuenta de envíos)
+      mail = { address:email, verified:true, at:new Date().toISOString() };
+    }
     const uid = `u${crypto.randomUUID()}`;
     const user = {
       id: uid, username, pw: hashPassword(pw), color: /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#5b8def',
@@ -1680,6 +1718,7 @@ app.post('/api/register', (req, res) => {
       following:[], liked:[], isAdmin: false,
     };
     if (isCrix) user.isAdmin = true;
+    if (mail) user.mail = mail;
     user.rulesAccepted = require('./rules').RULES_VERSION; user.rulesAcceptedAt = user.created;
     DB.users[uid] = user;
     const token = issueSession(user);
@@ -4006,10 +4045,11 @@ app.post('/api/email/request', async (req, res) => {
   try {
     const user = resolveMailUser(req);
     if (!user) return res.status(401).json({ ok:false, err:'No pudimos identificar tu cuenta. Iniciá sesión de nuevo.' });
-    // Con solo la sesión no alcanza: un token robado podría cambiar el mail y después "recuperar" la cuenta.
+    // Cambiar un mail ya verificado pide la contraseña: un token robado podría cambiarlo y después "recuperar" la cuenta.
+    // El PRIMER mail no la pide: quien la olvidó y sigue con la sesión abierta necesita poder cargarlo para recuperarla.
     const b = req.body || {};
-    if (!b.appealToken && !b.username && !user.googleSub && (typeof b.currentPw !== 'string' || b.currentPw.length > 128 || !verifyPassword(b.currentPw, user.pw)))
-      return res.status(403).json({ ok:false, err:'Escribí tu contraseña actual para vincular o cambiar el mail.' });
+    if (!b.appealToken && !b.username && !user.googleSub && hasMail(user) && (typeof b.currentPw !== 'string' || b.currentPw.length > 128 || !verifyPassword(b.currentPw, user.pw)))
+      return res.status(403).json({ ok:false, err:'Escribí tu contraseña actual para cambiar el mail.' });
     const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
     if (!EMAIL_RE.test(email)) return res.status(400).json({ ok:false, err:'Ese mail no es válido.' });
     if (!mailConfigured()) return res.status(503).json({ ok:false, err:'El envío de mails no está disponible ahora. Probá más tarde.' });
