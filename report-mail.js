@@ -11,11 +11,22 @@
 const TO = () => String(process.env.CRIX_REPORT_TO || 'crix.support@gmail.com').trim();
 const FROM = () => String(process.env.CRIX_MAIL_FROM || 'Crix <onboarding@resend.dev>').trim();
 
-function configured() { return !!process.env.CRIX_RESEND_KEY; }
+// Sin dominio propio: CRIX_GMAIL_URL + CRIX_GMAIL_SECRET mandan desde tu Gmail con un Apps Script (ver gmail-script.gs).
+const gmail = () => !!(process.env.CRIX_GMAIL_URL && process.env.CRIX_GMAIL_SECRET);
+function configured() { return gmail() || !!process.env.CRIX_RESEND_KEY; }
+
+async function sendGmail(mail) {
+  const r = await fetch(process.env.CRIX_GMAIL_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: process.env.CRIX_GMAIL_SECRET, ...mail }), signal: AbortSignal.timeout(60000) });
+  const out = await r.json().catch(() => null);
+  if (!r.ok || !out || !out.ok) throw new Error('Gmail ' + r.status + ' ' + ((out && out.err) || 'respuesta inválida'));
+  return true;
+}
 
 // attachments: [{ filename, content (base64) }]; to: destino (por defecto crix.support@gmail.com)
 async function sendReportMail({ subject, text, attachments = [], replyTo, to }) {
-  if (!configured()) throw new Error('CRIX_RESEND_KEY sin configurar');
+  if (!configured()) throw new Error('El envío de mails no está configurado');
+  if (gmail()) return sendGmail({ to: to ? String(to).trim() : TO(), subject, text, attachments, replyTo });
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 60000);
   try {
     const r = await fetch('https://api.resend.com/emails', {
