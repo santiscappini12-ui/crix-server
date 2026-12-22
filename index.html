@@ -3081,6 +3081,16 @@ async function syncCloudData() {
   const localMaps = getMaps();
   const localVideos = getVideos();
   const localPosts = getPosts();
+  // El catálogo se muestra apenas llega, sin esperar a que terminen las subidas iniciales (videos, posts, perfil),
+  // que en redes lentas tardan mucho o no terminan y dejaban el inicio sin juegos.
+  apiRequest('/api/maps').then(r => {
+    if (CLOUD_READY || !r.maps) return;
+    const maps = { ...r.maps };
+    Object.values(localMaps).forEach(m => { if (m && ME && m.authorId === ME.id && !m.partial) maps[m.id] = m; });   // lo propio sin subir no se pisa
+    pendingMapDeletes().forEach(id => { delete maps[id]; });
+    DB.set('maps', maps);
+    if (_screenActive('s-home')) renderHome();
+  }).catch(err => console.warn('[CLOUD] No se pudo adelantar el catálogo:', err.message));
   try {
     const delPending = new Set(pendingMapDeletes());
     await Promise.all([...delPending].map(id => flushMapDelete(id)));   // primero se confirman los borrados pendientes
