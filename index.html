@@ -6608,6 +6608,10 @@ async function _playMapLoading(mapId, instanceId, _lt) {
   CrixLoading.set(72, 'Construyendo el mundo…', 80);
   await CrixLoading.paintNow();   // el armado del mundo bloquea el hilo: se pinta la barra antes
   CrixLoading.set(82, 'Construyendo el mundo…', 90);
+  // Un refresco del catálogo durante la carga puede volver a dejar el juego en su versión liviana (sin piezas ni HTML):
+  // se comprueba justo antes de abrirlo, sin ningún await entre la comprobación y _origPlayMap.
+  try { for (let i = 0; i < 3 && getMaps()[mapId]?.partial; i++) await ensureFullMap(mapId); } catch (err) { showToast('No se pudo cargar el juego: ' + err.message); return; }
+  if (getMaps()[mapId]?.partial) { showToast('No se pudo cargar el juego completo. Probá de nuevo.'); return; }
   window.__crixIframeLoaded = null;
   _origPlayMap(mapId);
   setTimeout(() => { if (targetInstanceId) netJoinGame(mapId, targetInstanceId); _patchGameLoopWithNet(); }, 200);
@@ -8379,6 +8383,9 @@ async function refreshLive(kind) {
     } else if (kind === 'maps') {
       const r = await apiRequest('/api/maps'), merged = { ...(r.maps||{}) }, mine = getMaps();
       if (stMapId && mine[stMapId] && (!merged[stMapId] || (merged[stMapId].partial && !mine[stMapId].partial))) merged[stMapId] = mine[stMapId];
+      // Si se entró a un juego mientras llegaba la lista, no se reemplaza su versión completa por la liviana.
+      const pid = window.__crixPlaying?.id, now = getMaps()[pid];
+      if ((_screenActive('s-game') || _screenActive('s-iframe')) && now && !now.partial && merged[pid]?.partial && !merged[pid].locked) merged[pid] = now;
       keepUnsyncedMaps(merged);
       pendingMapDeletes().forEach(id => { delete merged[id]; });
       DB.set('maps', merged);
