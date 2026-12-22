@@ -221,11 +221,11 @@
       case 'boneAnim': { if (cmd.values === null) return { boneAnim: null }; const v = sanitizeBoneAnim(cmd.values); return v ? { boneAnim: v } : null; }
       case 'faceAnim': { if (cmd.values === null) return { faceAnim: null }; const v = sanitizeFaceAnim(cmd.values); return v ? { faceAnim: v } : null; }
       case 'hold': return { hold: !!cmd.value };
-      case 'anims': { if (cmd.slots === null) return { anims: null }; const a = sanitizeAnims(cmd.slots); return a ? { anims: a } : null; }
+      case 'anims': { if (cmd.slots === false) return { anims: false }; if (cmd.slots === null) return { anims: null }; const a = sanitizeAnims(cmd.slots); return a ? { anims: a } : null; }
       // Personaje con huesos del juego (modelo importado en el Studio): id «rg_…» o null para volver al muñeco normal.
       case 'rig': { if (cmd.id === null || cmd.id === '' || cmd.id === undefined) return { rig: null }; const id = String(cmd.id); return /^rg_[a-z0-9]{3,40}$/.test(id) ? { rig: id } : null; }
       // Mover un NPC (solo lo manda el servidor): de (fx,fz) a (tx,tz) a `speed` u/s desde la hora del servidor t0. speed 0 = instantáneo.
-      case 'move': { const c = v => clamp(num(v, 0), -10000, 10000); return { move: { fx: c(cmd.fx), fz: c(cmd.fz), tx: c(cmd.tx), tz: c(cmd.tz), speed: clamp(num(cmd.speed, 0), 0, 200), t0: num(cmd.t0, 0) } }; }
+      case 'move': { const c = v => clamp(num(v, 0), -10000, 10000); return { move: { fx: c(cmd.fx), fz: c(cmd.fz), tx: c(cmd.tx), tz: c(cmd.tz), speed: clamp(num(cmd.speed, 0), 0, 200), t0: num(cmd.t0, 0), gx: c(cmd.gx === undefined ? cmd.tx : cmd.gx), gz: c(cmd.gz === undefined ? cmd.tz : cmd.gz), path: Array.isArray(cmd.path) && cmd.path.length ? cmd.path.slice(0, 400).map(q => [0, 1, 2, 3].map(i => c(q && q[i]))) : undefined } }; }
       default: return null;
     }
   }
@@ -254,6 +254,13 @@
   //   destino y ahí se queda (hold implícito); si después se activa setNpcWander(true), pasea alrededor del destino.
   const npcSeed = id => String(id || '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
   function npcMovePos(m, now) {
+    if (m.path) {   // recorrido calculado por el servidor (crix-humanoid.js): [t, x, y, z]
+      const P = m.path, el = Math.max(0, (now - m.t0) / 1000), end = P[P.length - 1];
+      let i = 1; while (i < P.length && P[i][0] < el) i++;
+      if (i >= P.length) return { x: end[1], y: end[2], z: end[3], arrived: true, eta: 0, dist: 0 };
+      const a = P[i - 1], b = P[i], dt = b[0] - a[0] || 1, k = (el - a[0]) / dt;
+      return { x: a[1] + (b[1] - a[1]) * k, y: a[2] + (b[2] - a[2]) * k, z: a[3] + (b[3] - a[3]) * k, vy: (b[2] - a[2]) / dt, arrived: false, eta: end[0] - el, dist: Math.hypot(end[1] - a[1], end[3] - a[3]) };
+    }
     const dx = m.tx - m.fx, dz = m.tz - m.fz, dist = Math.hypot(dx, dz);
     if (!(m.speed > 0) || dist < 1e-6) return { x: m.tx, z: m.tz, arrived: true, eta: 0, dist };
     const total = dist / m.speed, el = Math.max(0, (now - m.t0) / 1000);
@@ -263,10 +270,14 @@
   }
   function npcPosition(data, st, now) {
     st = st || {}; let bx = data.x || 0, bz = data.z || 0;
-    if (st.move) { const p = npcMovePos(st.move, now); if (!p.arrived) return { x: p.x, z: p.z, moving: true, eta: p.eta }; bx = p.x; bz = p.z; }
-    if (st.hold || (data.still && st.hold === undefined)) return { x: bx, z: bz, moving: false, eta: 0 };
-    const t = now / 2000 + npcSeed(data.id) * 0.3;
-    return { x: bx + Math.sin(t) * 5, z: bz + Math.cos(t * 0.7) * 5, moving: false, eta: 0 };
+    if (st.move) { const p = npcMovePos(st.move, now); if (!p.arrived) return { x: p.x, y: p.y, z: p.z, vy: p.vy, moving: true, eta: p.eta }; bx = p.x; bz = p.z; }
+    if (st.hold !== false) return { x: bx, y: st.move && st.move.path ? st.move.path[st.move.path.length - 1][2] : undefined, z: bz, moving: false, eta: 0 };
+    // Pasea como un jugador: camina a velocidad normal (13.8 u/s) hasta un punto cercano, se queda un momento y sigue.
+    const seed = npcSeed(data.id), T = 1600, clock = now + seed * 137, k = Math.floor(clock / T);
+    const rnd = n => { const v = Math.sin(n * 12.9898 + seed * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const point = i => { const a = rnd(i) * Math.PI * 2, r = 3 + rnd(i + 0.5) * 5; return { x: bx + Math.sin(a) * r, z: bz + Math.cos(a) * r }; };
+    const A = point(k - 1), B = point(k), d = Math.hypot(B.x - A.x, B.z - A.z), f = d ? Math.min(1, (clock - k * T) / 1000 * 13.8 / d) : 1;
+    return { x: A.x + (B.x - A.x) * f, z: A.z + (B.z - A.z) * f, moving: false, eta: 0 };
   }
   const Shared = { sanitizeAnims, SLOT_KEYS, npcSeed, npcMovePos, npcPosition, PART_KEYS, PART_LABELS, CLAY_HEX, BONES: BONE_NAMES, BONE_TREE: BONES, ANIMATIONS: ANIM_NAMES, FACES, HAIRS, SHAPES, DEFAULT_LOOK, MAX_ACCESSORIES, MAX_EQUIPPED, MAX_ACC_PARTS, ACC_ID_RE, profileLook, sanitizeAccessoryDef, resolveBone, resolveAnim, sanitizeLook, sanitizeBoneProps, sanitizeAccessory, sanitizeCommand, sanitizeFaceAnim, sanitizeBoneAnim, FACE_SUBS, mergeState };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
@@ -969,7 +980,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     else if (loco === 'move') key = A.run && (speed >= 10 || !A.walk) ? 'run' : (A.walk ? 'walk' : null); else key = 'idle';
     return key && A[key] ? { key, ref: A[key], layer: 'base' } : null;
   }
-  function setAnims(av, anims) { av.anims = sanitizeAnims(anims); av._ap = {}; av.slotKey = null; av.slotT = 0; }
+  function setAnims(av, anims) { av.animOff = anims === false; av.anims = sanitizeAnims(anims); av._ap = {}; av.slotKey = null; av.slotT = 0; }
   // Personaje con huesos: la resolución del id (URL, orientación, animaciones) la pone el juego con CrixAvatar.rigResolver
   function setRig(av, id) {
     if (!global.CrixRig) return;
@@ -1004,7 +1015,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     if (onGround && !S.lastGround && S.lastVy < -0.12) S.landT = 1;           // aterrizaje
     S.landT = Math.max(0, S.landT - dt * 4.2); S.lastGround = onGround; S.lastVy = vy;
     let loco = 'idle';
-    if (!onGround) loco = vy > 0.02 ? 'jump' : 'fall'; else if (speed > 0.6) loco = 'move';
+    if (av.animOff) loco = 'idle'; else if (!onGround) loco = vy > 0.02 ? 'jump' : 'fall'; else if (speed > 0.6) loco = 'move';
     S.loco = loco;
     const run = clamp((speed - 6) / 12, 0, 1.5);                              // 0 = caminar, ~0.65 = velocidad normal, 1+ = sprint
     if (loco === 'move') S.phase += dt * clamp(6 + speed * 0.75, 8, 24) * (ctx.reverse ? -1 : 1);
@@ -1024,7 +1035,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     if (slotRot) base = slotRot;
     else if (held) base = animDef.fn((S.t - anim.t0) * (anim.speed || 1), anim.dur || 1);
     else if (loco === 'jump') base = poseJump(vy); else if (loco === 'fall') base = poseFall(S.t);
-    else if (loco === 'move') base = poseLocomotion(S.phase, run, ctx); else base = poseIdle(S.t, ctx);
+    else if (loco === 'move') base = poseLocomotion(S.phase, run, ctx); else base = poseIdle(av.animOff ? 0 : S.t, ctx);
     av.target = {};
     for (const n of BONE_NAMES) if (base[n]) blendInto(av, n, slotRot || (held && animDef.phys) ? eulerQ(base[n]) : flipQ(n, base[n]), 1);
     let y = base._y || 0;

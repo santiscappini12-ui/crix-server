@@ -19,6 +19,7 @@ const CRIX_ANIM_SRC = require('fs').readFileSync(require('path').join(__dirname,
 const rooms = new Map();
 const MAX_ROOMS = Infinity;
 const CrixAvatar = require('./crix-avatar.js');
+const humanoid = require('./crix-humanoid.js');
 const CrixObjects = require('./crix-objects.js');
 const CrixNames = require('./crix-names.js');   // nombres de Crix + alias de los nombres anteriores
 const scriptFetch = require('./script-fetch');
@@ -663,13 +664,27 @@ const ISOLATE_EXTRAS = String.raw`
       opts = opts || {};
       const px = pos && (pos.x !== undefined ? pos.x : pos.X), pz = pos && (pos.z !== undefined ? pos.z : pos.Z);
       if (!Number.isFinite(Number(px)) || !Number.isFinite(Number(pz)) || px === null || pz === null) throw new Error('moveNpc necesita un destino con x y z numéricos, por ejemplo {x:10, z:5}');
-      const info = __npcJson(name, { x: Number(px), z: Number(pz), speed: opts.speed, instant: opts.instant === true });
+      const info = __npcJson(name, { x: Number(px), z: Number(pz), speed: opts.speed, instant: opts.instant === true, jump: opts.jump === true, jumpPower: opts.jumpPower });
       const tok = {}; __npcTok.set(info.id, tok);
       let finish; const done = new Promise(resolve => { finish = resolve; });
       const settle = ok => { if (tok.settled) return; tok.settled = true; if (__npcTok.get(info.id) === tok) __npcTok.delete(info.id); finish(ok); if (ok && typeof opts.onArrive === 'function') { try { __guard(opts.onArrive(info), 'moveNpc'); } catch (err) { error('moveNpc: ' + (err && err.message || err)); } } };
       tok.cancel = () => settle(false);
-      if (info.eta <= 0) settle(true); else __waiters.push({ id: ++__timerId, left: info.eta, callback: () => { if (__npcTok.get(info.id) === tok) settle(true); else settle(false); } });
+      if (info.eta <= 0) settle(true); else __waiters.push({ id: ++__timerId, left: info.eta, callback: () => { settle(__npcTok.get(info.id) === tok && info.reached); } });
       return { eta: info.eta, distance: info.distance, done: done, cancel: () => { try { game.stopNpc(name); } catch (_) {} } };
+    };
+    game.jumpNpc = (name, opts) => { __npcJson(String(name), { jump: true, jumpPower: opts && opts.jumpPower }); };
+    // Parecido al Humanoid de Roblox: const h = game.getHumanoid('Guardia'); h.WalkSpeed = 20; h.MoveTo({x,z}); h.Jump();
+    game.getHumanoid = name => {
+      if (!game.getNpc(name)) return null;
+      const done = [];
+      return {
+        WalkSpeed: 13.8, JumpPower: 21,
+        MoveTo(pos) { const r = game.moveNpc(name, pos, { speed: this.WalkSpeed }); r.done.then(ok => { for (const fn of done) { try { __guard(fn(ok), 'MoveToFinished'); } catch (err) { error('MoveToFinished: ' + (err && err.message || err)); } } }); return r; },
+        Jump() { game.jumpNpc(name, { jumpPower: this.JumpPower }); },
+        Stop() { game.stopNpc(name); },
+        MoveToFinished: { Connect: fn => { done.push(fn); } },
+        get Position() { const n = game.getNpc(name); return n && { x: n.x, y: n.y, z: n.z }; }
+      };
     };
     game.teleportNpc = (name, pos) => game.moveNpc(name, pos, { instant: true });
     game.stopNpc = name => { const info = game.getNpc(name); if (!info) throw new Error('No existe el NPC «' + name + '»'); const old = __npcTok.get(info.id); const r = game.moveNpc(name, { x: info.x, z: info.z }, { instant: true }); if (old) old.cancel(); return r; };
@@ -913,7 +928,7 @@ function createRoom(message) {
     send({type:'avatarCommand',roomId:room.id,target:String(target).slice(0,120),cmd});
   },{sync:true}));
   jail.setSync('__crixNpcInfo',new ivm.Callback(key=>{
-    const now=Date.now(),info=npc=>{const p=CrixAvatar.npcPosition(npc,room.npcState[npc.id],now);return{id:npc.id,name:npc.name,x:Math.round(p.x*1000)/1000,y:npc.y,z:Math.round(p.z*1000)/1000,moving:!!p.moving,eta:Math.round((p.eta||0)*1000)/1000};};
+    const now=Date.now(),info=npc=>{const p=CrixAvatar.npcPosition(npc,room.npcState[npc.id],now);return{id:npc.id,name:npc.name,x:Math.round(p.x*1000)/1000,y:p.y===undefined?npc.y:p.y,z:Math.round(p.z*1000)/1000,moving:!!p.moving,eta:Math.round((p.eta||0)*1000)/1000};};
     if(String(key)==='*')return JSON.stringify(Array.from(room.npcs.values()).map(info));
     const npc=findNpc(room,key);return npc?JSON.stringify(info(npc)):null;
   },{sync:true}));
@@ -922,13 +937,18 @@ function createRoom(message) {
     const now=Date.now();room.commandTimes=room.commandTimes.filter(time=>now-time<1000);
     if(room.commandTimes.length>=MAX_COMMANDS_PER_SECOND)throw new Error('Límite de cambios del mundo alcanzado');room.commandTimes.push(now);
     let o={};try{o=JSON.parse(String(json))||{};}catch(_){}
-    const cur=CrixAvatar.npcPosition(npc,room.npcState[npc.id],now),tx=finite(o.x,cur.x,-10000,10000),tz=finite(o.z,cur.z,-10000,10000);
-    const speed=o.instant===true?0:finite(o.speed,8,0.1,200);
-    const cmd={op:'move',fx:cur.x,fz:cur.z,tx,tz,speed,t0:now},diff=CrixAvatar.sanitizeCommand(cmd);
+    const st=room.npcState[npc.id],cur=CrixAvatar.npcPosition(npc,st,now),curY=cur.y===undefined?Number(npc.y)||0:cur.y,old=st&&st.move;
+    const jump=o.jump===true&&!(cur.moving&&Math.abs(cur.vy||0)>0.5);   // en el aire no vuelve a saltar
+    const gx=finite(o.x,o.jump&&cur.moving&&old?old.gx:cur.x,-10000,10000),gz=finite(o.z,o.jump&&cur.moving&&old?old.gz:cur.z,-10000,10000);
+    const speed=o.instant===true?0:finite(o.speed,o.jump&&cur.moving&&old?old.speed:13.8,0.1,200);
+    const start=o.instant===true?{x:gx,y:curY,z:gz}:{x:cur.x,y:curY,z:cur.z};
+    const way=humanoid.plan(room.worldParts,start,{x:gx,z:gz},{speed,jump,jumpPower:finite(o.jumpPower,21,0,100),baseY:Number(npc.y)||0});
+    const end=way.path[way.path.length-1];
+    const cmd={op:'move',fx:start.x,fz:start.z,tx:end[1],tz:end[3],gx,gz,speed:speed||13.8,path:way.path,t0:now},diff=CrixAvatar.sanitizeCommand(cmd);
     CrixAvatar.mergeState(room.npcState[npc.id]||(room.npcState[npc.id]={}),{hold:undefined,move:diff.move});
     send({type:'avatarCommand',roomId:room.id,target:npc.id,cmd});
     const p=CrixAvatar.npcMovePos(diff.move,now);
-    return JSON.stringify({id:npc.id,eta:Math.round(p.eta*1000)/1000,distance:Math.round(p.dist*1000)/1000});
+    return JSON.stringify({id:npc.id,eta:Math.round(p.eta*1000)/1000,distance:Math.round(p.dist*1000)/1000,reached:way.reached});
   },{sync:true}));
   jail.setSync('__crixAsyncStart',new ivm.Callback((kind,id,json)=>{
     kind=String(kind);id=Number(id);const now=Date.now();
