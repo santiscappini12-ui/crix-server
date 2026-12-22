@@ -2,14 +2,12 @@
 window.CrikUI = (() => {
   let data = { balance: 0, accs: {}, games: {} }, shop = {};
   const post = (p, body) => apiRequest('/api/crikets' + p, { method: 'POST', body });
-  const badge = document.createElement('button');
-  badge.style.cssText = 'position:fixed;left:8px;bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:900;border:0;border-radius:20px;padding:6px 12px;font-weight:700;background:#ffd54a;color:#222;display:none';
-  document.body.appendChild(badge);
+  const show = v => document.querySelectorAll('.crik-bal').forEach(el => { el.textContent = v; });
   async function refresh() {
     try {
       data = await apiRequest('/api/crikets'); shop = (await apiRequest('/api/crikets/shop')).shop;
-      badge.textContent = '🪙 ' + data.balance; badge.style.display = '';
-    } catch (_) { badge.style.display = 'none'; }
+      show(data.balance);
+    } catch (_) { show(''); }
   }
   async function run(fn) { try { await fn(); } catch (e) { showToast(e.message); } await refresh(); }
   const buy = (type, id) => run(async () => {
@@ -22,20 +20,31 @@ window.CrikUI = (() => {
   });
   const setPrice = (type, id) => run(async () => {
     const v = prompt('Precio en Crikets (0 = gratis):', shop[(type === 'map' ? 'm:' : 'a:') + id]?.price || 0);
-    if (v !== null) { await post('/price', { type, id, price: Number(v) }); showToast('Precio guardado'); }
+    if (v !== null) { await post('/price', { type, id, price: Number(v) }); showToast('Precio guardado'); await refresh(); if (type === 'map') await render(); }
   });
-  // Panel del creador: precio de cada juego y sus productos
-  badge.onclick = () => run(async () => {
-    const { maps } = await apiRequest('/api/crikets/mine');
-    if (!maps.length) return showToast('Tenés ' + data.balance + ' Crikets');
-    const n = Number(prompt('Tus juegos (escribí el número):\n' + maps.map((m, i) => `${i + 1}. ${m.name} — ${m.price || 'gratis'}`).join('\n')));
-    const m = maps[n - 1]; if (!m) return;
-    const id = prompt('Vacío = precio del juego entero.\nO escribí el ID de un producto:\n' + Object.entries(m.products).map(([k, p]) => `${k}: ${p.price}`).join('\n'), '');
-    if (id === null) return;
-    if (!id) return setPrice('map', m.id);
-    const name = prompt('Nombre del producto:', m.products[id]?.name || id); if (name === null) return;
-    const price = prompt('Precio (0 = borrar):', m.products[id]?.price || 10); if (price === null) return;
-    await post('/price', { type: 'map', id: m.id, product: id, name, price: Number(price) }); showToast('Producto guardado');
+  // Pantalla de Crikets: saldo, cómo se ganan y precios de tus juegos
+  async function render() {
+    const el = document.getElementById('crikets-inner'); if (!el) return;
+    el.innerHTML = 'Cargando…';
+    try {
+      await refresh();
+      const { maps } = await apiRequest('/api/crikets/mine');
+      const btn = (label, call) => `<button class="btn btn-g" onclick="CrikUI.${call}">${label}</button>`;
+      el.innerHTML = `<h2>🪙 ${data.balance} Crikets</h2>
+        <p>Ganalos cumpliendo misiones en los juegos y usalos en juegos, productos y accesorios.</p>
+        <h3>Precios de tus juegos</h3>` + (maps.map(m => `<div style="background:var(--bg3);border-radius:10px;padding:10px;margin-bottom:8px">
+          <b>${esc(m.name)}</b> · ${m.price ? m.price + ' 🪙' : 'Gratis'}
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${btn('Precio del juego', `setPrice('map','${esc(m.id)}')`)}${btn('＋ Producto', `product('${esc(m.id)}')`)}
+          ${Object.entries(m.products).map(([k, p]) => btn(`${esc(p.name)}: ${p.price} 🪙`, `product('${esc(m.id)}','${esc(k)}')`)).join('')}</div></div>`).join('') || '<p>Todavía no tenés juegos.</p>');
+    } catch (e) { el.textContent = e.message; }
+  }
+  const product = (mapId, key) => run(async () => {
+    const old = shop['m:' + mapId]?.products[key];
+    const id = key || prompt('ID del producto (el que usa tu script):'); if (!id) return;
+    const name = prompt('Nombre del producto:', old?.name || id); if (name === null) return;
+    const price = prompt('Precio en Crikets (0 = borrar):', old?.price || 10); if (price === null) return;
+    await post('/price', { type: 'map', id: mapId, product: id, name, price: Number(price) }); showToast('Producto guardado');
+    await refresh(); await render();
   });
   const accButton = (a, mine, style) => {
     const price = shop['a:' + a.id]?.price || 0;
@@ -51,5 +60,5 @@ window.CrikUI = (() => {
     socket.on('crik_reward', r => { showToast(`+${r.amount} Crikets 🪙`); refresh(); });
   };
   refresh(); setInterval(refresh, 30000);
-  return { buy, setPrice, accButton, bind, refresh };
+  return { buy, setPrice, product, render, accButton, bind, refresh };
 })();

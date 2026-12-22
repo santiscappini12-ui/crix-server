@@ -743,6 +743,7 @@ window.CrixSplash = (() => {
     <button class="nav-tab" onclick="goTab('news')">📰 Crix York Times<span id="news-badge" style="display:none;background:var(--red);color:#fff;font-size:9px;padding:1px 5px;margin-left:5px"></span></button>
     <button class="nav-tab" onclick="goTab('studio')">🧰 Crix Hub</button>
     <button class="nav-tab" onclick="goTab('msg')">💬 Chat</button>
+    <button class="nav-tab" onclick="goTab('crikets')">🪙 Crikets <b class="crik-bal"></b></button>
     <button class="nav-tab" onclick="goTab('profile',ME&&ME.id)">👤 Perfil</button>
   </div>
   <div class="nav-r">
@@ -1030,6 +1031,9 @@ const CrixLoading = (() => {
 <div id="s-profile" class="screen">
 <div class="page"><div class="page-inner" id="profile-inner">
 </div></div>
+</div>
+<div id="s-crikets" class="screen">
+<div class="page"><div class="page-inner" id="crikets-inner"></div></div>
 </div>
 <!-- ═══ VIDEOS / FOROS ═══ -->
 <div id="s-videos" class="screen">
@@ -3387,7 +3391,7 @@ async function sendBanAppeal() {
     fail(e.message); btn.disabled = false; btn.textContent = 'Enviar apelación';
   }
 }
-function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'profile') renderProfile(extra || ME.id); }
+function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','crikets','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'crikets') window.CrikUI?.render(); if (t === 'profile') renderProfile(extra || ME.id); }
 // ═══ Pantalla "no encontrado": imagen del muñeco + texto explicativo debajo ═══
 // La imagen se baja UNA vez y se guarda en memoria (el servidor responde no-store, así que cada render la pedía de nuevo
 // y un fallo de red o un redibujado la dejaba rota hasta recargar). Si falla se reintenta sola.
