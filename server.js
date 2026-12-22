@@ -106,7 +106,9 @@ app.use(geoblock.middleware((...a) => fetchJson(...a)));
 app.use(express.json({ limit: LIM.json }));
 // Los listados de la API nunca se cachean (ni en el navegador ni en un proxy): cada cliente ve lo último que hay.
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-require('./rules')(app, { readSession, requireAuth, saveDB });   // antes que las rutas que protege
+require('./rules')(app, { readSession, requireAuth, saveDB });
+const adminRules = require('./admin-rules');
+const modRules = adminRules({ getDB:() => DB, save:() => saveDB() });   // antes que las rutas que protege
 const parental = require('./parental');
 parental.setup(app, { getDB: () => DB, requireAuth, saveDB }).useSession(req => readSession(req));
 app.get('/healthz', (req, res) => res.type('text/plain').send('ok'));   // health check del hosting
@@ -1112,7 +1114,7 @@ function banActive(u) {
 function safeUser(u) { if (!u) return null; const {pw:_,e2eeVault:__,e2eeAutoSecret:___e,googleSub:___g,ageVerified:___a,ageCheck:___c,parental:___p,...s}=u; s.passwordless = !!u.googleSub; s.needsMail = mailRequired(u.username) && !u.googleSub && !hasMail(u); s.adult = isAgeVerified(u); if (s.look && typeof s.look === 'object') s.look = CrixAvatar.profileLook(s.look); return s; }
 function publicUser(u) {
   if (!u) return null;
-  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, lastJoinAt:______________, lastSeenAt:_______________, lastGame:________________, parental:_________________, ...profile } = u;
+  const { pw:_, e2eeVault:__, e2eeAutoSecret:_e2, banned:___, adminGrantedBy:____, friendRequests:_____, friendRequests_recv:______, friendRequests_sent:_______, googleSub:________, ageVerified:_________, ageCheck:__________, prefs:___________, mail:____________, blockedIds:_____________, lastJoinAt:______________, lastSeenAt:_______________, lastGame:________________, parental:_________________, adminExpelled:__________________, ...profile } = u;
   if (profile.look && typeof profile.look === 'object') profile.look = CrixAvatar.profileLook(profile.look);
   return profile;
 }
@@ -2162,7 +2164,12 @@ app.post('/api/user/:id', (req, res) => {
     // Solo un admin pone/quita bans. Poner: objeto. Quitar: banned:null (o false). Antes un cuerpo SIN 'banned' (lo que mandaba
     // "Desbanear" tras hacer delete u.banned) se ignoraba, y el ban seguía en el servidor y volvía en la próxima sincronización.
     let unbanned = false;
-    if (actor.isAdmin && req.body.banned && typeof req.body.banned === 'object') allowed.push('banned');
+    if (actor.isAdmin && req.body.banned && typeof req.body.banned === 'object') {
+      const check = modRules.checkBan(actor, u, req.body.banned);
+      if (check.err) return res.status(400).json({ ok:false, err:check.err });
+      req.body.banned = check.banned; allowed.push('banned');
+      modRules.record('ban', actor, u.id, { rule:check.banned.rule, reason:check.banned.reason });
+    }
     else if (actor.isAdmin && 'banned' in req.body && !req.body.banned && u.banned) { delete u.banned; unbanned = true; }
     const followedBefore = new Set(Array.isArray(u.following) ? u.following : []);
     allowed.forEach(k => { if (req.body[k] !== undefined) u[k] = req.body[k]; });
@@ -2170,7 +2177,7 @@ app.post('/api/user/:id', (req, res) => {
       for (const fid of u.following) if (!followedBefore.has(fid) && DB.users[fid]) notifyActivity(fid, { kind:'user', id:u.id, from:u.id, fromName:u.username, title:'👤 ' + u.username + ' te sigue ahora', body:'Tenés un seguidor nuevo', tag:'follow-' + u.id });
     if (actor.isAdmin && req.body.isAdmin !== undefined) {
       // Quitar el admin solo se hace por /api/admin/users/:id/remove-admin (con sus reglas); aquí únicamente se concede.
-      if (req.body.isAdmin && !u.isAdmin) { u.isAdmin = true; u.adminGrantedBy = actor.id; }
+      if (req.body.isAdmin && !u.isAdmin && !u.adminExpelled) { u.isAdmin = true; u.adminGrantedBy = actor.id; }
     }
     DB.users[req.params.id] = u;
     saveDB();
@@ -3300,6 +3307,11 @@ app.delete('/api/maps/:id', async (req, res) => {
   if (!existing) { try { await persist.flush(5000); } catch (_) {} return res.json({ ok:true }); }   // ya no está: se asegura que lo pendiente llegue al bucket
   if (existing.authorId !== user.id && !user.isAdmin)
     return res.status(403).json({ ok:false, err:'No podés borrar este juego' });
+  if (existing.authorId !== user.id && !isOwnerAccount(user)) {
+    existing.modHidden = true;
+    modRules.record('hide', user, existing.authorId, { mapId:req.params.id });
+    return res.json({ ok:true, hidden:true });
+  }
   const aid = assetId(req.params.id);
   delete DB.maps[req.params.id];
   voice.closeMap(req.params.id, 'gone');
@@ -4239,6 +4251,7 @@ app.post('/api/admin/appeals/:id', requireAuth, requireAdmin, async (req, res) =
   if (a.status !== 'open') return res.status(400).json({ ok:false, err:'Esa apelación ya fue respondida' });
   if (action === 'reject' && reply.length < 3) return res.status(400).json({ ok:false, err:'Escribí una respuesta para explicarle por qué se rechaza.' });
   const u = DB.users[a.userId];
+  if (u?.banned?.bannedById === req.user.id && !isOwnerAccount(req.user)) return res.status(403).json({ ok:false, err:'La apelación de tu propio baneo la tiene que revisar otro admin' });
   if (action === 'accept' && u && u.banned) {
     delete u.banned;
     notifyActivity(u.id, { kind:'home', id:'unban', title:'✅ Tu cuenta fue reactivada', body:'Ya podés volver a usar Crix.', tag:'ban' });
@@ -4254,11 +4267,41 @@ app.post('/api/admin/appeals/:id', requireAuth, requireAdmin, async (req, res) =
   res.json({ ok:true, emailed });
 });
 
+// ── BAN INJUSTO: solo Crix lo declara. Desbanea, restaura proyectos, recompensa y expulsa al admin ──
+app.post('/api/admin/users/:id/wrongful-ban', requireAuth, requireAdmin, (req, res) => {
+  if (!isOwnerAccount(req.user)) return res.status(403).json({ ok:false, err:'Solo Crix puede declarar un baneo injusto' });
+  const u = DB.users[req.params.id];
+  if (!u) return res.status(404).json({ ok:false, err:'Usuario no encontrado' });
+  const last = [...modRules.entries()].reverse().find(e => e.userId === u.id && !e.reverted && e.adminId !== req.user.id);
+  if (!last) return res.status(400).json({ ok:false, err:'No hay sanciones de otro admin registradas para esta cuenta' });
+  const mine = modRules.entries().filter(e => e.userId === u.id && !e.reverted && e.adminId === last.adminId);
+  let restored = 0;
+  for (const e of mine) {
+    if (e.type === 'hide' && DB.maps[e.mapId]?.modHidden) { delete DB.maps[e.mapId].modHidden; restored++; }
+    if (e.type === 'ban' && u.banned && (!u.banned.bannedById || u.banned.bannedById === e.adminId)) {
+      delete u.banned;
+      const t = onlineUsers[u.id]; if (t) io.to(t.socketId).emit('you_are_unbanned');
+    }
+    e.reverted = new Date().toISOString();
+  }
+  crik.compensate(u.id, 'injusto:' + last.at, adminRules.REWARD);
+  const bad = DB.users[last.adminId];
+  if (bad && !isOwnerAccount(bad)) {
+    bad.isAdmin = false; delete bad.adminGrantedBy; bad.adminExpelled = true;
+    notifyActivity(bad.id, { kind:'home', id:'admin', title:'⛔ Fuiste expulsado del programa de admins', body:'Aplicaste una sanción injusta.', tag:'admin-role' });
+    io.emit('user_updated', { userId:bad.id });
+  }
+  notifyActivity(u.id, { kind:'home', id:'unban', title:'✅ La sanción fue injusta', body:`Se revirtió y recibiste ${adminRules.REWARD} Crikets.`, tag:'ban' });
+  saveDB();
+  io.emit('user_updated', { userId:u.id });
+  res.json({ ok:true, restored, expelled:bad?.username || null });
+});
+
 // ── DENUNCIAS ──
 // ── Chat de voz cifrado de las partidas (lo activa el creador; ver voice.js y crix-voice-core.js) ──
 const voice = require('./voice')({ io, getDB: () => DB, saveDB, log, rooms, roomKey, gameChannel, connSockets, isBlockedPair, persist, dataDir: path.dirname(persist.DATA_FILE) });
 app.get('/api/voice/config', (req, res) => res.json({ ok:true, enabled:voice.isReady(), publicKey:voice.isReady() ? voice.modPublicKey() : null }));
-require('./reports')(app, { voice, getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
+require('./reports')(app, { onHide:(admin, map, mapId) => modRules.record('hide', admin, map.authorId, { mapId }), voice, getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
   if (type === 'reply') return io.emit('post_updated', { id:String(id).split('|')[0], refetch:true });   // una respuesta del foro vive dentro de su post
   io.emit(type + (hidden ? '_deleted' : '_updated'), type === 'map' ? { mapId:id } : { id, refetch:true });
 } });
@@ -4969,15 +5012,14 @@ io.on('connection', socket => {
   // Kick/ban en tiempo real
   socket.on('kick_user', ({ userId, banned }) => {
     if (!socket.data.user?.isAdmin || !userId) return;
+    const user = DB.users[userId], admin = DB.users[socket.data.user.id];
+    if (!user || !admin?.isAdmin || banActive(admin)) return;
+    const check = modRules.checkBan(admin, user, banned);
+    if (check.err) return;
+    user.banned = check.banned;
+    modRules.record('ban', admin, userId, { rule:check.banned.rule, reason:check.banned.reason });
     const target = onlineUsers[userId];
-    if (target) {
-      io.to(target.socketId).emit('you_are_banned', { banned });
-    }
-    // Persistir ban en DB
-    if (DB.users[userId]) {
-      DB.users[userId].banned = banned;
-      saveDB();
-    }
+    if (target) io.to(target.socketId).emit('you_are_banned', { banned:check.banned });
     log('BAN', userId);
   });
 

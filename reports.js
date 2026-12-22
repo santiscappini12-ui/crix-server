@@ -14,7 +14,7 @@ const MAX_OPEN_PER_USER = 20;
 const EVIDENCE_MAX_BYTES = 20 * 1048576;
 const EVIDENCE_TYPES = { 'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp', 'image/gif':'gif', 'video/mp4':'mp4', 'video/webm':'webm', 'video/quicktime':'mov' };
 
-module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility }) {
+module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility, onHide }) {
   const all = () => { const DB = getDB(); return DB.reports || (DB.reports = {}); };
   function target(type, id) {
     const DB = getDB();
@@ -175,6 +175,7 @@ module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth,
       if (!t || r.type === 'user' || r.type === 'message' || r.type === 'voice') return res.status(400).json({ ok:false, err:'No se puede ocultar' });
       if (action === 'hide') t.modHidden = true; else delete t.modHidden;
       onVisibility(r.type, r.targetId, action === 'hide');
+      if (action === 'hide' && r.type === 'map') onHide?.(req.user, t, r.targetId);
     }
     const status = { hide:'hidden', restore:'dismissed', dismiss:'dismissed' }[action];
     const toNotify = [];

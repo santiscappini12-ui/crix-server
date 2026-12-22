@@ -153,5 +153,11 @@ module.exports = ({ getDB, save, io, rooms, roomPlayers, roomKey, isPublic, canE
     w.done[k] = Date.now(); w.bal += amount; save();
     return amount;
   }
-  return { gift, routes, fromScript, canPlay, filterLook, teleported: (room, userId) => teleports.set(roomKey(room.mapId, room.instanceId) + '|' + userId, Date.now()), priceOf: id => shop('m:' + id).price };
+  // Recompensa por sanción injusta (una vez por sanción)
+  function compensate(userId, key, amount) {
+    const w = wallet(userId);
+    if (w.done[key]) return;
+    w.done[key] = Date.now(); w.bal += amount; save();
+  }
+  return { compensate, gift, routes, fromScript, canPlay, filterLook, teleported: (room, userId) => teleports.set(roomKey(room.mapId, room.instanceId) + '|' + userId, Date.now()), priceOf: id => shop('m:' + id).price };
 };

@@ -4524,6 +4524,8 @@ function openAdminPanel() {
     '<div style="font-size:10px;color:var(--text3)">BANEADOS</div></div>'+
     '</div>'+
     '<div id="admin-storage">'+adminStorageHtml()+'</div>'+
+    '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:16px;font-size:12px"><b>📜 Reglas para admins</b><ol style="margin:8px 0 0 18px">'+
+    ['No banear personas ni ocultar juegos porque te caen mal o no te gustan.','Lo que parezca inapropiado no se sanciona si no incumple una regla de uso.','Libertad de expresión para todos: usuarios, otros admins y vos mismo.','No banear ni sacar a otro admin sin motivo.','Todo baneo cita la regla incumplida y explica qué pasó.','Prohibido resubir Crix entero a plataformas que le impongan reglas más restrictivas que sus <a href="#" style="color:#2f80ff;text-decoration:underline" onclick="event.preventDefault();crixShowRules()">Términos de Servicio</a>. Resubir un juego suelto de Crix sí se puede.','Incumplir justifica que otros admins te baneen, y Crix te expulsa del programa.','Un baneo injusto se revierte: desbaneo, proyecto restaurado y recompensa.'].map(t=>'<li>'+t+'</li>').join('')+'</ol></div>'+
     '<div style="font-weight:700;margin-bottom:10px">Todos los usuarios</div>'+
     '<div style="display:flex;flex-direction:column;gap:6px">'+
     userList.map(u => {
@@ -4540,6 +4542,7 @@ function openAdminPanel() {
         (isAdmin() ? adultBtnHtml(u, 'admin', 'font-size:11px;padding:4px 10px') : '')+
         (isAdmin() && !u.isAdmin ? '<button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="makeAdmin(\''+u.id+'\')">\u26A1 Admin</button>' : '')+
         removeAdminBtnHtml(u, 'font-size:11px;padding:4px 10px')+
+        (isOwnerUser(ME) && !isOwnerUser(u) ? '<button class="btn btn-g" style="font-size:11px;padding:4px 10px" onclick="wrongfulBan(\''+u.id+'\')">⚖️ Injusto</button>' : '')+
         '</div></div>';
     }).join('')+
     '</div>';
@@ -4577,7 +4580,9 @@ async function loadAdminStorage() {
 }
 async function banUser(uid) {
   const users = getUsers(); const u = users[uid]; if (!u) return;
-  const reason = prompt('Motivo del baneo:', '');
+  const rule = prompt('¿Qué regla de uso incumplió? (1 a 9, o "admin" si es un admin que rompió las reglas de admins)', '');
+  if (rule === null) return;
+  const reason = prompt('¿Qué hizo exactamente?', '');
   if (reason === null) return;
   const notes = prompt('Notas adicionales (opcional):', '');
   const durInput = prompt('Duración del baneo:\n- Número de días (ej: 7)\n- 0 = PERMANENTE', '7');
@@ -4585,7 +4590,8 @@ async function banUser(uid) {
   const days = parseInt(durInput);
   if (isNaN(days) || days < 0) { showToast('Duración inválida'); return; }
   const banned = {
-    reason: reason || 'Sin motivo',
+    rule: rule.trim(),
+    reason: reason,
     notes: notes || '',
     permanent: days === 0,
     until: days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null,
@@ -4607,6 +4613,15 @@ async function unbanUser(uid) {
   delete u.banned; users[uid] = u; DB.set('users', users);
   showToast('✅ Ban removido: ' + u.username);
   openAdminPanel();
+}
+async function wrongfulBan(uid) {
+  if (!confirm('¿Declarar injusta la sanción? Se revierte, se recompensa al usuario y se expulsa al admin.')) return;
+  try {
+    const r = await apiRequest('/api/admin/users/' + encodeURIComponent(uid) + '/wrongful-ban', { method:'POST', body:{} });
+    const users = getUsers(); if (users[uid]) { delete users[uid].banned; DB.set('users', users); }
+    showToast('⚖️ Revertido. Juegos restaurados: ' + r.restored + (r.expelled ? ' · Expulsado: ' + r.expelled : ''), 5000);
+    openAdminPanel();
+  } catch (err) { showToast('No se pudo: ' + err.message, 4000); }
 }
 function isOwnerUser(u) { return !!u && String(u.username || '').toLowerCase() === 'crix'; }
 // "Quitar admin": lo ve la cuenta principal (crix) sobre cualquier otro admin, y cada admin sobre sí mismo.
