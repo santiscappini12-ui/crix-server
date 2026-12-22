@@ -5856,6 +5856,7 @@ function _phNearest(o,d){
 // (ver arriba) y solo se corrige el exceso sobre una zona muerta de 0,8 unidades. La corrección TRASLADA la trayectoria (la pieza sigue su
 // recorrido y conserva su velocidad); antes la devolvía a la posición vieja del servidor y la dejaba sin velocidad.
 function _reconcilePredicted(o,d){
+  if(o._mine)return;   // soy el último que la chocó: mando yo
   const hit=_phNearest(o,d),err=hit.dist;
   if(err<=0.8)return;
   if(o.netVel)o._adoptVel={x:o.netVel.x,y:o.netVel.y,z:o.netVel.z};   // el servidor la movió distinto (script, empujón…): se adopta su velocidad para seguir igual
@@ -5883,13 +5884,15 @@ function _sendPredReports(){
     if(parts.length>=24)break;
     const s=o.srv,m=o.mesh;
     if(!s||!m||!o.predOn||now-o.predOn>400||o.collected||o.data.anchored!==false)continue;
-    const p=m.position,err=_phNearest(o,s).dist;   // distancia a la trayectoria que predije (no a la posición de ahora: el paquete del servidor llega con retraso)
+    const p=m.position,err=o._mine?Infinity:_phNearest(o,s).dist;   // distancia a la trayectoria que predije (no a la posición de ahora: el paquete del servidor llega con retraso)
     if(err<=0.8){o._predRep=null;continue;}   // dentro de la zona muerta: coincide con el servidor, nada que informar
     const r=o._predRep;
-    if(r&&now-r.at<1000&&Math.hypot(p.x-r.x,p.y-r.y,p.z-r.z)<0.15)continue;   // ya informada y sin cambios
+    const newTouch=o._touchAt&&(!r||o._touchAt>r.at);
+    if(r&&!newTouch&&(o._mine||now-r.at<1000)&&Math.hypot(p.x-r.x,p.y-r.y,p.z-r.z)<(o._mine?0.02:0.15))continue;   // ya informada y sin cambios
     o._predRep={x:p.x,y:p.y,z:p.z,at:now};
     const e={id:String(o.id),x:r3(p.x),y:r3(p.y),z:r3(p.z),rx:r3(m.rotation.x),ry:r3(m.rotation.y),rz:r3(m.rotation.z)};
     try{const v=WP&&_localRoom?WP.getVelocity(_localRoom,e.id):null;if(v){e.vx=r3(v.x||0);e.vy=r3(v.y||0);e.vz=r3(v.z||0);}}catch(_){}
+    if(o._touchAt)e.touch=Math.round(now-o._touchAt);
     parts.push(e);
   }
   if(parts.length)socket.emit('pred_report',{t:Date.now()+(window._crixClockOff||0),parts});
@@ -5898,6 +5901,7 @@ function _sendPredReports(){
 function _applyPredVerdict(p,ts){
   const id=String(p&&p.id||''),o=runtimeObjects.get(id);
   if(!o||!o.mesh||![p.x,p.y,p.z].every(Number.isFinite))return;
+  if(p.force)o._mine=false;else if(o._mine)return;
   o.srv={x:p.x,y:p.y,z:p.z,rx:p.rx||0,ry:p.ry||0,rz:p.rz||0,t:ts||0};o._predRep=null;
   const hit=_phNearest(o,p);
   if(hit.dist<=0.8)return;   // el veredicto cae sobre la trayectoria que ya predije: solo llegó con retraso, no hay nada que corregir
@@ -6155,6 +6159,21 @@ function _stepLocalSpheres(predict) {
     players = [{ userId: 'local', username: 'local', x: gPlayer.position.x, y: gPlayer.position.y, z: gPlayer.position.z, vx, vy: 0, vz }];
   }
   const result = WP.stepRoom(room, now, players);
+  // ¿Choqué una pieza suelta? Cuenta el contacto nuevo, o seguir empujándola mientras camino.
+  if (predict && players.length) {
+    const me = WP.playerBox(players[0]), walking = Math.hypot(players[0].vx, players[0].vz) >= 0.5, pad = 0.25;
+    for (const o of loose) {
+      const p = parts[String(o.id)]; if (!p) continue;
+      // En objetos armados con varias piezas unidas, chocar cualquiera de ellas cuenta como chocar el objeto.
+      const touching = [String(o.id), ..._predDesc(String(o.id))].some(id => {
+        const q = parts[id]; if (!q || q.canCollide === false) return false;
+        const b = WP.partBox(q);
+        return me.minX - pad < b.maxX && me.maxX + pad > b.minX && me.minY - pad < b.maxY && me.maxY + pad > b.minY && me.minZ - pad < b.maxZ && me.maxZ + pad > b.minZ && players[0].y < b.maxY - 0.25;
+      });
+      if (touching && (!o._touching || walking)) { o._touchAt = now; o._mine = true; }
+      o._touching = touching;
+    }
+  }
   for (const o of loose) if (o._adoptVel) { try { WP.setVelocity(room, String(o.id), o._adoptVel); } catch (_) {} o._adoptVel = null; }
   for (const o of loose) o._keepVel = false;
   for (const c of result.changed) {
@@ -6545,6 +6564,7 @@ function netConnect() {
   socket.on('part_collected',({id}={})=>_remoteCollect(id));
   // Resync periódico del servidor: solo corrige la posición de piezas que ya existen aquí. Nunca crea piezas.
   socket.on('world_sync',({t,parts=[]}={})=>{for(const part of parts){if(runtimeObjects.has(String(part.id)))applyNetworkPartUpsert(part,false,t);}});
+  socket.on('part_owner',({id,sid}={})=>{const o=runtimeObjects.get(String(id));if(!o)return;o._mine=sid===socket.id;if(!o._mine)o._touchAt=0;});
   socket.on('pred_verdict',({t,parts=[]}={})=>{for(const part of parts)_applyPredVerdict(part,t);});   // el servidor decidió qué estado es el real
   socket.on('script_remote',({name,data}={})=>{if(name)dispatchScriptEvent('remote:'+String(name),[data]);});
   socket.on('server_player_cmd',command=>{if(gPlayer&&command&&typeof command==='object')_playerCommand(command);});

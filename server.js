@@ -493,7 +493,7 @@ function initializeRoomWorld(room, map) {
   room.models=CrixObjects.buildModelsInfo(Object.values(room.worldParts||{}),room.joints,room.instances);
   room.animations=(Array.isArray(map?.animations)?map.animations:[]).map(item=>CrixAnim.sanitize(item));   // biblioteca de animaciones del mapa (por id)
   room.pendingReset=false;room.scriptStarted=false;room.scriptStatus='stopped';room.commandTimes=[];room.watched=new Set();room.appliedSeq=0;room.phys=null;room.collectedIds=new Set();
-  room.partHist=new Map();room.predClaims=new Map();room.predDirty=new Map();room.predRunAt=0;   // árbitro de predicciones (ver arbitratePredictions)
+  room.owners=new Map();room.partHist=new Map();room.predClaims=new Map();room.predDirty=new Map();room.predRunAt=0;   // árbitro de predicciones (ver arbitratePredictions)
 }
 
 function roomWorldSnapshot(room) {
@@ -627,6 +627,7 @@ function applyServerScriptCommand(room,command,payload,sink) {
     const part=room.worldParts?.[id],v=payload.v||{};
     if(!part||part.anchored)return;           // solo las piezas sueltas (anchored:false) tienen física
     const vector={};for(const axis of ['x','y','z'])if(v[axis]!==undefined)vector[axis]=Math.max(-500,Math.min(500,Number(v[axis])||0));
+    releaseOwner(room,id);   // un script la mueve: deja de mandar el jugador
     if(command==='physVelocity')worldPhysics.setVelocity(room,id,vector);else worldPhysics.addImpulse(room,id,vector);
     return;
   }
@@ -656,6 +657,7 @@ function applyServerScriptCommand(room,command,payload,sink) {
     if(patch.position)for(const axis of ['x','y','z'])if(patch.position[axis]!==undefined||patch.position[axis.toUpperCase()]!==undefined)merged[axis]=patch.position[axis]??patch.position[axis.toUpperCase()];
     if(patch.size)for(const axis of ['x','y','z'])if(patch.size[axis]!==undefined||patch.size[axis.toUpperCase()]!==undefined)merged['s'+axis]=patch.size[axis]??patch.size[axis.toUpperCase()];
     const part=normalizeRoomPart(id,merged);
+    if(['x','y','z'].some(axis=>part[axis]!==current[axis])||part.anchored!==current.anchored)releaseOwner(room,id);
     if(sink){
       // Solo se reenvía lo que de verdad cambió; si no cambió nada no hay paquete ni efectos.
       let slot=null;
@@ -856,6 +858,42 @@ function predBlocked(room, part, to) {
   });
   return !!worldPhysics.raycast(walls, part, d, { maxDistance: len });
 }
+// ── Dueño de la pieza: el ÚLTIMO jugador que la chocó. El servidor obedece su posición y velocidad. ─────────
+function releaseOwner(room, id) {
+  if (room.owners && room.owners.delete(id)) io.to(gameChannel(room.mapId, room.instanceId)).emit('part_owner', { id, sid: null });
+}
+// Devuelve true si el informe quedó resuelto por la regla del dueño (no pasa a la votación).
+function ownerReport(socket, room, id, part, c, touchAge, now) {
+  const channel = gameChannel(room.mapId, room.instanceId), pl = room.players[socket.id];
+  let owner = room.owners.get(id);
+  if (owner && !room.players[owner.sid]) { room.owners.delete(id); owner = null; }
+  if (touchAge !== undefined && Number.isFinite(Number(touchAge))) {
+    const at = now - Math.max(0, Math.min(60000, Number(touchAge)));
+    const near = Math.hypot(pl.x - part.x, pl.y - part.y, pl.z - part.z) <= Math.max(part.sx, part.sy, part.sz) / 2 + 12;
+    if (owner && owner.sid === socket.id) owner.at = Math.max(owner.at, at);
+    else if (near && (!owner || at > owner.at)) {
+      room.owners.set(id, owner = { sid: socket.id, at });
+      io.to(channel).emit('part_owner', { id, sid: socket.id });
+    }
+  }
+  if (!owner) return false;
+  if (owner.sid !== socket.id) { if (touchAge !== undefined) socket.emit('part_owner', { id, sid: owner.sid }); return true; }
+  if (predDist(c, part) > 30 || predBlocked(room, part, c)) {   // salto imposible o a través de una pared: manda el servidor
+    releaseOwner(room, id);
+    const snap = predSnapshotOf(room, id);
+    if (snap) socket.emit('pred_verdict', { t: now, parts: [{ ...snap, force: true }] });
+    return true;
+  }
+  part.x = c.x; part.y = c.y; part.z = c.z; part.rx = c.rx; part.ry = c.ry; part.rz = c.rz;
+  part.keepVel = true;   // que la física no le borre la velocidad al moverla
+  if (c.hasV) worldPhysics.setVelocity(room, id, { x: c.vx, y: c.vy, z: c.vz });
+  if (room.baseIds.has(id)) room.changedPartIds.add(id);
+  const update = { id, x: c.x, y: c.y, z: c.z, rx: c.rx, ry: c.ry, rz: c.rz };
+  recordPartHistory(room, now, [update]);
+  socket.to(channel).emit('world_delta', { t: now, parts: [update] });
+  scriptRunner?.send({ type: 'worldPositions', roomId: roomKey(room.mapId, room.instanceId), parts: [update], appliedSeq: room.appliedSeq || 0 });
+  return true;
+}
 function arbitratePredictions(room, now) {
   if (!room.predDirty || !room.predDirty.size) return;
   if (now - room.predRunAt < PRED_RUN_MS) return;
@@ -933,6 +971,7 @@ function stepRoomPhysicsSafe(room,now) {
     stepRoomJoints(room,now,channel,roomId,true);
     const result=worldPhysics.stepRoom(room,now,()=>playersForRunner(room));   // función: la lista solo se construye si hay piezas sueltas que simular
     stepRoomJoints(room,now,channel,roomId,false);
+    if(room.owners)for(const id of room.owners.keys()){const owned=room.worldParts[id];if(owned)delete owned.keepVel;else room.owners.delete(id);}
     if(result.changed.length){
       for(const update of result.changed)if(room.baseIds.has(update.id))room.changedPartIds.add(update.id);
       recordPartHistory(room,now,result.changed);
@@ -4563,6 +4602,7 @@ G('pred_report', (socket, data) => {
       if (!predFinite(c.x, c.y, c.z)) continue;
       if (Math.hypot(c.x - pl.x, c.y - pl.y, c.z - pl.z) > 150) continue;   // informar de piezas lejísimos del propio jugador no tiene sentido (y es una vía de abuso)
       if (c.hasV) { c.vx = num(src.vx); c.vy = num(src.vy); c.vz = num(src.vz); if (Math.hypot(c.vx, c.vy, c.vz) > 200) { c.hasV = false; c.vx = c.vy = c.vz = 0; } }
+      if (ownerReport(socket, room, id, part, c, src.touch, now)) continue;
       let m = room.predClaims.get(id); if (!m) room.predClaims.set(id, m = new Map());
       m.set(socket.id, c); if (!room.predDirty.has(id)) room.predDirty.set(id, now);
     }
