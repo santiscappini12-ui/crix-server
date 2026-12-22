@@ -823,20 +823,38 @@ function predSnapshotOf(room, id) {
 // Un informe `c` llevado al instante `t` con su propia velocidad (para comparar informes tomados en momentos distintos).
 const predAlign = (c, t) => { const dt = Math.max(-0.5, Math.min(0.5, (t - c.t) / 1000)); return { x: c.x + (c.vx || 0) * dt, y: c.y + (c.vy || 0) * dt, z: c.z + (c.vz || 0) * dt }; };
 
-function predKick(room, id, part, d, now) {
-  const c = d.c, pl = room.players[d.sid];
+const PRED_KICK_MS = 700;         // tiempo que no se corrige al que pateó, para que el servidor alcance su golpe
+// Patada: quien está al lado ve la pieza salir antes que el servidor. Se copia SOLO su velocidad (nunca la posición): la
+// trayectoria la calcula el servidor con sus choques, así que la pieza no atraviesa paredes.
+function predKick(room, id, part, sid, c, now) {
+  const pl = room.players[sid];
   if (!c.hasV || !pl) return false;
-  const reach = Math.max(part.sx || 1, part.sy || 1, part.sz || 1) / 2 + 10;
-  if (Math.hypot((pl.x || 0) - part.x, (pl.y || 0) - part.y, (pl.z || 0) - part.z) > reach) return false;
+  const distTo = p => Math.hypot((p.x || 0) - part.x, (p.y || 0) - part.y, (p.z || 0) - part.z);
+  const mine = distTo(pl);
+  if (mine > Math.max(part.sx || 1, part.sy || 1, part.sz || 1) / 2 + 10) return false;
+  if (Object.entries(room.players).some(([other, p]) => other !== sid && distTo(p) < mine - 1)) return false;   // solo el más cercano puede patear
   const sv = worldPhysics.getVelocity(room, id) || { x: 0, y: 0, z: 0 };
-  const speed = Math.hypot(c.vx, c.vy, c.vz);
-  if (speed < Math.hypot(sv.x, sv.y, sv.z) + 3) return false;                    // no hubo golpe: decide la regla de siempre
+  // Golpe = bastante más rápido en horizontal, o hacia arriba. Una caída adelantada no cuenta.
+  const hit = Math.hypot(c.vx, c.vz) >= Math.hypot(sv.x, sv.z) + 2 || (c.vy > 0 && c.vy >= sv.y + 3);
+  if (!hit) return false;
   if (!room.kickAt) room.kickAt = new Map();
-  if (now - (room.kickAt.get(id) || 0) < 500) return true;                       // recién pateada: se le da tiempo antes de corregir
-  room.kickAt.set(id, now);
-  const k = Math.min(1, 80 / speed);
+  const last = room.kickAt.get(id);
+  if (last && now - last.at < 250) return last.sid === sid;
+  room.kickAt.set(id, { at: now, sid });
+  const k = Math.min(1, 80 / Math.hypot(c.vx, c.vy, c.vz));
   worldPhysics.setVelocity(room, id, { x: c.vx * k, y: c.vy * k, z: c.vz * k });
   return true;
+}
+// ¿Hay una pieza fija con colisión entre donde está la pieza y donde un cliente dice que está?
+function predBlocked(room, part, to) {
+  const d = { x: to.x - part.x, y: to.y - part.y, z: to.z - part.z }, len = Math.hypot(d.x, d.y, d.z);
+  if (len < 0.01) return false;
+  const walls = Object.values(room.worldParts).filter(p => {
+    if (p === part || !p.anchored || p.canCollide === false) return false;
+    const b = worldPhysics.partBox(p);   // si ya está dentro de la caja (rampas, mallas) no cuenta como pared cruzada
+    return !(part.x > b.minX && part.x < b.maxX && part.y > b.minY && part.y < b.maxY && part.z > b.minZ && part.z < b.maxZ);
+  });
+  return !!worldPhysics.raycast(walls, part, d, { maxDistance: len });
 }
 function arbitratePredictions(room, now) {
   if (!room.predDirty || !room.predDirty.size) return;
@@ -852,10 +870,15 @@ function arbitratePredictions(room, now) {
     if (!claims || !part || part.anchored) continue;
     const fresh = [...claims].filter(([sid, c]) => now - c.at <= PRED_CLAIM_MS && room.players[sid]);
     if (!fresh.length) continue;
+    // La patada se mira ANTES de votar: los demás todavía ven la bola quieta y le ganaban la votación al que pateó.
+    const kicker = fresh.find(([sid, c]) => predKick(room, id, part, sid, c, now));
+    if (kicker) continue;
+    const lastKick = room.kickAt && room.kickAt.get(id);
     const consistent = [], diverged = [];
     for (const [sid, c] of fresh) {
       const ref = serverStateAt(room, id, c.t); if (!ref) continue;
       const err = predDist(c, ref);
+      if (lastKick && lastKick.sid === sid && now - lastKick.at < PRED_KICK_MS) continue;
       if (err <= PRED_TOL) consistent.push(sid);
       else if (err <= PRED_MAX_DIFF) diverged.push({ sid, c, err });
       else (perPlayer.get(sid) || perPlayer.set(sid, []).get(sid)).push(predSnapshotOf(room, id));   // informe absurdo: el servidor corrige y no cuenta como voto
@@ -869,11 +892,17 @@ function arbitratePredictions(room, now) {
       if (group.length > best.length) best = group;
     }
     const serverVotes = 1 + consistent.length;
+    // El grupo gana: se adopta el informe más central (el que menos se aleja de los demás), llevado al instante actual.
+    // Nunca si para llegar ahí hay que atravesar una pieza fija con colisión.
+    let rep = null, dest = null;
     if (best.length > serverVotes) {
-      // El grupo gana: se adopta el informe más central (el que menos se aleja de los demás), llevado al instante actual.
-      const rep = best.reduce((m, d) => { const sum = best.reduce((a, o) => a + predDist(pos.get(d.sid), pos.get(o.sid)), 0); return !m || sum < m.sum ? { d, sum } : m; }, null).d.c;
+      rep = best.reduce((m, d) => { const sum = best.reduce((a, o) => a + predDist(pos.get(d.sid), pos.get(o.sid)), 0); return !m || sum < m.sum ? { d, sum } : m; }, null).d.c;
       const dt = Math.max(0, Math.min(0.5, (now - rep.t) / 1000));
-      part.x = rep.x + (rep.vx || 0) * dt; part.y = rep.y + (rep.vy || 0) * dt; part.z = rep.z + (rep.vz || 0) * dt;
+      dest = { x: rep.x + (rep.vx || 0) * dt, y: rep.y + (rep.vy || 0) * dt, z: rep.z + (rep.vz || 0) * dt };
+      if (predBlocked(room, part, dest)) dest = null;
+    }
+    if (dest) {
+      part.x = dest.x; part.y = dest.y; part.z = dest.z;
       part.rx = rep.rx; part.ry = rep.ry; part.rz = rep.rz;
       if (room.baseIds.has(id)) room.changedPartIds.add(id);
       worldPhysics.resetBody(room, id);
@@ -883,9 +912,6 @@ function arbitratePredictions(room, now) {
       log('PRED', `sala ${room.mapId}: ${best.length} clientes coinciden contra el servidor en «${id}» → se adopta su estado`);
     } else {
       // Gana el servidor: se corrige solo a quienes se apartaron (y no más de una vez cada PRED_VERDICT_GAP_MS por pieza y persona).
-      // Patada: quien está al lado ve la pieza salir antes que el servidor. Se copia SOLO su velocidad (nunca la posición), así la
-      // trayectoria la calcula el servidor con sus choques y la pieza no atraviesa paredes. A ese jugador no se lo corrige en esta vuelta.
-      if (!consistent.length && diverged.length === 1 && predKick(room, id, part, diverged[0], now)) continue;
       const snap = predSnapshotOf(room, id); if (!snap) continue;
       for (const d of diverged) {
         const pl = room.players[d.sid]; if (!pl) continue;
