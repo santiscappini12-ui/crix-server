@@ -3919,7 +3919,7 @@ app.delete('/api/posts/:id/replies/:rid', (req, res) => {
 // ── MAIL VINCULADO ──
 // Para denunciar o apelar hace falta un mail verificado en la cuenta (user.mail = { address, verified, at }). Las respuestas del equipo
 // a denuncias y apelaciones se mandan a esa dirección. Nunca sale en perfiles públicos ni en la lista de usuarios.
-const { sendReportMail: sendMailRaw, configured: mailConfigured } = require('./report-mail');
+const { sendReportMail: sendMailRaw, configured: mailConfigured, limitMsg: mailLimitMsg } = require('./report-mail');
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const hasMail = u => !!(u && u.mail && u.mail.verified && u.mail.address);
 function maskEmail(a) { const [n, d] = String(a || '').split('@'); return n && d ? n[0] + '***@' + d : ''; }
@@ -3948,6 +3948,7 @@ app.post('/api/email/request', async (req, res) => {
     const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200);
     if (!EMAIL_RE.test(email)) return res.status(400).json({ ok:false, err:'Ese mail no es válido.' });
     if (!mailConfigured()) return res.status(503).json({ ok:false, err:'El envío de mails no está disponible ahora. Probá más tarde.' });
+    if (mailLimitMsg()) return res.status(429).json({ ok:false, err:mailLimitMsg() });
     const codes = DB.mailCodes || (DB.mailCodes = {}), now = Date.now(), prev = codes[user.id];
     if (prev && now - prev.sentAt < 60 * 1000) return res.status(429).json({ ok:false, err:'Esperá un minuto para pedir otro código.' });
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -3958,6 +3959,7 @@ app.post('/api/email/request', async (req, res) => {
     } catch (e) {
       delete codes[user.id]; saveDB();
       console.error('[MAIL] no se pudo mandar el código a ' + user.username + ': ' + e.message);
+      if (e.limit) return res.status(429).json({ ok:false, err:mailLimitMsg() });
       return res.status(502).json({ ok:false, err:'No pudimos mandar el mail. Revisá que la dirección esté bien.' });
     }
     res.json({ ok:true });
@@ -4013,10 +4015,55 @@ async function mailUser(to, subject, text) {
 }
 
 // ── RECUPERAR CONTRASEÑA ──
-require('./password-reset')(app, { getDB:() => DB, saveDB, hashPassword, tokenHash, limited:authLimited, sendMail:sendMailRaw, mailConfigured,
+require('./password-reset')(app, { getDB:() => DB, saveDB, hashPassword, tokenHash, limited:authLimited, sendMail:sendMailRaw, mailConfigured, limitMsg:mailLimitMsg,
   onReset:user => { for (const [k, h] of handoffs) if (h.userId === user.id) handoffs.delete(k); io.in(userRoom(user.id)).disconnectSockets(true); log('RESET', user.username); } });
 
 // ── APELACIONES DE BANEO ──
+// Aviso de una apelación al equipo. Si no sale, queda emailed:false y se reintenta.
+async function mailAppeal(a) {
+  const text = [
+    `Apelación de baneo de ${a.username}`,
+    '',
+    'Mensaje del usuario:', a.message, '',
+    a.email ? `Mail ${a.emailVerified ? 'verificado' : 'de contacto (SIN verificar)'} del usuario: ${a.email} (respondiéndole a este mensaje le llega a esa dirección)` : 'La persona no dejó mail: si quiere, te escribe ella a este correo. También podés responder desde el panel de admin.',
+    `Idioma de Crix de la persona: ${a.lang} → respondele en ese idioma (el mail de respuesta del panel de admin sale automáticamente en ese idioma).`,
+    '',
+    `Motivo del ban: ${a.ban.reason || 'Sin motivo especificado'}`,
+    a.ban.notes ? `Notas: ${a.ban.notes}` : '',
+    `Duración: ${a.ban.permanent ? 'permanente' : 'hasta ' + a.ban.until}`,
+    a.ban.bannedBy ? `Baneado por: ${a.ban.bannedBy}` : '',
+    '',
+    `ID de usuario: ${a.userId}`,
+    `ID de apelación: ${a.id}`,
+    `Fecha: ${a.created}`,
+    'También se puede responder desde el panel de admin (Apelaciones).',
+  ].filter((x, i, arr) => x !== '' || arr[i - 1] !== '').join('\n');
+  try {
+    await sendMailRaw({ subject: `[Crix] Apelación de baneo · ${a.username}`.slice(0, 200), text, ...(a.email ? { replyTo: a.email } : {}) });
+    a.emailed = true; saveDB();
+  } catch (e) { console.error('[APELACION] no se pudo mandar el mail de ' + a.id + ': ' + e.message); }
+}
+// Cada hora reintenta los mails de apelaciones de los últimos 7 días que no salieron (avisos al equipo y respuestas al usuario).
+let retryingAppeals = false;
+async function retryAppealMails() {
+  if (retryingAppeals || !mailConfigured()) return;
+  retryingAppeals = true;
+  try {
+    const age = d => Date.now() - new Date(d).getTime(), due = d => age(d) > 5 * 60 * 1000 && age(d) < 7 * 24 * 3600 * 1000;
+    for (const a of Object.values(DB.appeals || {})) {
+      if (a.status === 'open' && !a.emailed && due(a.created)) await mailAppeal(a);
+      else if (a.status !== 'open' && a.email && a.replyEmailed === false && due(a.reviewedAt)) {
+        const mail = appealReplyMail(a.status === 'accepted', a.username, a.reply, a.lang);
+        if (await mailUser(a.email, mail.subject, mail.text)) { a.replyEmailed = true; saveDB(); }
+      }
+      if (mailLimitMsg()) break;
+    }
+  } finally { retryingAppeals = false; }
+}
+const runAppealRetry = () => retryAppealMails().catch(e => console.error('[APELACION]', e.message));
+setTimeout(runAppealRetry, 60 * 1000).unref();
+setInterval(runAppealRetry, 3600 * 1000).unref();
+
 app.post('/api/appeals', async (req, res) => {
   if (authLimited(req, res)) return;
   try {
@@ -4048,28 +4095,7 @@ app.post('/api/appeals', async (req, res) => {
     log('APPEAL', user.username);
     res.json({ ok:true, email:contact ? maskEmail(contact) : '' });
     if (!mailConfigured()) { console.warn('[APELACION] CRIX_RESEND_KEY sin configurar: no se mandó el mail de ' + id); return; }
-    const a = appeals[id];
-    const text = [
-      `Apelación de baneo de ${a.username}`,
-      '',
-      'Mensaje del usuario:', a.message, '',
-      a.email ? `Mail ${a.emailVerified ? 'verificado' : 'de contacto (SIN verificar)'} del usuario: ${a.email} (respondiéndole a este mensaje le llega a esa dirección)` : 'La persona no dejó mail: si quiere, te escribe ella a este correo. También podés responder desde el panel de admin.',
-      `Idioma de Crix de la persona: ${a.lang} → respondele en ese idioma (el mail de respuesta del panel de admin sale automáticamente en ese idioma).`,
-      '',
-      `Motivo del ban: ${a.ban.reason || 'Sin motivo especificado'}`,
-      a.ban.notes ? `Notas: ${a.ban.notes}` : '',
-      `Duración: ${a.ban.permanent ? 'permanente' : 'hasta ' + a.ban.until}`,
-      a.ban.bannedBy ? `Baneado por: ${a.ban.bannedBy}` : '',
-      '',
-      `ID de usuario: ${a.userId}`,
-      `ID de apelación: ${a.id}`,
-      `Fecha: ${a.created}`,
-      'También se puede responder desde el panel de admin (Apelaciones).',
-    ].filter((x, i, arr) => x !== '' || arr[i - 1] !== '').join('\n');
-    try {
-      await sendMailRaw({ subject: `[Crix] Apelación de baneo · ${a.username}`.slice(0, 200), text, ...(a.email ? { replyTo: a.email } : {}) });
-      a.emailed = true; saveDB();
-    } catch (e) { console.error('[APELACION] no se pudo mandar el mail de ' + id + ': ' + e.message); }
+    await mailAppeal(appeals[id]);
   } catch (e) { res.status(500).json({ ok:false, err:'No se pudo enviar la apelación.' }); }
 });
 // Uso de cada almacenamiento externo conectado (Supabase, Storj…). Los que no están configurados no aparecen.

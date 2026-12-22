@@ -33,6 +33,8 @@ module.exports = function passwordReset(app, d) {
     const username = req.body && req.body.username;
     if (typeof username !== 'string' || !username || username.length > 24) return res.status(400).json({ ok:false, err:'Escribí tu usuario.' });
     if (!d.mailConfigured()) return res.status(503).json({ ok:false, err:'El envío de mails no está disponible ahora.' });
+    const full = d.limitMsg();   // igual para cualquier usuario: no revela si la cuenta existe
+    if (full) return res.status(429).json({ ok:false, err:full });
     res.json({ ok:true, msg:GENERIC });   // se responde ANTES de buscar/enviar: el tiempo tampoco delata nada
     sendCode(username).catch(e => console.error('[RESET] no se pudo mandar el mail:', e.message));
   });
