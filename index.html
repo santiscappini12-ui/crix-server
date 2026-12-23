@@ -359,6 +359,7 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 .g-msg.sys{color:#445566;font-style:italic;}
 .g-msg.chat{color:#ddeeff;}
 .g-msg.me{color:#7aabff;}
+.g-report{background:none;border:none;cursor:pointer;font-size:11px;padding:2px 6px;opacity:.7;}
 #mob-ctrl{position:fixed;bottom:0;left:0;right:0;height:210px;pointer-events:none;z-index:55;display:none;}
 #joy-base{position:absolute;bottom:28px;left:28px;width:96px;height:96px;background:rgba(255,255,255,.04);border:2px solid rgba(47,128,255,.3);border-radius:50%;pointer-events:auto;touch-action:none;}
 #joy-knob{position:absolute;top:50%;left:50%;width:38px;height:38px;background:radial-gradient(circle,#2f80ff,#2a5acc);border-radius:50%;border:2px solid #7aabff;transform:translate(-50%,-50%);pointer-events:none;}
@@ -6459,7 +6460,7 @@ function _setupMob() { const base = document.getElementById('joy-base'); const k
   const endT=e=>{ pinchD=0; if(e.targetTouches.length===1) anchorT(e.targetTouches[0]); else ctId=null; };   // al soltar un dedo, el otro sigue rotando sin dar un salto
   cv.addEventListener('touchend',endT); cv.addEventListener('touchcancel',endT); cv.addEventListener('gesturestart',e=>e.preventDefault()); }
 let gChatMsgs = [];
-function addGMsg(text, cls='chat') { const el = document.getElementById('g-chat-msgs'); gChatMsgs.push({text,cls}); if (gChatMsgs.length > 50) gChatMsgs.shift(); el.innerHTML = gChatMsgs.map(m=>`<div class="g-msg ${m.cls}">${esc(m.text)}</div>`).join(''); el.scrollTop = el.scrollHeight; }
+function addGMsg(text, cls='chat', uid=null) { const el = document.getElementById('g-chat-msgs'); gChatMsgs.push({text,cls,uid}); if (gChatMsgs.length > 50) gChatMsgs.shift(); el.innerHTML = gChatMsgs.map(m=>`<div class="g-msg ${m.cls}">${esc(m.text)}${m.uid && ME && m.uid !== ME.id ? ` <button type="button" class="g-report" title="Reportar usuario" aria-label="Reportar usuario" data-uid="${htmlAttr(m.uid)}" onclick="crixReport('user',this.dataset.uid)">🚩</button>` : ''}</div>`).join(''); el.scrollTop = el.scrollHeight; }
 function gChatKey(e) { if (e.key === 'Enter') { const t = e.target.value.trim(); if (t && avatarChatCommand(t)) { e.target.value=''; } else if (t) { addGMsg(ME.username+': '+t,'me'); netSendChat(t); e.target.value=''; } e.target.blur(); } }
 function toggleNavBar(force) {
   const hide = typeof force === 'boolean' ? force : !document.body.classList.contains('nav-hidden');
@@ -6620,7 +6621,7 @@ function netConnect() {
   socket.on('avatar_cmd',({target,diff,ts}={})=>{if(ts>0){const o=ts-Date.now();if(window._crixClockOff===undefined||o>window._crixClockOff)window._crixClockOff=o;}if(target&&diff)applyAvatarDiff(target,diff);});
   socket.on('player_died',({socketId}={})=>{if(socketId&&gSettings.blood===true)_remoteBlood(socketId);});
   socket.on('player_left',({socketId,silent})=>{const rp=remotePlayers[socketId];if(rp){if(gScene)gScene.remove(rp.group);if(!silent)addGMsg(`← ${rp.data.username} salió`,'sys');delete remotePlayers[socketId];}updateNetPill('🟢',`${Object.keys(remotePlayers).length+1} jugadores`);});
-  socket.on('game_chat',({socketId,username,text})=>{if(socketId!==socket.id){addGMsg(`${username}: ${text}`,'chat');playSfx('chat');}});
+  socket.on('game_chat',({socketId,userId,username,text})=>{if(socketId!==socket.id){addGMsg(`${username}: ${text}`,'chat',userId);playSfx('chat');}});
   socket.on('pong_res',ts=>{const ping=Date.now()-ts;if(_netPred)_netPred.setLead(Math.min(0.05,ping/4000));const pill=document.getElementById('g-net-pill');if(pill)pill.textContent=`🟢 ${Object.keys(remotePlayers).length+1}p · ${ping}ms`;});
   crixAppBindSocket(); teamBindSocket();
   if(!window._crixNetWake){window._crixNetWake=true;

@@ -4301,7 +4301,11 @@ app.post('/api/admin/users/:id/wrongful-ban', requireAuth, requireAdmin, (req, r
 // ── Chat de voz cifrado de las partidas (lo activa el creador; ver voice.js y crix-voice-core.js) ──
 const voice = require('./voice')({ io, getDB: () => DB, saveDB, log, rooms, roomKey, gameChannel, connSockets, isBlockedPair, persist, dataDir: path.dirname(persist.DATA_FILE) });
 app.get('/api/voice/config', (req, res) => res.json({ ok:true, enabled:voice.isReady(), publicKey:voice.isReady() ? voice.modPublicKey() : null }));
-require('./reports')(app, { onHide:(admin, map, mapId) => modRules.record('hide', admin, map.authorId, { mapId }), voice, getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
+require('./reports')(app, { chatOf:(reporterId, userId) => {
+  const meta = connSockets[onlineUsers[reporterId]?.socketId];
+  const room = meta?.mapId && rooms[roomKey(meta.mapId, meta.instanceId)];
+  return (room?.chat || []).filter(m => m.userId === userId).slice(-5).map(m => `[${m.time}] ${m.username}: ${m.text}`).join('\n');
+}, onHide:(admin, map, mapId) => modRules.record('hide', admin, map.authorId, { mapId }), voice, getDB: () => DB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility(type, id, hidden) {
   if (type === 'reply') return io.emit('post_updated', { id:String(id).split('|')[0], refetch:true });   // una respuesta del foro vive dentro de su post
   io.emit(type + (hidden ? '_deleted' : '_updated'), type === 'map' ? { mapId:id } : { id, refetch:true });
 } });
@@ -4740,7 +4744,7 @@ G('script_remote', (socket, data) => {
 
 G('game_chat', (socket, data) => {
     const meta = connSockets[socket.id]; if (!meta?.mapId||!data?.text) return;
-    const msg = { socketId:socket.id, username:meta.username, text:String(data.text).slice(0,200), type:'chat' };
+    const msg = { socketId:socket.id, userId:socket.data.user?.id || null, username:meta.username, text:String(data.text).slice(0,200), type:'chat' };
     const room = rooms[roomKey(meta.mapId, meta.instanceId)]; if (!room) return;
     room.chat.push({...msg, time:new Date().toISOString()});
     if (room.chat.length>100) room.chat.shift();

@@ -14,7 +14,7 @@ const MAX_OPEN_PER_USER = 20;
 const EVIDENCE_MAX_BYTES = 20 * 1048576;
 const EVIDENCE_TYPES = { 'image/png':'png', 'image/jpeg':'jpg', 'image/webp':'webp', 'image/gif':'gif', 'video/mp4':'mp4', 'video/webm':'webm', 'video/quicktime':'mov' };
 
-module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility, onHide }) {
+module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth, requireAdmin, hasMail, maskEmail, mailUser, onVisibility, onHide, chatOf }) {
   const all = () => { const DB = getDB(); return DB.reports || (DB.reports = {}); };
   function target(type, id) {
     const DB = getDB();
@@ -90,7 +90,7 @@ module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth,
     }
     const rid = 'rep_' + crypto.randomUUID();
     all()[rid] = { id:rid, type, targetId:id, authorId, label:label(type, t), reason,
-      detail:String(req.body?.detail || '').slice(0, 500), reporterId:req.user.id, reporterName:req.user.username, reporterEmail:(() => { const c = String(req.body?.contact || '').trim().slice(0, 200); return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(c) ? c : (hasMail(req.user) ? req.user.mail.address : ''); })(),
+      detail:[String(req.body?.detail || '').slice(0, 500), type === 'user' && chatOf?.(req.user.id, id) ? 'Chat de la partida (registrado por el servidor):\n' + chatOf(req.user.id, id) : ''].filter(Boolean).join('\n'), reporterId:req.user.id, reporterName:req.user.username, reporterEmail:(() => { const c = String(req.body?.contact || '').trim().slice(0, 200); return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(c) ? c : (hasMail(req.user) ? req.user.mail.address : ''); })(),
       status:'open', created:new Date().toISOString(), ...(chat ? { chat } : {}),
       ...(voiceRec ? { voice:{ mapId:voiceRec.mapId, instanceId:voiceRec.instanceId, uid:voiceRec.uid, frames:voiceRec.frames.length, spanMs:voiceRec.spanMs, from:voiceRec.from, to:voiceRec.to } } : {}),
       evidence: evidence ? { mime:evidence.mime, size:evidence.size } : undefined, emailed:false };
