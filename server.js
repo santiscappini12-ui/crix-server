@@ -3956,10 +3956,17 @@ app.delete('/api/videos/:id', (req, res) => {
 });
 
 // ── POSTS (Foros) ──
+// Imagen de un post: normal · sensible (media.sensitive: solo avisa) · +18 (media.adult: pornográfica, solo con edad verificada).
+// A quien no puede verla, el servidor NO le manda la imagen: recibe media sin `data` y con `locked`.
+function postForViewer(p, viewer) {
+  if (!p.media || !p.media.adult) return p;
+  if (canEnterAdult({ classification:{ adult:true, age:18 }, authorId:p.authorId }, viewer)) return p;
+  return { ...p, media:{ type:p.media.type, adult:true, locked:true } };
+}
 app.get('/api/posts', (req, res) => {
   const viewer = readSession(req);
   const seesAll = r => !r.modHidden || (viewer && (viewer.isAdmin || r.authorId === viewer.id));
-  res.json({ ok: true, posts:(DB.posts || []).filter(p => seesAll(p)).map(p => Array.isArray(p.replies) && p.replies.some(r => r.modHidden) ? { ...p, replies:p.replies.filter(seesAll) } : p) });
+  res.json({ ok: true, posts:(DB.posts || []).filter(p => seesAll(p)).map(p => Array.isArray(p.replies) && p.replies.some(r => r.modHidden) ? { ...p, replies:p.replies.filter(seesAll) } : p).map(p => postForViewer(p, viewer)) });
 });
 
 app.post('/api/posts', (req, res) => {
@@ -3974,7 +3981,14 @@ app.post('/api/posts', (req, res) => {
     if (!previous && rejectIfDeleted(res, 'posts', p.id)) return;
     if (previous && previous.authorId !== user.id && !user.isAdmin)
       return res.status(403).json({ ok:false, err:'No podés editar esta publicación' });
-    if (p.media && typeof p.media === 'object') p.media.sensitive = p.media.sensitive === true;   // marca de imagen sensible: solo true/false
+    // Un +18 ya publicado no se cambia desde el cliente (una copia bloqueada o vieja no debe pisarlo); solo un admin lo reclasifica.
+    if (previous?.media?.adult) p.media = previous.media;
+    else if (p.media && typeof p.media === 'object') {
+      p.media.adult = p.media.adult === true;
+      p.media.sensitive = !p.media.adult && p.media.sensitive === true;
+      delete p.media.locked;
+      if (p.media.adult && !isAgeVerified(user)) return ageRequired(res);
+    }
     const savedPost = { ...(previous || {}), ...p, authorId:previous?.authorId || user.id, authorName:previous?.authorName || user.username, privacy:'public' };
     if (previous?.modHidden) savedPost.modHidden = true; else delete savedPost.modHidden;
     if (index >= 0) DB.posts[index] = savedPost; else DB.posts.unshift(savedPost);
@@ -3986,6 +4000,18 @@ app.post('/api/posts', (req, res) => {
     }
     res.json({ ok: true });
   } catch(e) { res.json({ ok: false, err: e.message }); }
+});
+
+// Un moderador reclasifica la imagen de un post mal marcado: level = 'none' | 'sensitive' | 'adult'.
+app.post('/api/admin/posts/:id/media-level', requireAuth, requireAdmin, (req, res) => {
+  const p = (DB.posts || []).find(x => x.id === req.params.id);
+  if (!p || !p.media) return res.status(404).json({ ok:false, err:'La publicación no tiene imagen' });
+  const level = req.body?.level;
+  if (!['none', 'sensitive', 'adult'].includes(level)) return res.status(400).json({ ok:false, err:'Nivel inválido' });
+  p.media = { ...p.media, adult:level === 'adult', sensitive:level === 'sensitive' };
+  saveDB();
+  io.emit('post_updated', { id:p.id, refetch:true });
+  res.json({ ok:true });
 });
 
 app.delete('/api/posts/:id', (req, res) => {

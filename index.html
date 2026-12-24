@@ -7444,12 +7444,29 @@ function attachPostImage(e) {
   const file = e.target.files[0]; if (!file) return;
   const reader = new FileReader();
   reader.onload = ev => {
-    _postAttachment = { type: 'image', data: ev.target.result, sensitive: false };
+    _postAttachment = { type: 'image', data: ev.target.result, sensitive: false, adult: false };
     const prev = document.getElementById('compose-media-preview');
     prev.innerHTML = '<div style="position:relative;display:inline-block"><img src="' + ev.target.result + '" style="max-width:100%;max-height:200px;border-radius:8px;display:block"><button onclick="_postAttachment=null;document.getElementById(\'compose-media-preview\').innerHTML=\'\'" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.7);border:none;color:#fff;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px">✕</button></div>' +
-      '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" onchange="if(_postAttachment)_postAttachment.sensitive=this.checked"> 🔞 Marcar imagen como sensible (se verá difuminada)</label>';
+      '<select class="inp" style="margin-top:6px;font-size:12px" aria-label="Tipo de imagen" onchange="setPostMediaLevel(this)"><option value="none">Imagen normal</option><option value="sensitive">⚠️ Sensible (se difumina y avisa)</option><option value="adult">🔞 Pornográfica (solo +18 verificado)</option></select>';
   };
   reader.readAsDataURL(file); e.target.value = '';
+}
+async function setPostMediaLevel(sel) {
+  if (sel.value === 'adult' && !ageIsOk() && !(await ageGateModal('18+'))) sel.value = 'sensitive';
+  if (!_postAttachment) return;
+  _postAttachment.sensitive = sel.value === 'sensitive';
+  _postAttachment.adult = sel.value === 'adult';
+}
+async function postUnlock() {
+  if (!(await ageGateModal('18+'))) return;
+  const r = await apiRequest('/api/posts'); savePosts(keepFreshOwnPosts(r.posts || [])); renderForums();
+}
+async function setPostLevel(pid, level) {
+  if (!level) return;
+  try {
+    await apiRequest('/api/admin/posts/' + encodeURIComponent(pid) + '/media-level', { method:'POST', body:{ level } });
+    const r = await apiRequest('/api/posts'); savePosts(keepFreshOwnPosts(r.posts || [])); renderForums();
+  } catch (e) { showToast('No se pudo cambiar: ' + e.message); }
 }
 async function submitPost() {
   const ta = document.getElementById('compose-text');
@@ -7499,7 +7516,7 @@ function renderForums() {
     let displayText = esc(p.text||'');
     let mediaHtml = '';
     if (p.media && p.media.type === 'image') {
-      mediaHtml = postImageHtml(p);
+      mediaHtml = postImageHtml(p) + (isAdmin() ? '<select class="inp" style="margin-top:4px;font-size:11px;width:auto" aria-label="Reclasificar imagen" onchange="setPostLevel(\'' + p.id + '\',this.value)"><option value="">Moderar imagen…</option><option value="none">Normal</option><option value="sensitive">Sensible</option><option value="adult">+18</option></select>' : '');
     }
     return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;gap:12px;transition:border-color .15s" onmouseenter="this.style.borderColor=\'var(--acc)\'" onmouseleave="this.style.borderColor=\'var(--border)\'">' +
       '<div class="av-round" style="width:40px;height:40px;border-radius:50%;background:' + (profileAvatarSrc(authorProfile)?'transparent':(p.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;overflow:hidden;cursor:pointer" onclick="goTab(\'profile\',\'' + p.authorId + '\')">' + avatarInnerHtml(authorProfile) + '</div>' +
@@ -7535,12 +7552,14 @@ function renderForums() {
 const _postRevealed = new Set();
 function postImageHtml(p) {
   const m = p.media, plain = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in';
-  if (!m.sensitive) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
+  if (m.adult && (m.locked || !(ageIsOk() || p.authorId === ME.id)))
+    return '<div onclick="postUnlock()" style="margin-top:6px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);padding:32px 12px;text-align:center;cursor:pointer;font-size:13px;font-weight:700">🔞 Contenido +18<div style="font-weight:400;font-size:12px;margin-top:4px">Tocá para verificar tu edad</div></div>';
+  if (!m.sensitive && !m.adult) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
   if (!thumbBlurPref() || _postRevealed.has(p.id)) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
   const px = thumbBlurPx();
   return '<div onclick="postReveal(this,\'' + p.id + '\')" style="position:relative;overflow:hidden;border-radius:8px;margin-top:6px;max-height:400px;cursor:pointer">' +
     '<img src="' + m.data + '" style="max-width:100%;display:block;max-height:400px;width:100%;object-fit:cover;filter:blur(' + px + 'px);transform:scale(' + (1 + px / 120).toFixed(3) + ')">' +
-    '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:700;text-align:center;padding:8px"><span style="font-size:26px">🔞</span>Contenido sensible<span style="font-weight:400;font-size:12px">Tocá para ver</span></div></div>';
+    '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:rgba(0,0,0,.35);color:#fff;font-size:13px;font-weight:700;text-align:center;padding:8px"><span style="font-size:26px">' + (m.adult ? '🔞</span>Contenido +18' : '⚠️</span>Contenido sensible') + '<span style="font-weight:400;font-size:12px">Tocá para ver</span></div></div>';
 }
 function postReveal(box, pid) {
   _postRevealed.add(pid);
