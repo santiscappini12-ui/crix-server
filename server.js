@@ -3989,6 +3989,10 @@ app.post('/api/posts', (req, res) => {
       delete p.media.locked;
       if (p.media.adult && !isAgeVerified(user)) return ageRequired(res);
     }
+    // Un reenvío (el cliente vuelve a mandar sus posts al iniciar sesión) no pisa lo que ya manda el servidor:
+    // imagen y su nivel de moderación, likes, reposts y respuestas.
+    delete p.modLevel;   // solo lo pone la moderación
+    if (previous) for (const k of ['media', 'likes', 'reposts', 'replies']) delete p[k];
     const savedPost = { ...(previous || {}), ...p, authorId:previous?.authorId || user.id, authorName:previous?.authorName || user.username, privacy:'public' };
     if (previous?.modHidden) savedPost.modHidden = true; else delete savedPost.modHidden;
     if (index >= 0) DB.posts[index] = savedPost; else DB.posts.unshift(savedPost);
@@ -4003,13 +4007,15 @@ app.post('/api/posts', (req, res) => {
 });
 
 // Un moderador reclasifica la imagen de un post mal marcado: level = 'none' | 'sensitive' | 'adult'.
-app.post('/api/admin/posts/:id/media-level', requireAuth, requireAdmin, (req, res) => {
+app.post('/api/admin/posts/:id/media-level', requireAuth, requireAdmin, async (req, res) => {
+  try { await persist.pullFresh(0, 3000); } catch {}   // el post puede haberse creado en otra instancia
   const p = (DB.posts || []).find(x => x.id === req.params.id);
   if (!p || !p.media) return res.status(404).json({ ok:false, err:'La publicación no tiene imagen' });
   const level = req.body?.level;
   if (!['none', 'sensitive', 'adult'].includes(level)) return res.status(400).json({ ok:false, err:'Nivel inválido' });
   p.media = { ...p.media, adult:level === 'adult', sensitive:level === 'sensitive' };
-  saveDB();
+  p.modLevel = { level, at:Date.now() };   // la fusión entre instancias respeta la decisión más nueva
+  saveDBNow();
   io.emit('post_updated', { id:p.id, refetch:true });
   res.json({ ok:true });
 });

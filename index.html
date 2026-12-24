@@ -7516,7 +7516,7 @@ function renderForums() {
     let displayText = esc(p.text||'');
     let mediaHtml = '';
     if (p.media && p.media.type === 'image') {
-      mediaHtml = postImageHtml(p) + (isAdmin() ? '<select class="inp" style="margin-top:4px;font-size:11px;width:auto" aria-label="Reclasificar imagen" onchange="setPostLevel(\'' + p.id + '\',this.value)"><option value="">Moderar imagen…</option><option value="none">Normal</option><option value="sensitive">Sensible</option><option value="adult">+18</option></select>' : '');
+      mediaHtml = postImageHtml(p) + (isAdmin() ? '<select class="inp" style="margin-top:4px;font-size:11px;width:auto" aria-label="Reclasificar imagen" onchange="setPostLevel(\'' + p.id + '\',this.value)"><option value="none">Moderación: normal</option><option value="sensitive"' + (p.media.sensitive ? ' selected' : '') + '>Moderación: sensible</option><option value="adult"' + (p.media.adult ? ' selected' : '') + '>Moderación: +18</option></select>' : '');
     }
     return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;gap:12px;transition:border-color .15s" onmouseenter="this.style.borderColor=\'var(--acc)\'" onmouseleave="this.style.borderColor=\'var(--border)\'">' +
       '<div class="av-round" style="width:40px;height:40px;border-radius:50%;background:' + (profileAvatarSrc(authorProfile)?'transparent':(p.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;overflow:hidden;cursor:pointer" onclick="goTab(\'profile\',\'' + p.authorId + '\')">' + avatarInnerHtml(authorProfile) + '</div>' +

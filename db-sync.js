@@ -65,10 +65,17 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
       const base = Math.max((Number(l.views) || 0) - lv.length, (Number(r.views) || 0) - rv.length, 0);
       out.views = base + out.viewedBy.length;
     } else if (l.views !== undefined || r.views !== undefined) out.views = Math.max(Number(l.views) || 0, Number(r.views) || 0);
+    // Moderación de la imagen de un post: gana la decisión más nueva, aunque la otra copia tenga un like posterior.
+    const m = (Number(r.modLevel?.at) || 0) > (Number(l.modLevel?.at) || 0) ? r : l;
+    if (m.modLevel && m.media) { out.modLevel = m.modLevel; out.media = m.media; }
     return out;
   }
   function additiveDiffers(l, add) {
-    return Object.keys(add).some(k => k === 'views' ? (Number(l.views) || 0) !== add.views : (Array.isArray(l[k]) ? l[k].length : 0) !== add[k].length);
+    return Object.keys(add).some(k => {
+      if (k === 'modLevel') return (l.modLevel?.at || 0) !== add.modLevel.at;
+      if (k === 'media') return !!l.media?.adult !== !!add.media.adult || !!l.media?.sensitive !== !!add.media.sensitive;
+      return k === 'views' ? (Number(l.views) || 0) !== add.views : (Array.isArray(l[k]) ? l[k].length : 0) !== add[k].length;
+    });
   }
   const remember = (col, id, rec) => { cache.set(col + ':' + id, { sig: sigOf(rec, col), u: Number(rec._u) || 0 }); known[col].add(id); };
   let needsPush = false;   // la copia local era más nueva que la remota: hay que volver a subirla aunque no haya cambiado
