@@ -100,6 +100,23 @@ app.use((req, res, next) => {
   };
   next();
 });
+// ── Cabeceras de seguridad (HTTP Observatory) ──
+app.use((req, res, next) => {
+  const proto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
+  if (proto === 'http') return res.redirect(308, 'https://' + req.get('host') + req.originalUrl);
+  res.set({
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  // Nadie puede meter Crix en un iframe ajeno. /appfs queda afuera: las apps corren aisladas y enmarcan sus propias páginas.
+  // Sin script-src a propósito: los juegos de los creadores heredan esta política y necesitan sus scripts y fetch.
+  if (!req.path.startsWith('/appfs/')) res.set({
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+  });
+  next();
+});
 // Crix no está disponible en China (configurable con CRIX_BLOCKED_COUNTRIES). Va antes que cualquier otra ruta.
 const geoblock = require('./geoblock');
 app.use(geoblock.middleware((...a) => fetchJson(...a)));
@@ -1471,7 +1488,7 @@ function sendClientFile(req, res, file) {
 app.get('/', (req, res) => {
   // Una sola vez por navegador, pide que borre lo que ya tenía en el caché HTTP (archivos servidos antes con max-age/immutable).
   if (!/(?:^|;\s*)crix_cc=1(?:;|$)/.test(req.headers.cookie || '')) {
-    res.set({ 'Clear-Site-Data': '"cache"', 'Set-Cookie': 'crix_cc=1; Max-Age=31536000; Path=/; SameSite=Lax' });
+    res.set({ 'Clear-Site-Data': '"cache"', 'Set-Cookie': 'crix_cc=1; Max-Age=31536000; Path=/; SameSite=Lax; HttpOnly' + (/^https/.test(req.get('x-forwarded-proto') || req.protocol) ? '; Secure' : '') });
   }
   sendClientFile(req, res, path.join(__dirname, 'index.html'));
 });
