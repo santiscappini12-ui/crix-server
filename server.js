@@ -101,6 +101,7 @@ app.use((req, res, next) => {
   next();
 });
 // ── Cabeceras de seguridad (HTTP Observatory) ──
+const csp = require('./csp');
 app.use((req, res, next) => {
   const proto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
   if (proto === 'http') return res.redirect(308, 'https://' + req.get('host') + req.originalUrl);
@@ -110,13 +111,17 @@ app.use((req, res, next) => {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
   });
   // Nadie puede meter Crix en un iframe ajeno. /appfs queda afuera: las apps corren aisladas y enmarcan sus propias páginas.
-  // Sin script-src a propósito: los juegos de los creadores heredan esta política y necesitan sus scripts y fetch.
   if (!req.path.startsWith('/appfs/')) res.set({
     'X-Frame-Options': 'SAMEORIGIN',
     'Content-Security-Policy': "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
   });
+  if (req.path === '/' || req.path === '/index.html') res.set('Content-Security-Policy', csp.PAGE_CSP);
   next();
 });
+// Código de los creadores: en páginas propias, sin la política estricta de la interfaz.
+app.get('/game-frame', (req, res) => { res.set('Content-Security-Policy', APP_SANDBOX).type('html').send(csp.GAME_FRAME); });
+for (const [route, code] of [['/script-worker.js', csp.SCRIPT_WORKER], ['/syntax-worker.js', csp.SYNTAX_WORKER]])
+  app.get(route, (req, res) => { res.removeHeader('Content-Security-Policy'); res.type('application/javascript').send(code); });
 // Crix no está disponible en China (configurable con CRIX_BLOCKED_COUNTRIES). Va antes que cualquier otra ruta.
 const geoblock = require('./geoblock');
 app.use(geoblock.middleware((...a) => fetchJson(...a)));
