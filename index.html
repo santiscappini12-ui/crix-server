@@ -1061,10 +1061,12 @@ const CrixLoading = (() => {
       <div style="flex:1">
         <textarea id="compose-text" class="compose-ta" placeholder="¿Qué está pasando?" maxlength="280" oninput="updateCharCount(this)"></textarea>
         <div id="compose-media-preview" style="margin-top:6px"></div>
+        <div id="compose-extra-preview"></div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
       <label style="color:var(--acc);font-size:18px;cursor:pointer;padding:4px 6px;border-radius:6px">🖼<input type="file" id="compose-img" accept="image/*" style="display:none" onchange="attachPostImage(event)"></label>
+      <button type="button" onclick="openUploadVideo(true)" title="Subir un video" aria-label="Subir un video" style="background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px">🎬</button>
       <span style="font-size:11px;color:var(--text3);margin-left:auto" id="char-count">280</span>
       <button class="btn btn-p" style="font-size:12px;padding:6px 16px" onclick="submitPost()">Publicar</button>
     </div>
@@ -3392,7 +3394,7 @@ async function sendBanAppeal() {
     fail(e.message); btn.disabled = false; btn.textContent = 'Enviar apelación';
   }
 }
-function goTab(t, extra) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','crikets','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'crikets') window.CrikUI?.render(); if (t === 'profile') renderProfile(extra || ME.id); }
+function goTab(t, extra) { if (t !== 'forums') document.querySelectorAll('#post-list video').forEach(v => v.pause()); document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','crikets','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'crikets') window.CrikUI?.render(); if (t === 'profile') renderProfile(extra || ME.id); }
 // ═══ Pantalla "no encontrado": imagen del muñeco + texto explicativo debajo ═══
 // La imagen se baja UNA vez y se guarda en memoria (el servidor responde no-store, así que cada render la pedía de nuevo
 // y un fallo de red o un redibujado la dejaba rota hasta recargar). Si falla se reintenta sola.
@@ -7161,7 +7163,7 @@ function videoCardHtml(v) {
       (ME && v.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="crixReport(\'video\',\'' + v.id + '\')" title="Denunciar">🚩</button>' : '') +
       (canDel ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="deleteVideo(\'' + v.id + '\')" title="Borrar">🗑</button>' : '') +
       '</div>' +
-      '<div class="video-meta"><span>👁 ' + views + '</span><span>❤️ ' + likes + '</span></div>' +
+      '<div class="video-meta"><span>👁 ' + views + '</span><span>❤️ ' + likes + '</span>' + (ME && (v.privacy || 'public') === 'public' && v.classification ? '<button style="margin-left:auto;background:none;border:none;color:var(--text2);cursor:pointer;font-size:12px;padding:0" onclick="shareVideoToForum(\'' + v.id + '\')">🔁 Al foro</button>' : '') + '</div>' +
       (ME && v.authorId === ME.id && !v.classification ? '<button class="btn btn-p" style="font-size:12px;width:100%;margin:6px 0" onclick="event.stopPropagation();clsReclassifyVideo(\'' + v.id + '\')">🏷️ Clasificar (borrador)</button>' : '') +
       '<div class="video-author" style="display:flex;align-items:center;gap:5px" onclick="goTab(\'profile\',\'' + v.authorId + '\')">' + authAv(v.authorId, v.authorName, 18) + '<span>' + esc(v.authorName) + '</span></div>' +
       '</div></div>';
@@ -7208,6 +7210,7 @@ async function openVideoPlayer(vid) {
     (ME && v.authorId === ME.id ? '<button class="btn btn-g" onclick="openEditVideo(\'' + v.id + '\')">✏️ Editar datos</button>' : '') +
     (window.CrixOffline ? CrixOffline.button('video', v) : '') +
     '<button class="btn btn-g" onclick="crixShare(\'video\',\'' + v.id + '\')">🔗 Compartir</button>' +
+    '<button class="btn btn-g" onclick="shareVideoToForum(\'' + v.id + '\')">🔁 Al foro</button>' +
     '<button class="btn ' + (liked?'btn-red':'btn-g') + '" id="vp-like-btn" onclick="toggleVideoLike(\'' + v.id + '\')" >❤️ ' + (v.likes||[]).length + '</button>' +
     '</div>' +
     (v.desc ? '<div style="font-size:13px;color:var(--text2);line-height:1.6;background:var(--bg2);border-radius:10px;padding:12px;margin-bottom:14px">' + esc(v.desc) + '</div>' : '') +
@@ -7329,7 +7332,8 @@ async function confirmEditVideo() {
   closeModal('mo-upload-video'); uvSetMode(false); renderVideos(); showToast('✅ Datos del video guardados');
   if (document.getElementById('vp-views')) openVideoPlayer(id);
 }
-function openUploadVideo() {
+function openUploadVideo(forPost) {
+  _uvForPost = forPost === true;
   uvSetMode(false);
   _uvCls = null; _uvFileData = null; _uvFile = null; _uvThumb = null; document.getElementById('uv-file').value = ''; uvProgress(-1); clearVideoThumb(); document.getElementById('uv-thumb-level').value = '0';
   document.getElementById('uv-title').value = '';
@@ -7375,6 +7379,7 @@ async function confirmUploadVideo() {
   const title = document.getElementById('uv-title').value.trim();
   if (!title) { showToast('Poné un título'); return; }
   if (!_uvFile) { showToast('Seleccioná un video primero'); return; }
+  if (_uvForPost && document.getElementById('uv-privacy').value !== 'public') { showToast('Para publicarlo en el foro el video tiene que ser público'); return; }
   // El video se clasifica ENTERO antes de subirlo (cuestionario según tu país).
   const cls = await classifyMedia('video', _uvCls);
   if (!cls) { showToast(clsT('needBefore')); return; }
@@ -7416,7 +7421,9 @@ async function confirmUploadVideo() {
   const vids = getVideos();
   vids.push({ ...v, authorId: ME.id, authorName: ME.username, views: 0, likes: [], comments: [], data: '[data]', ready: true });
   saveVideos(vids); btn.disabled = false; uvProgress(-1);
-  closeModal('mo-upload-video'); showToast('¡Video publicado!'); openVideoPlayer(v.id);
+  closeModal('mo-upload-video');
+  if (_uvForPost) { _uvForPost = false; _postVideoId = v.id; goTab('forums'); focusComposer(); showToast('Video listo: tocá Publicar'); return; }
+  showToast('¡Video publicado!'); openVideoPlayer(v.id);
 }
 function initVideos() { renderVideos(); }
 // ══════════════════════════════════════════════════
@@ -7481,24 +7488,73 @@ async function setPostLevel(pid, level) {
 async function submitPost() {
   const ta = document.getElementById('compose-text');
   const text = (ta?.value||'').trim();
-  if (!text && !_postAttachment) { showToast('Escribí algo o adjuntá una imagen'); return; }
+  if (!text && !_postAttachment && !_postVideoId && !_postQuoteId) { showToast('Escribí algo o adjuntá una imagen o un video'); return; }
   if (text.length > 280) { showToast('Máximo 280 caracteres'); return; }
   const posts = getPosts();
   const post = {
     id: 'p'+Date.now(), authorId: ME.id, authorName: ME.username, authorColor: ME.color,
     text, media: _postAttachment || null, likes: [], reposts: [], replies: [],
+    ...(_postVideoId ? { videoId: _postVideoId } : {}), ...(_postQuoteId ? { repostOf: _postQuoteId } : {}),
     created: new Date().toISOString()
   };
   try { await apiRequest('/api/posts', { method:'POST', body:post }); }
   catch (err) { showToast('No se pudo publicar: ' + err.message); return; }
   posts.unshift(post); savePosts(posts);
   if (ta) ta.value = '';
-  _postAttachment = null;
+  _postAttachment = null; _postVideoId = null; _postQuoteId = null; renderComposeExtra();
   const prev = document.getElementById('compose-media-preview');
   if (prev) prev.innerHTML = '';
   updateCharCount(ta||{value:''});
   showToast('¡Post publicado!');
   renderForums();
+}
+// ── Repost con texto extra y videos en los foros ──
+let _postVideoId = null, _postQuoteId = null, _uvForPost = false;
+const repostCount = id => getPosts().filter(x => x.repostOf === id).length;
+function renderComposeExtra() {
+  const box = document.getElementById('compose-extra-preview'); if (!box) return;
+  const item = (label, clear) => '<div style="display:flex;gap:8px;align-items:center;margin-top:6px;border:1px solid var(--border);padding:8px;font-size:12px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + label + '</span><button type="button" onclick="' + clear + '" aria-label="Quitar" style="background:none;border:none;color:var(--text2);cursor:pointer">✕</button></div>';
+  const v = _postVideoId && getVideos().find(x => x.id === _postVideoId), q = _postQuoteId && getPosts().find(x => x.id === _postQuoteId);
+  box.innerHTML = (_postVideoId ? item('🎬 ' + esc(v ? v.title : 'Video'), '_postVideoId=null;renderComposeExtra()') : '') +
+    (_postQuoteId ? item('🔁 ' + esc(q ? q.authorName + ': ' + (q.text || (q.videoId ? '🎬 Video' : '🖼 Imagen')) : 'Publicación'), '_postQuoteId=null;renderComposeExtra()') : '');
+}
+function focusComposer() {
+  renderComposeExtra();
+  const ta = document.getElementById('compose-text'); if (ta) { ta.scrollIntoView({ block:'center', behavior:'smooth' }); ta.focus({ preventScroll:true }); }
+}
+function repostPost(pid) {
+  let p = getPosts().find(x => x.id === pid); if (!p) return;
+  if (p.repostOf && !p.text && !p.media && !p.videoId) p = getPosts().find(x => x.id === p.repostOf) || p;
+  _postQuoteId = p.id; focusComposer();
+}
+function shareVideoToForum(vid) {
+  const v = getVideos().find(x => x.id === vid); if (!v) return;
+  if ((v.privacy || 'public') !== 'public' || !v.classification) { showToast('Solo se pueden publicar en el foro videos públicos y clasificados'); return; }
+  _postVideoId = vid; goTab('forums'); focusComposer();
+}
+function forumVideoHtml(key, vid) {
+  const v = getVideos().find(x => x.id === vid);
+  if (!v) return '<div style="margin-top:6px;border:1px solid var(--border);padding:16px;font-size:12px;color:var(--text3);text-align:center">🎬 Este video no está disponible</div>';
+  return '<div data-fv="' + esc(key + '|' + vid) + '" style="margin-top:6px"><div class="video-thumb" style="cursor:pointer" onclick="playForumVideo(this,\'' + v.id + '\')">' + videoThumbHtml(v) + '<div class="video-play-ov"><div class="video-play-btn">▶</div></div></div>' +
+    '<div style="font-size:12px;font-weight:700;margin-top:4px;cursor:pointer" onclick="openVideoPlayer(\'' + v.id + '\')">' + esc(v.title) + clsBadge(v, !!ME && v.authorId === ME.id) + '</div></div>';
+}
+async function playForumVideo(el, vid) {
+  const v = getVideos().find(x => x.id === vid); if (!v || !(await clsAdultGate(v))) return;
+  const box = el.closest('[data-fv]'); if (!box || !box.isConnected) return openVideoPlayer(vid);
+  const player = document.createElement('video');
+  player.controls = true; player.autoplay = true; player.playsInline = true; player.src = videoStreamUrl(v);
+  player.style.cssText = 'width:100%;max-height:400px;background:#000;display:block';
+  player.onerror = () => showToast('No se pudo reproducir este video');
+  el.replaceWith(player);
+  apiRequest('/api/videos/' + encodeURIComponent(vid) + '/view', { method:'POST', body:{} }).catch(() => {});
+}
+function quotedPostHtml(p) {
+  const q = getPosts().find(x => x.id === p.repostOf);
+  const open = '<div style="margin-top:8px;border:1px solid var(--border);padding:10px">';
+  if (!q || isBlocked(q.authorId)) return open + '<span style="font-size:12px;color:var(--text3)">🔁 La publicación original no está disponible</span></div>';
+  return open + '<div style="font-size:12px;font-weight:700;cursor:pointer" onclick="goTab(\'profile\',\'' + q.authorId + '\')">🔁 ' + esc(q.authorName) + ' <span style="font-weight:400;color:var(--text3)">· ' + timeAgo(q.created) + '</span></div>' +
+    '<div style="font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word">' + esc(q.text || '') + '</div>' +
+    (q.media && q.media.type === 'image' ? postImageHtml(q) : '') + (q.videoId ? forumVideoHtml(p.id, q.videoId) : '') + '</div>';
 }
 function forumFilter(f, el) {
   _forumFilter = f;
@@ -7510,7 +7566,7 @@ function renderForums() {
   const el = document.getElementById('post-list'); if (!el) return;
   let posts = getPosts().filter(p => !isBlocked(p.authorId));
   if (_forumFilter === 'trending') {
-    posts = [...posts].sort((a,b) => ((b.likes||[]).length+(b.reposts||[]).length+(b.replies||[]).length) - ((a.likes||[]).length+(a.reposts||[]).length+(a.replies||[]).length));
+    posts = [...posts].sort((a,b) => ((b.likes||[]).length+repostCount(b.id)+(b.replies||[]).length) - ((a.likes||[]).length+repostCount(a.id)+(a.replies||[]).length));
   } else if (_forumFilter === 'mine') {
     posts = posts.filter(p => p.authorId === ME.id);
   }
@@ -7518,6 +7574,7 @@ function renderForums() {
     el.innerHTML = '<div style="color:var(--text3);font-size:13px;padding:20px 0;text-align:center">Sin posts todavía. ¡Sé el primero!</div>';
     return;
   }
+  const playing = [...el.querySelectorAll('[data-fv]')].filter(b => b.querySelector('video'));
   el.innerHTML = posts.map(p => {
     const liked = (p.likes||[]).includes(ME.id);
     const canDel = ME && (p.authorId === ME.id || isAdmin());
@@ -7539,9 +7596,12 @@ function renderForums() {
       '</div>' +
       '<div style="font-size:14px;color:var(--text);line-height:1.5;white-space:pre-wrap;word-break:break-word">' + displayText + '</div>' +
       mediaHtml +
+      (p.videoId ? forumVideoHtml(p.id, p.videoId) : '') +
+      (p.repostOf ? quotedPostHtml(p) : '') +
       '<div style="display:flex;gap:20px;margin-top:10px">' +
       '<button style="background:none;border:none;color:' + (liked?'var(--red)':'var(--text2)') + ';font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="likePost(\'' + p.id + '\')" id="like-' + p.id + '">' + (liked?'❤️':'🤍') + ' ' + (p.likes||[]).length + '</button>' +
       '<button style="background:none;border:none;color:var(--text2);font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="openReply(\'' + p.id + '\')">💬 ' + visReplies.length + '</button>' +
+      '<button style="background:none;border:none;color:var(--text2);font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="repostPost(\'' + p.id + '\')" title="Repostear" aria-label="Repostear">🔁 ' + repostCount(p.id) + '</button>' +
       '</div>' +
       (visReplies.length > 0 ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +
       visReplies.slice(-2).map(r => {
@@ -7556,6 +7616,7 @@ function renderForums() {
       '</div>' +
       '</div></div>';
   }).join('');
+  for (const old of playing) { const slot = [...el.querySelectorAll('[data-fv]')].find(b => b.dataset.fv === old.dataset.fv); if (slot) slot.replaceWith(old); }
 }
 // Imagen de un post. Si está marcada como sensible, todos la ven difuminada y la pueden tocar para verla; solo se ve directa, sin difuminar,
 // si en Configuración desactivaste "Difuminar miniaturas sensibles" (cualquiera lo puede activar y desactivar).
@@ -8609,6 +8670,7 @@ function rerenderLiveScreens(kind) {
       refreshOpenGamePage(); refreshStudioAssets();
     } else if (kind === 'videos') {
       if (_screenActive('s-videos')) renderVideos();
+      if (_screenActive('s-forums')) renderForumsKeepDrafts();
       refreshOpenVideoPlayer();
     } else if (kind === 'posts') {
       if (_screenActive('s-forums')) renderForumsKeepDrafts();
@@ -12823,6 +12885,7 @@ const BLOCK = {
   openConvWith:'Iniciá sesión para chatear.', sendMsg:'Iniciá sesión para chatear.', startCall:'Iniciá sesión para chatear.',
   submitPost:'Iniciá sesión para publicar.', attachPostImage:'Iniciá sesión para publicar.',
   submitVideoComment:'Iniciá sesión para comentar.',
+  repostPost:'Iniciá sesión para repostear.', shareVideoToForum:'Iniciá sesión para publicar en el foro.',
   openUploadVideo:'Iniciá sesión para subir videos.', confirmUploadVideo:'Iniciá sesión para subir videos.', uploadVideoFile:'Iniciá sesión para subir videos.', uploadVideoFileWhole:'Iniciá sesión para subir videos.'
 };
 function gate(msg) { document.getElementById('gate-msg').textContent = msg || 'Iniciá sesión para usar esta función.'; openModal('mo-guest-gate'); }

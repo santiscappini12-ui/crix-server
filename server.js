@@ -3991,7 +3991,7 @@ app.get('/api/posts', (req, res) => {
   res.json({ ok: true, posts:(DB.posts || []).filter(p => seesAll(p)).map(p => Array.isArray(p.replies) && p.replies.some(r => r.modHidden) ? { ...p, replies:p.replies.filter(seesAll) } : p).map(p => postForViewer(p, viewer)) });
 });
 
-app.post('/api/posts', (req, res) => {
+app.post('/api/posts', async (req, res) => {
   try {
     const user = readSession(req);
     if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para publicar' });
@@ -4014,13 +4014,34 @@ app.post('/api/posts', (req, res) => {
     // Un reenvío (el cliente vuelve a mandar sus posts al iniciar sesión) no pisa lo que ya manda el servidor:
     // imagen y su nivel de moderación, likes, reposts y respuestas.
     delete p.modLevel;   // solo lo pone la moderación
-    if (previous) for (const k of ['media', 'likes', 'reposts', 'replies']) delete p[k];
+    // Repost con texto extra (repostOf) y video adjunto (videoId): se fijan al publicar y después no cambian.
+    let quoted = null;
+    if (previous) for (const k of ['media', 'likes', 'reposts', 'replies', 'repostOf', 'videoId']) delete p[k];
+    else {
+      if (p.repostOf) {
+        const find = id => DB.posts.find(x => x.id === id && !x.modHidden);
+        if (!find(String(p.repostOf))) { try { await persist.pullFresh(0, 3000); } catch {} }
+        quoted = find(String(p.repostOf));
+        if (quoted && quoted.repostOf && !quoted.text && !quoted.media && !quoted.videoId) quoted = find(quoted.repostOf);   // repost vacío: se cita el original
+        if (!quoted) return res.status(404).json({ ok:false, err:'La publicación que querés repostear ya no está' });
+        if (isBlockedPair(user.id, quoted.authorId)) return res.status(403).json({ ok:false, err:'No podés repostear esta publicación' });
+        p.repostOf = quoted.id;
+      } else delete p.repostOf;
+      if (p.videoId) {
+        const video = await findVideoFresh(String(p.videoId));
+        if (!video || !videoIsPublic(video) || video.ready === false) return res.status(400).json({ ok:false, err:'Ese video no está disponible: tiene que ser público y estar clasificado' });
+        p.videoId = video.id;
+      } else delete p.videoId;
+      if (!String(p.text || '').trim() && !p.media && !p.videoId && !p.repostOf) return res.status(400).json({ ok:false, err:'La publicación está vacía' });
+      p.likes = []; p.reposts = []; p.replies = [];
+    }
     const savedPost = { ...(previous || {}), ...p, authorId:previous?.authorId || user.id, authorName:previous?.authorName || user.username, privacy:'public' };
     if (previous?.modHidden) savedPost.modHidden = true; else delete savedPost.modHidden;
     if (index >= 0) DB.posts[index] = savedPost; else DB.posts.unshift(savedPost);
     if (previous) saveDB(); else saveDBNow();   // un post nuevo se guarda ya (con la demora normal, un reinicio o la otra instancia lo perdían de vista)
     if (previous) io.emit('post_updated', { id: savedPost.id, refetch:true });   // edición: sin aviso de "nuevo post"
     else {
+      if (quoted && quoted.authorId !== user.id) notifyActivity(quoted.authorId, { kind:'post', id:savedPost.id, from:user.id, fromName:user.username, title:'🔁 ' + user.username + ' reposteó tu publicación', body:savedPost.text || quoted.text || '', tag:'repost-' + savedPost.id });
       io.emit('new_post', { id: savedPost.id, authorId: savedPost.authorId, authorName: savedPost.authorName, text: (savedPost.text||'').substring(0,100) });
       for (const u of audienceOf(savedPost.authorId)) notifyActivity(u.id, { kind:'post', id:savedPost.id, from:savedPost.authorId, fromName:savedPost.authorName, title:'📝 ' + savedPost.authorName + ' publicó en el foro', body:savedPost.text || savedPost.title }, { noSocket:true });
     }
