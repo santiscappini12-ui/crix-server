@@ -11931,6 +11931,7 @@ function stuAddSound(folderId) {
     <div class="set-note" style="margin-top:6px">Tip: en el juego, F3 muestra FPS y rendimiento.</div>
   </div>
   <div class="field-grp"><label class="field-lbl">Sin conexión</label><div class="set-note" style="margin-bottom:8px">Juegos, apps, videos y accesorios que descargaste para usar sin internet.</div><button class="btn btn-g" onclick="closeModal('mo-settings');CrixOffline.openManager()">📥 Mis descargas</button></div>
+  <div class="field-grp"><label class="field-lbl">Sobre Crix</label><button class="btn btn-g" onclick="closeModal('mo-settings');openModal('mo-about')">❓ ¿Qué es Crix?</button></div>
   <div class="field-grp"><label class="field-lbl">Reglas de uso</label><button class="btn btn-g" onclick="closeModal('mo-settings');crixShowRules()">📜 Leer las reglas</button></div>
   <div class="field-grp"><label class="field-lbl">Comunidad</label><div class="set-note" style="margin-bottom:8px">Seguinos para enterarte de las novedades de Crix.</div>
     <a class="btn btn-g" href="https://youtube.com/@crix-plataform?si=pV-PkIpShZ3EkXMk" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">▶️ YouTube de Crix</a>
@@ -11939,6 +11940,21 @@ function stuAddSound(folderId) {
   <div class="field-grp"><label class="field-lbl">Usuarios bloqueados</label><div id="set-blocked"></div></div>
   <div class="field-grp"><label class="field-lbl">Cuenta</label><div id="set-account"></div></div>
   <div class="mo-btns"><button class="btn btn-g" onclick="closeModal('mo-settings')">Cerrar</button></div>
+</div>
+</div>
+<!-- ═══ ¿QUÉ ES CRIX? ═══ -->
+<div class="mo-overlay" id="mo-about">
+<div class="mo-box" style="width:min(640px,94vw);max-width:94vw;max-height:88vh;overflow-y:auto">
+  <h3>¿Qué es Crix?</h3>
+  <img src="/que-es-crix.jpg" alt="Avatares de Crix en el cielo: uno en un globo aerostático, otros volando con propulsores y con globos, junto al logo de Crix" width="1200" height="800" loading="lazy" style="display:block;width:100%;height:auto;margin-bottom:12px">
+  <div style="font-size:14px;line-height:1.6;color:var(--text2)">
+    <p style="margin:0 0 10px">Crix es una plataforma para jugar, crear y juntarte con gente, con tu propio avatar.</p>
+    <p style="margin:0 0 10px"><b style="color:var(--text)">Jugar:</b> entrás a juegos y apps hechos por la comunidad y podés unirte a otras personas que estén jugando.</p>
+    <p style="margin:0 0 10px"><b style="color:var(--text)">Crear:</b> con Crix Hub armás tus juegos en 3D, les ponés scripts y los publicás.</p>
+    <p style="margin:0 0 10px"><b style="color:var(--text)">Compartir:</b> subís videos y publicás en los foros.</p>
+    <p style="margin:0"><b style="color:var(--text)">Hablar:</b> tenés chat privado cifrado de extremo a extremo, y llamadas de voz y video.</p>
+  </div>
+  <div class="mo-btns"><button class="btn btn-p" onclick="closeModal('mo-about')">Cerrar</button></div>
 </div>
 </div>
 <!-- ═══ API DE CLASIFICACIÓN (para usar fuera de Crix) ═══ -->
