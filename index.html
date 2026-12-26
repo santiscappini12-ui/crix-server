@@ -567,7 +567,7 @@ body.nav-hidden #nav-toggle:hover{opacity:1;}
 #nav-login-btn{display:none;font-size:12px;padding:6px 12px;white-space:nowrap;}
 .set-note{font-size:13px;color:var(--text2);margin-bottom:10px;line-height:1.5;}
 .set-note b{color:var(--text);}
-body.is-guest .nav-tabs .nav-tab:nth-child(n+5){display:none;}
+body.is-guest .nav-tabs .nav-tab:nth-child(n+6){display:none;}
 body.is-guest .notif-wrap{display:none;}
 body.is-guest [onclick*="createNewGame"],body.is-guest [onclick*="createNewApp"],body.is-guest [onclick*="openUploadVideo"]{display:none!important;}
 /* ═══ Clasificación de medios ═══ */
@@ -741,6 +741,7 @@ window.CrixSplash = (() => {
     <button class="nav-tab" onclick="goTab('discover')">🔭 Descubrir</button>
     <button class="nav-tab" onclick="goTab('videos')">🎬 Videos</button>
     <button class="nav-tab" onclick="goTab('forums')">💬 Foros</button>
+    <button class="nav-tab" onclick="goTab('devforum')">🛠 Creadores</button>
     <button class="nav-tab" onclick="goTab('news')">📰 Crix York Times<span id="news-badge" style="display:none;background:var(--red);color:#fff;font-size:9px;padding:1px 5px;margin-left:5px"></span></button>
     <button class="nav-tab" onclick="goTab('studio')">🧰 Crix Hub</button>
     <button class="nav-tab" onclick="goTab('msg')">💬 Chat</button>
@@ -1065,7 +1066,7 @@ const CrixLoading = (() => {
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
-      <label style="color:var(--acc);font-size:18px;cursor:pointer;padding:4px 6px;border-radius:6px">🖼<input type="file" id="compose-img" accept="image/*" style="display:none" onchange="attachPostImage(event)"></label>
+      <label title="Adjuntar archivos" style="color:var(--acc);font-size:18px;cursor:pointer;padding:4px 6px">📎<input type="file" id="compose-img" multiple aria-label="Adjuntar archivos" style="display:none" onchange="addPostFiles(event)"></label>
       <button type="button" onclick="openUploadVideo(true)" title="Subir un video" aria-label="Subir un video" style="background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px">🎬</button>
       <span style="font-size:11px;color:var(--text3);margin-left:auto" id="char-count">280</span>
       <button class="btn btn-p" style="font-size:12px;padding:6px 16px" onclick="submitPost()">Publicar</button>
@@ -1079,6 +1080,7 @@ const CrixLoading = (() => {
   <div id="post-list" class="post-list"></div>
 </div></div>
 </div>
+<div id="s-devforum" class="screen"><div class="page"><div class="page-inner" id="devforum-root"></div></div></div>
 <div class="mo-overlay" id="mo-upload-video">
 <div class="mo-box">
   <h3>🎬 Subir Video</h3>
@@ -1510,6 +1512,7 @@ const CrixLoading = (() => {
 <script src="/crikets-ui.js" defer></script>
 <script src="/crix-voice-core.js"></script>
 <script src="/crix-voice.js"></script>
+<script src="/crix-forum.js"></script>
 <script>
 // Copia de world-physics.js (el mismo motor que usa el servidor). Se usa cuando el juego corre sin servidor (prueba desde el Studio).
 window.CrixWorldPhysics=(function(){const module={exports:{}};
@@ -3394,7 +3397,7 @@ async function sendBanAppeal() {
     fail(e.message); btn.disabled = false; btn.textContent = 'Enviar apelación';
   }
 }
-function goTab(t, extra) { if (t !== 'forums') document.querySelectorAll('#post-list video').forEach(v => v.pause()); document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','news','studio','msg','crikets','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'crikets') window.CrikUI?.render(); if (t === 'profile') renderProfile(extra || ME.id); }
+function goTab(t, extra) { if (t !== 'forums') document.querySelectorAll('#post-list video, #post-list audio').forEach(v => v.pause()); if (t !== 'devforum') document.querySelectorAll('#s-devforum video, #s-devforum audio').forEach(v => v.pause()); if (t === 'devforum') setTimeout(() => window.CrixForum.render(), 0); document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); const el = document.getElementById('s-' + t); if (el) el.classList.add('active'); document.querySelectorAll('.nav-tab').forEach((b, i) => { const tabs=['home','discover','videos','forums','devforum','news','studio','msg','crikets','profile']; b.classList.toggle('active', tabs[i] === t); }); if (t === 'home') renderHome(); if (t === 'discover') renderDiscover(); if (t === 'studio') initStudio(); if (t === 'videos') initVideos(); if (t === 'forums') initForums(); if (t === 'news') { renderNews(); newsRefresh(); } if (t === 'msg') loadConvList(); if (t === 'crikets') window.CrikUI?.render(); if (t === 'profile') renderProfile(extra || ME.id); }
 // ═══ Pantalla "no encontrado": imagen del muñeco + texto explicativo debajo ═══
 // La imagen se baja UNA vez y se guarda en memoria (el servidor responde no-store, así que cada render la pedía de nuevo
 // y un fallo de red o un redibujado la dejaba rota hasta recargar). Si falla se reintenta sola.
@@ -7104,6 +7107,38 @@ else { DB.del('session'); document.getElementById('s-auth').classList.add('activ
 document.getElementById('a-p').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
 document.getElementById('r-p2').addEventListener('keydown', e => { if(e.key==='Enter') doRegister(); });
 document.getElementById('nav-search-inp').addEventListener('keydown', e => { if(e.key==='Enter') doSearch(e.target.value); });
+// ❤️ / 👎: deja la copia local y los botones como dice el servidor.
+function crixReaction(type, id, r) {
+  const set = (list, on) => on ? [...new Set([...(list || []), ME.id])] : (list || []).filter(x => x !== ME.id);
+  const paint = (el, on, icon, n) => { if (el) { el.className = 'btn ' + (on ? 'btn-red' : 'btn-g'); el.textContent = icon + ' ' + n; } };
+  if (type === 'map') {
+    const maps = getMaps(), m = maps[id];
+    if (m) { m.likes = r.likes; m.dislikes = r.dislikes; m.dislikedBy = set(m.dislikedBy, r.disliked); DB.set('maps', maps); }
+    ME.liked = r.liked ? [...new Set([...(ME.liked || []), id])] : (ME.liked || []).filter(x => x !== id); saveMe();
+    paint(document.getElementById('gp-like-btn'), r.liked, r.liked ? '❤️' : '🤍', r.likes);
+    paint(document.getElementById('gp-dislike-btn'), r.disliked, '👎', r.dislikes);
+    return;
+  }
+  const items = type === 'video' ? getVideos() : getPosts(), x = items.find(i => i.id === id);
+  if (x) {
+    x.likes = set(x.likes, r.liked); x.dislikes = set(x.dislikes, r.disliked);
+    DB.set(type === 'video' ? 'crix_videos' : 'crix_posts', items);
+  }
+  if (type === 'video') {
+    paint(document.getElementById('vp-like-btn'), r.liked, '❤️', r.likes);
+    paint(document.getElementById('vp-dislike-btn'), r.disliked, '👎', r.dislikes);
+    const a = document.getElementById('vp-likes'), b = document.getElementById('vp-dislikes');
+    if (a) a.textContent = '❤️ ' + r.likes; if (b) b.textContent = '👎 ' + r.dislikes;
+  } else {
+    const a = document.getElementById('like-' + id), b = document.getElementById('dislike-' + id);
+    if (a) { a.textContent = (r.liked ? '❤️ ' : '🤍 ') + r.likes; a.style.color = r.liked ? 'var(--red)' : 'var(--text2)'; }
+    if (b) { b.textContent = '👎 ' + r.dislikes; b.style.color = r.disliked ? 'var(--red)' : 'var(--text2)'; }
+  }
+}
+function crixDislike(type, id) {
+  apiRequest('/api/' + type + 's/' + encodeURIComponent(id) + '/dislike', { method:'POST', body:{} })
+    .then(r => crixReaction(type, id, r)).catch(err => showToast(err.message));
+}
 function toggleLike(mapId, btn) {
   const maps = getMaps(); const m = maps[mapId]; if (!m) return;
   ME.liked = ME.liked || [];
@@ -7112,8 +7147,7 @@ function toggleLike(mapId, btn) {
   else { ME.liked.splice(idx,1); m.likes = Math.max(0,(m.likes||1)-1); btn.innerHTML = '🤍 '+m.likes; btn.className = 'btn btn-g'; }
   setMaps(maps); saveMe();
   apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/like', { method:'POST', body:{} }).then(result => {
-    const current = getMaps(); if (current[mapId]) { current[mapId].likes = result.likes; DB.set('maps', current); }
-    if (btn) { btn.innerHTML = (result.liked?'❤️ ':'🤍 ') + result.likes; btn.className = 'btn ' + (result.liked?'btn-red':'btn-g'); }
+    crixReaction('map', mapId, result);
   }).catch(err => showToast(err.message));
 }
 // ══════════════════════════════════════════════════
@@ -7163,7 +7197,7 @@ function videoCardHtml(v) {
       (ME && v.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="crixReport(\'video\',\'' + v.id + '\')" title="Denunciar">🚩</button>' : '') +
       (canDel ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:2px 4px;flex-shrink:0" onclick="deleteVideo(\'' + v.id + '\')" title="Borrar">🗑</button>' : '') +
       '</div>' +
-      '<div class="video-meta"><span>👁 ' + views + '</span><span>❤️ ' + likes + '</span>' + (ME && (v.privacy || 'public') === 'public' && v.classification ? '<button style="margin-left:auto;background:none;border:none;color:var(--text2);cursor:pointer;font-size:12px;padding:0" onclick="shareVideoToForum(\'' + v.id + '\')">🔁 Al foro</button>' : '') + '</div>' +
+      '<div class="video-meta"><span>👁 ' + views + '</span><span>❤️ ' + likes + '</span><span>👎 ' + (v.dislikes || []).length + '</span>' + (ME && (v.privacy || 'public') === 'public' && v.classification ? '<button style="margin-left:auto;background:none;border:none;color:var(--text2);cursor:pointer;font-size:12px;padding:0" onclick="shareVideoToForum(\'' + v.id + '\')">🔁 Al foro</button>' : '') + '</div>' +
       (ME && v.authorId === ME.id && !v.classification ? '<button class="btn btn-p" style="font-size:12px;width:100%;margin:6px 0" onclick="event.stopPropagation();clsReclassifyVideo(\'' + v.id + '\')">🏷️ Clasificar (borrador)</button>' : '') +
       '<div class="video-author" style="display:flex;align-items:center;gap:5px" onclick="goTab(\'profile\',\'' + v.authorId + '\')">' + authAv(v.authorId, v.authorName, 18) + '<span>' + esc(v.authorName) + '</span></div>' +
       '</div></div>';
@@ -7201,7 +7235,7 @@ async function openVideoPlayer(vid) {
     '</div>' +
     '<div style="font-family:var(--display);font-size:20px;font-weight:800;margin-bottom:8px">' + esc(v.title) + '</div>' +
     '<div style="display:flex;gap:16px;font-size:12px;color:var(--text2);margin-bottom:12px">' +
-    '<span id="vp-views">👁 ' + v.views + ' vistas</span><span id="vp-likes">❤️ ' + (v.likes||[]).length + '</span><span>🕒 ' + dateStr(v.created) + '</span>' + clsBadge(v, !!ME && v.authorId === ME.id) +
+    '<span id="vp-views">👁 ' + v.views + ' vistas</span><span id="vp-likes">❤️ ' + (v.likes||[]).length + '</span><span id="vp-dislikes">👎 ' + (v.dislikes||[]).length + '</span><span>🕒 ' + dateStr(v.created) + '</span>' + clsBadge(v, !!ME && v.authorId === ME.id) +
     '</div>' +
     (ME && v.authorId === ME.id && !v.classification ? '<div style="font-size:12px;color:var(--text2);margin-bottom:10px">' + esc(clsT('draft')) + ' <button class="btn btn-p" style="font-size:12px" onclick="clsReclassifyVideo(\'' + v.id + '\')">🏷️ ' + esc(clsT('classify')) + '</button></div>' : '') +
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border)">' +
@@ -7212,6 +7246,7 @@ async function openVideoPlayer(vid) {
     '<button class="btn btn-g" onclick="crixShare(\'video\',\'' + v.id + '\')">🔗 Compartir</button>' +
     '<button class="btn btn-g" onclick="shareVideoToForum(\'' + v.id + '\')">🔁 Al foro</button>' +
     '<button class="btn ' + (liked?'btn-red':'btn-g') + '" id="vp-like-btn" onclick="toggleVideoLike(\'' + v.id + '\')" >❤️ ' + (v.likes||[]).length + '</button>' +
+    '<button class="btn ' + ((v.dislikes||[]).includes(ME.id)?'btn-red':'btn-g') + '" id="vp-dislike-btn" title="No me gusta" onclick="crixDislike(\'video\',\'' + v.id + '\')">👎 ' + (v.dislikes||[]).length + '</button>' +
     '</div>' +
     (v.desc ? '<div style="font-size:13px;color:var(--text2);line-height:1.6;background:var(--bg2);border-radius:10px;padding:12px;margin-bottom:14px">' + esc(v.desc) + '</div>' : '') +
     '<div style="font-weight:800;margin-bottom:10px">Comentarios</div>' +
@@ -7233,9 +7268,7 @@ function toggleVideoLike(vid) {
   if (idx === -1) v.likes.push(ME.id); else v.likes.splice(idx,1);
   saveVideos(vids);
   apiRequest('/api/videos/' + encodeURIComponent(vid) + '/like', { method:'POST', body:{} }).then(result => {
-    const latest = getVideos(); const item = latest.find(video => video.id === vid);
-    if (item) { item.likes = item.likes || []; const current = item.likes.indexOf(ME.id); if (result.liked && current < 0) item.likes.push(ME.id); if (!result.liked && current >= 0) item.likes.splice(current,1); DB.set('crix_videos', latest); }
-    const likeButton = document.getElementById('vp-like-btn'); if (likeButton) { likeButton.className = 'btn ' + (result.liked?'btn-red':'btn-g'); likeButton.textContent = '❤️ ' + result.likes; }
+    crixReaction('video', vid, result);
   }).catch(err => showToast(err.message));
   const liked = v.likes.includes(ME.id);
   const btn = document.getElementById('vp-like-btn');
@@ -7430,7 +7463,6 @@ function initVideos() { renderVideos(); }
 // SISTEMA DE FOROS
 // ══════════════════════════════════════════════════
 let _forumFilter = 'all';
-let _postAttachment = null;
 function getPosts() { const p = DB.get('crix_posts'); return Array.isArray(p) ? p : []; }
 // Un post recién subido puede tardar unos segundos en aparecer en la lista del servidor (se guarda con demora y, con varias
 // instancias, otra puede responder antes de tenerlo). Antes cualquier recarga de la lista pisaba la copia local y el post
@@ -7457,23 +7489,7 @@ function updateCharCount(ta) {
   const el = document.getElementById('char-count');
   if (el) { el.textContent = rem; el.style.color = rem < 20 ? 'var(--red)' : 'var(--text3)'; }
 }
-function attachPostImage(e) {
-  const file = e.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => {
-    _postAttachment = { type: 'image', data: ev.target.result, sensitive: false, adult: false };
-    const prev = document.getElementById('compose-media-preview');
-    prev.innerHTML = '<div style="position:relative;display:inline-block"><img src="' + ev.target.result + '" style="max-width:100%;max-height:200px;border-radius:8px;display:block"><button onclick="_postAttachment=null;document.getElementById(\'compose-media-preview\').innerHTML=\'\'" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.7);border:none;color:#fff;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px">✕</button></div>' +
-      '<select class="inp" style="margin-top:6px;font-size:12px" aria-label="Tipo de imagen" onchange="setPostMediaLevel(this)"><option value="none">Imagen normal</option><option value="sensitive">⚠️ Sensible (se difumina y avisa)</option><option value="adult">🔞 Pornográfica (solo +18 verificado)</option></select>';
-  };
-  reader.readAsDataURL(file); e.target.value = '';
-}
-async function setPostMediaLevel(sel) {
-  if (sel.value === 'adult' && !ageIsOk() && !(await ageGateModal('18+'))) sel.value = 'sensitive';
-  if (!_postAttachment) return;
-  _postAttachment.sensitive = sel.value === 'sensitive';
-  _postAttachment.adult = sel.value === 'adult';
-}
+function addPostFiles(e) { window.CrixForum.pick('post', e.target); }
 async function postUnlock() {
   if (!(await ageGateModal('18+'))) return;
   const r = await apiRequest('/api/posts'); savePosts(keepFreshOwnPosts(r.posts || [])); renderForums();
@@ -7485,15 +7501,22 @@ async function setPostLevel(pid, level) {
     const r = await apiRequest('/api/posts'); savePosts(keepFreshOwnPosts(r.posts || [])); renderForums();
   } catch (e) { showToast('No se pudo cambiar: ' + e.message); }
 }
+let _posting = false;
 async function submitPost() {
+  if (_posting) return; _posting = true;
+  try { await sendPost(); } finally { _posting = false; }
+}
+async function sendPost() {
   const ta = document.getElementById('compose-text');
   const text = (ta?.value||'').trim();
-  if (!text && !_postAttachment && !_postVideoId && !_postQuoteId) { showToast('Escribí algo o adjuntá una imagen o un video'); return; }
+  if (!text && !CrixForum.count('post') && !_postVideoId && !_postQuoteId) { showToast('Escribí algo o adjuntá un archivo'); return; }
   if (text.length > 280) { showToast('Máximo 280 caracteres'); return; }
+  let media = null;
+  try { media = await CrixForum.upload('post'); } catch (err) { showToast('No se pudo subir: ' + err.message); return; }
   const posts = getPosts();
   const post = {
     id: 'p'+Date.now(), authorId: ME.id, authorName: ME.username, authorColor: ME.color,
-    text, media: _postAttachment || null, likes: [], reposts: [], replies: [],
+    text, media, likes: [], reposts: [], replies: [],
     ...(_postVideoId ? { videoId: _postVideoId } : {}), ...(_postQuoteId ? { repostOf: _postQuoteId } : {}),
     created: new Date().toISOString()
   };
@@ -7501,9 +7524,7 @@ async function submitPost() {
   catch (err) { showToast('No se pudo publicar: ' + err.message); return; }
   posts.unshift(post); savePosts(posts);
   if (ta) ta.value = '';
-  _postAttachment = null; _postVideoId = null; _postQuoteId = null; renderComposeExtra();
-  const prev = document.getElementById('compose-media-preview');
-  if (prev) prev.innerHTML = '';
+  CrixForum.clear('post'); _postVideoId = null; _postQuoteId = null; renderComposeExtra();
   updateCharCount(ta||{value:''});
   showToast('¡Post publicado!');
   renderForums();
@@ -7516,7 +7537,7 @@ function renderComposeExtra() {
   const item = (label, clear) => '<div style="display:flex;gap:8px;align-items:center;margin-top:6px;border:1px solid var(--border);padding:8px;font-size:12px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + label + '</span><button type="button" onclick="' + clear + '" aria-label="Quitar" style="background:none;border:none;color:var(--text2);cursor:pointer">✕</button></div>';
   const v = _postVideoId && getVideos().find(x => x.id === _postVideoId), q = _postQuoteId && getPosts().find(x => x.id === _postQuoteId);
   box.innerHTML = (_postVideoId ? item('🎬 ' + esc(v ? v.title : 'Video'), '_postVideoId=null;renderComposeExtra()') : '') +
-    (_postQuoteId ? item('🔁 ' + esc(q ? q.authorName + ': ' + (q.text || (q.videoId ? '🎬 Video' : '🖼 Imagen')) : 'Publicación'), '_postQuoteId=null;renderComposeExtra()') : '');
+    (_postQuoteId ? item('🔁 ' + esc(q ? q.authorName + ': ' + (q.text || (q.videoId ? '🎬 Video' : '📎 Adjuntos')) : 'Publicación'), '_postQuoteId=null;renderComposeExtra()') : '');
 }
 function focusComposer() {
   renderComposeExtra();
@@ -7554,7 +7575,7 @@ function quotedPostHtml(p) {
   if (!q || isBlocked(q.authorId)) return open + '<span style="font-size:12px;color:var(--text3)">🔁 La publicación original no está disponible</span></div>';
   return open + '<div style="font-size:12px;font-weight:700;cursor:pointer" onclick="goTab(\'profile\',\'' + q.authorId + '\')">🔁 ' + esc(q.authorName) + ' <span style="font-weight:400;color:var(--text3)">· ' + timeAgo(q.created) + '</span></div>' +
     '<div style="font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word">' + esc(q.text || '') + '</div>' +
-    (q.media && q.media.type === 'image' ? postImageHtml(q) : '') + (q.videoId ? forumVideoHtml(p.id, q.videoId) : '') + '</div>';
+    (q.media ? (q.media.type === 'files' ? CrixForum.filesHtml(q, p.id) : postImageHtml(q)) : '') + (q.videoId ? forumVideoHtml(p.id, q.videoId) : '') + '</div>';
 }
 function forumFilter(f, el) {
   _forumFilter = f;
@@ -7564,7 +7585,7 @@ function forumFilter(f, el) {
 }
 function renderForums() {
   const el = document.getElementById('post-list'); if (!el) return;
-  let posts = getPosts().filter(p => !isBlocked(p.authorId));
+  let posts = getPosts().filter(p => !p.forum && !isBlocked(p.authorId));
   if (_forumFilter === 'trending') {
     posts = [...posts].sort((a,b) => ((b.likes||[]).length+repostCount(b.id)+(b.replies||[]).length) - ((a.likes||[]).length+repostCount(a.id)+(a.replies||[]).length));
   } else if (_forumFilter === 'mine') {
@@ -7574,7 +7595,7 @@ function renderForums() {
     el.innerHTML = '<div style="color:var(--text3);font-size:13px;padding:20px 0;text-align:center">Sin posts todavía. ¡Sé el primero!</div>';
     return;
   }
-  const playing = [...el.querySelectorAll('[data-fv]')].filter(b => b.querySelector('video'));
+  const playing = [...el.querySelectorAll('[data-fv]')].filter(b => b.querySelector('video,audio'));
   el.innerHTML = posts.map(p => {
     const liked = (p.likes||[]).includes(ME.id);
     const canDel = ME && (p.authorId === ME.id || isAdmin());
@@ -7582,8 +7603,8 @@ function renderForums() {
     const visReplies = (p.replies||[]).filter(r => !isBlocked(r.authorId));
     let displayText = esc(p.text||'');
     let mediaHtml = '';
-    if (p.media && p.media.type === 'image') {
-      mediaHtml = postImageHtml(p) + (isAdmin() ? '<select class="inp" style="margin-top:4px;font-size:11px;width:auto" aria-label="Reclasificar imagen" onchange="setPostLevel(\'' + p.id + '\',this.value)"><option value="none">Moderación: normal</option><option value="sensitive"' + (p.media.sensitive ? ' selected' : '') + '>Moderación: sensible</option><option value="adult"' + (p.media.adult ? ' selected' : '') + '>Moderación: +18</option></select>' : '');
+    if (p.media) {
+      mediaHtml = (p.media.type === 'files' ? CrixForum.filesHtml(p, p.id) : postImageHtml(p)) + (isAdmin() ? '<select class="inp" style="margin-top:4px;font-size:11px;width:auto" aria-label="Reclasificar imagen" onchange="setPostLevel(\'' + p.id + '\',this.value)"><option value="none">Moderación: normal</option><option value="sensitive"' + (p.media.sensitive ? ' selected' : '') + '>Moderación: sensible</option><option value="adult"' + (p.media.adult ? ' selected' : '') + '>Moderación: +18</option></select>' : '');
     }
     return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;gap:12px;transition:border-color .15s" onmouseenter="this.style.borderColor=\'var(--acc)\'" onmouseleave="this.style.borderColor=\'var(--border)\'">' +
       '<div class="av-round" style="width:40px;height:40px;border-radius:50%;background:' + (profileAvatarSrc(authorProfile)?'transparent':(p.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;overflow:hidden;cursor:pointer" onclick="goTab(\'profile\',\'' + p.authorId + '\')">' + avatarInnerHtml(authorProfile) + '</div>' +
@@ -7600,6 +7621,7 @@ function renderForums() {
       (p.repostOf ? quotedPostHtml(p) : '') +
       '<div style="display:flex;gap:20px;margin-top:10px">' +
       '<button style="background:none;border:none;color:' + (liked?'var(--red)':'var(--text2)') + ';font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="likePost(\'' + p.id + '\')" id="like-' + p.id + '">' + (liked?'❤️':'🤍') + ' ' + (p.likes||[]).length + '</button>' +
+      '<button style="background:none;border:none;color:' + ((p.dislikes||[]).includes(ME.id)?'var(--red)':'var(--text2)') + ';font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="crixDislike(\'post\',\'' + p.id + '\')" id="dislike-' + p.id + '" title="No me gusta" aria-label="No me gusta">👎 ' + (p.dislikes||[]).length + '</button>' +
       '<button style="background:none;border:none;color:var(--text2);font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="openReply(\'' + p.id + '\')">💬 ' + visReplies.length + '</button>' +
       '<button style="background:none;border:none;color:var(--text2);font-size:13px;cursor:pointer;padding:0;font-family:var(--font)" onclick="repostPost(\'' + p.id + '\')" title="Repostear" aria-label="Repostear">🔁 ' + repostCount(p.id) + '</button>' +
       '</div>' +
@@ -7608,7 +7630,7 @@ function renderForums() {
         const replyProfile = getUsers()[r.authorId] || { username:r.authorName, color:r.authorColor };
         return '<div style="display:flex;gap:7px;margin-bottom:6px">' +
         '<div class="av-round" style="width:24px;height:24px;border-radius:50%;background:' + (profileAvatarSrc(replyProfile)?'transparent':(r.authorColor||'#2f80ff')) + ';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;overflow:hidden">' + avatarInnerHtml(replyProfile) + '</div>' +
-        '<div><span style="font-size:11px;font-weight:700;color:var(--acc)">' + esc(r.authorName) + '</span><span style="font-size:12px;margin-left:6px">' + esc(r.text||'') + '</span>' + (ME && r.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 3px" onclick="crixReport(\'reply\',\'' + p.id + '|' + r.id + '\')" title="Denunciar" aria-label="Denunciar">🚩</button><button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 3px" onclick="crixBlockUser(\'' + r.authorId + '\')" title="Bloquear" aria-label="Bloquear">🚫</button>' : '') + '</div></div>';
+        '<div><span style="font-size:11px;font-weight:700;color:var(--acc)">' + esc(r.authorName) + '</span><span style="font-size:12px;margin-left:6px">' + esc(r.text||'') + '</span>' + CrixForum.replyFiles(r, p.id) + (ME && r.authorId !== ME.id ? '<button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 3px" onclick="crixReport(\'reply\',\'' + p.id + '|' + r.id + '\')" title="Denunciar" aria-label="Denunciar">🚩</button><button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;padding:0 3px" onclick="crixBlockUser(\'' + r.authorId + '\')" title="Bloquear" aria-label="Bloquear">🚫</button>' : '') + '</div></div>';
       }).join('') + '</div>' : '') +
       '<div style="display:flex;gap:7px;margin-top:8px" id="reply-' + p.id + '">' +
       '<textarea style="flex:1;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:8px;font-size:12px;font-family:var(--font);resize:none;outline:none;height:50px;display:none" id="reply-inp-' + p.id + '" placeholder="Responder..."></textarea>' +
@@ -7622,7 +7644,7 @@ function renderForums() {
 // si en Configuración desactivaste "Difuminar miniaturas sensibles" (cualquiera lo puede activar y desactivar).
 const _postRevealed = new Set();
 function postImageHtml(p) {
-  const m = p.media, plain = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in';
+  const m = { ...p.media, data:/^data:image\/[\w.+-]+;base64,[A-Za-z0-9+\/=]+$/.test(p.media.data) ? p.media.data : '' }, plain = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in';
   if (m.adult && (m.locked || !(ageIsOk() || p.authorId === ME.id)))
     return '<div onclick="postUnlock()" style="margin-top:6px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);padding:32px 12px;text-align:center;cursor:pointer;font-size:13px;font-weight:700">🔞 Contenido +18<div style="font-weight:400;font-size:12px;margin-top:4px">Tocá para verificar tu edad</div></div>';
   if (!m.sensitive && !m.adult) return '<img src="' + m.data + '" style="' + plain + '" onclick="crixViewMedia(this.src)">';
@@ -7634,7 +7656,7 @@ function postImageHtml(p) {
 }
 function postReveal(box, pid) {
   _postRevealed.add(pid);
-  const p = getPosts().find(x => x.id === pid), src = p && p.media && p.media.data; if (!src) return;
+  const p = getPosts().find(x => x.id === pid), src = p && p.media && p.media.data; if (!src || !/^data:image\/[\w.+-]+;base64,[A-Za-z0-9+\/=]+$/.test(src)) return;
   box.outerHTML = '<img src="' + src + '" style="max-width:100%;border-radius:8px;margin-top:6px;display:block;max-height:400px;object-fit:cover;cursor:zoom-in" onclick="crixViewMedia(this.src)">';
 }
 function likePost(pid) {
@@ -7644,9 +7666,7 @@ function likePost(pid) {
   if (idx === -1) p.likes.push(ME.id); else p.likes.splice(idx,1);
   savePosts(posts);
   apiRequest('/api/posts/' + encodeURIComponent(pid) + '/like', { method:'POST', body:{} }).then(result => {
-    const latest = getPosts(); const item = latest.find(post => post.id === pid);
-    if (item) { item.likes = item.likes || []; const current = item.likes.indexOf(ME.id); if (result.liked && current < 0) item.likes.push(ME.id); if (!result.liked && current >= 0) item.likes.splice(current,1); DB.set('crix_posts', latest); }
-    const likeButton = document.getElementById('like-' + pid); if (likeButton) likeButton.innerHTML = (result.liked?'❤️':'🤍') + ' ' + result.likes;
+    crixReaction('post', pid, result);
   }).catch(err => showToast(err.message));
   const liked = p.likes.includes(ME.id);
   const btn = document.getElementById('like-'+pid);
@@ -7849,7 +7869,7 @@ async function openGamePage(mapId) {
   // Stats
   document.getElementById('gp-stats').innerHTML =
     '<span>👁 '+(m.plays||0)+' jugadas</span>'+
-    '<span>❤️ '+(m.likes||0)+'</span>'+
+    '<span>❤️ '+(m.likes||0)+'</span><span>👎 '+(m.dislikes||0)+'</span>'+
     '<span>🕒 '+dateStr(m.created)+'</span>'+
     '<span>🎮 '+({adventure:'Aventura',building:'Construcción',roleplay:'Rol',shooter:'Shooter',parkour:'Parkour',puzzle:'Puzzle',other:'Otro'}[m.genre]||m.genre||'Otro')+'</span>'+clsBadge(m, m.authorId === ME.id);
   // Privacy badge
@@ -7873,6 +7893,7 @@ async function openGamePage(mapId) {
     ((m.privacy||'public')==='public' ? '<button class="btn btn-g" onclick="addGameShortcut(\''+mapId+'\')">📌 Acceso directo</button>' : '')+
     '<button class="btn btn-g" id="gp-like-btn" onclick="toggleLike(\''+mapId+'\',this)">'+
     (liked?'❤️':'🤍')+' '+(m.likes||0)+'</button>'+
+    '<button class="btn '+((m.dislikedBy||[]).includes(ME.id)?'btn-red':'btn-g')+'" id="gp-dislike-btn" title="No me gusta" onclick="crixDislike(\'map\',\''+mapId+'\')">👎 '+(m.dislikes||0)+'</button>'+
     (window.CrixOffline && canPlay ? CrixOffline.button(m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', m) : '')+
     (ME && !isOwner ? '<button class="btn btn-g" onclick="crixReport(\'map\',\''+mapId+'\')">🚩 Denunciar</button>' : '')+
     ((isOwner || isCollab) ? '<button class="btn btn-g" onclick="closeModal(\'mo-game-page\');editUploadData(\''+mapId+'\')">⚙️ Datos de subida</button>' : '')+
@@ -8312,6 +8333,7 @@ async function openActivityTarget(kind, id) {
     if (kind === 'game' && id) { if (!getMaps()[id]) await refreshLive('maps'); if (getMaps()[id]) openGamePage(id); else goTab('home'); }
     else if (kind === 'video' && id) { if (!getVideos().some(v => v.id === id)) await refreshLive('videos'); if (getVideos().some(v => v.id === id)) openVideoPlayer(id); else goTab('videos'); }
     else if (kind === 'post') { goTab('forums'); }
+    else if (kind === 'devpost') { await refreshLive('posts'); CrixForum.open(id); }
     else if (kind === 'user' && id) goTab('profile', id);
     else goTab('home');
   } catch (_) {}
@@ -8650,7 +8672,9 @@ function refreshOpenVideoPlayer() {
   const v = getVideos().find(x => x.id === _activeVideoId);
   if (!v) { goTab('videos'); crixShowNotFound('Este video ya no está disponible'); return; }
   const set = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
-  set('vp-views', '👁 ' + (v.views || 0) + ' vistas'); set('vp-likes', '❤️ ' + (v.likes || []).length);
+  set('vp-views', '👁 ' + (v.views || 0) + ' vistas'); set('vp-likes', '❤️ ' + (v.likes || []).length); set('vp-dislikes', '👎 ' + (v.dislikes || []).length);
+  const down = document.getElementById('vp-dislike-btn');
+  if (down) { down.className = 'btn ' + (ME && (v.dislikes || []).includes(ME.id) ? 'btn-red' : 'btn-g'); down.textContent = '👎 ' + (v.dislikes || []).length; }
   const btn = document.getElementById('vp-like-btn');
   if (btn) { const liked = ME && (v.likes || []).includes(ME.id); btn.className = 'btn ' + (liked ? 'btn-red' : 'btn-g'); btn.textContent = '❤️ ' + (v.likes || []).length; }
   const box = document.getElementById('vp-comments');
@@ -8674,6 +8698,7 @@ function rerenderLiveScreens(kind) {
       refreshOpenVideoPlayer();
     } else if (kind === 'posts') {
       if (_screenActive('s-forums')) renderForumsKeepDrafts();
+      if (_screenActive('s-devforum')) CrixForum.render();
     } else if (kind === 'users') {
       if (_screenActive('s-home')) renderOnlineNow();
       if (_screenActive('s-discover')) renderDiscover();
@@ -8728,6 +8753,7 @@ function setupGlobalLiveEvents() {
     const vids = getVideos(), v = vids.find(x => x.id === ev.id);
     if (!v) { liveRefresh('videos'); return; }
     if (Array.isArray(ev.likes)) v.likes = ev.likes;
+    if (Array.isArray(ev.dislikes)) v.dislikes = ev.dislikes;
     if (typeof ev.views === 'number') v.views = Math.max(v.views || 0, ev.views);
     if (ev.comment) { v.comments = v.comments || []; if (!v.comments.some(c => c.id === ev.comment.id)) v.comments.push(ev.comment); }
     DB.set('crix_videos', vids);
@@ -8750,22 +8776,24 @@ function setupGlobalLiveEvents() {
     const posts = getPosts(), p = posts.find(x => x.id === ev.id);
     if (!p) { liveRefresh('posts'); return; }
     if (Array.isArray(ev.likes)) p.likes = ev.likes;
+    if (Array.isArray(ev.dislikes)) p.dislikes = ev.dislikes;
     if (ev.reply) { p.replies = p.replies || []; if (!p.replies.some(r => r.id === ev.reply.id)) p.replies.push(ev.reply); }
     DB.set('crix_posts', posts);
     rerenderLiveScreens('posts');
   });
   // Mensajes que entraron por otra instancia del servidor.
   socket.on('conv_updated', ({ convId } = {}) => { if (convId) syncConvFromServer(convId); });
-  socket.on('new_post', post => { if (!mine(post.authorId)) showToast('📝 ' + post.authorName + ' publicó en Foros'); liveRefresh('posts'); });
+  socket.on('new_post', post => { if (!mine(post.authorId)) showToast('📝 ' + post.authorName + (post.forum ? ' publicó en Creadores' : ' publicó en Foros')); liveRefresh('posts'); });
   socket.on('post_deleted', () => liveRefresh('posts'));
   socket.on('map_new', m => { if (m.authorName !== ME?.username) showToast('🎮 Nuevo juego: ' + (m.name||'') + ' por ' + m.authorName); liveRefresh('maps'); });
   socket.on('map_updated', () => liveRefresh('maps'));
   socket.on('accessory_updated', d => { if (d && d.id && typeof CrixAvatar !== 'undefined') CrixAvatar.refreshAccessory(d.id); });
   // Likes y jugadas: se aplican al instante, sin bajar de nuevo el catálogo entero.
-  socket.on('map_stats', ({ mapId, likes, plays } = {}) => {
+  socket.on('map_stats', ({ mapId, likes, dislikes, plays } = {}) => {
     const maps = getMaps(), m = maps[mapId];
     if (!m) { liveRefresh('maps'); return; }
     if (typeof likes === 'number') m.likes = likes;
+    if (typeof dislikes === 'number') m.dislikes = dislikes;
     if (typeof plays === 'number') m.plays = Math.max(m.plays || 0, plays);
     DB.set('maps', maps);
     clearTimeout(window._mapStatsTimer);
@@ -12895,11 +12923,11 @@ const BLOCK = {
   playMap:'Iniciá sesión para jugar.', joinUserGame:'Iniciá sesión para jugar.', joinFriendGame:'Iniciá sesión para jugar.',
   createNewGame:'Iniciá sesión para crear juegos.', createNewApp:'Iniciá sesión para crear juegos.', handleUpload:'Iniciá sesión para crear juegos.',
   editMap:'Iniciá sesión para editar.', deleteMap:'Iniciá sesión para editar.', editProfile:'Iniciá sesión para editar.', openAvatarEditor:'Iniciá sesión para editar.',
-  toggleLike:'Iniciá sesión para dar me gusta.', toggleVideoLike:'Iniciá sesión para dar me gusta.',
+  toggleLike:'Iniciá sesión para dar me gusta.', toggleVideoLike:'Iniciá sesión para dar me gusta.', likePost:'Iniciá sesión para dar me gusta.', crixDislike:'Iniciá sesión para opinar.',
   toggleFollow:'Iniciá sesión para seguir a otros usuarios.',
   sendFriendRequest:'Iniciá sesión para agregar amigos.', addFriend:'Iniciá sesión para agregar amigos.',
   openConvWith:'Iniciá sesión para chatear.', sendMsg:'Iniciá sesión para chatear.', startCall:'Iniciá sesión para chatear.',
-  submitPost:'Iniciá sesión para publicar.', attachPostImage:'Iniciá sesión para publicar.',
+  submitPost:'Iniciá sesión para publicar.', addPostFiles:'Iniciá sesión para publicar.',
   submitVideoComment:'Iniciá sesión para comentar.',
   repostPost:'Iniciá sesión para repostear.', shareVideoToForum:'Iniciá sesión para publicar en el foro.',
   openUploadVideo:'Iniciá sesión para subir videos.', confirmUploadVideo:'Iniciá sesión para subir videos.', uploadVideoFile:'Iniciá sesión para subir videos.', uploadVideoFileWhole:'Iniciá sesión para subir videos.'

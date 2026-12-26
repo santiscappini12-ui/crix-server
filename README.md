@@ -931,3 +931,7 @@ await game.promptDonation(jugador, otroJugador, 50);
 
 Esfuerzo mínimo: normal 30 s, 60 m, 8 zonas, 4 giros; difícil (o más de 500) 180 s, 400 m, 40 zonas, 20 giros.
 Cada misión paga una vez cada 24 h por jugador y hay un tope de 3000 por día (constantes en `crikets.js`).
+
+## Adjuntos y Foro de creadores
+
+Las publicaciones del foro común y los temas y respuestas de **🛠 Creadores** admiten varios archivos de cualquier tipo. Imágenes, audio y video se ven en la página; el resto se descarga. Se guardan en `<datos>_files` y en el bucket (`files/`). Límites: `CRIX_MAX_ATTACH_MB` (50 por archivo) y `CRIX_MAX_FILES_PER_POST` (10).

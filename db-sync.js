@@ -137,11 +137,11 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
           const rr = Number(r.rev) || 0, lr = Number(l.rev) || 0;
           if (rr !== lr) {
             if (rr > lr) {
-              if (lu > ru) { r.likedBy = l.likedBy; r.likes = l.likes; }
+              if (lu > ru) { r.likedBy = l.likedBy; r.likes = l.likes; r.dislikedBy = l.dislikedBy; r.dislikes = l.dislikes; }
               r.plays = plays; if (additive) Object.assign(r, additive);
               put(DB, col, id, r); remember(col, id, r); events.push([col, 'updated', id, r]); changed = true;
             } else {
-              if (ru > lu) { l.likedBy = r.likedBy; l.likes = r.likes; }
+              if (ru > lu) { l.likedBy = r.likedBy; l.likes = r.likes; l.dislikedBy = r.dislikedBy; l.dislikes = r.dislikes; }
               l.plays = plays; if (additive) Object.assign(l, additive);
               needsPush = true; changed = true;
             }

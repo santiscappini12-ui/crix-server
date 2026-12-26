@@ -296,7 +296,7 @@ function broadcastRemote(events) {
       else if (kind === 'updated') io.emit('video_updated', { id, refetch:true });   // likes, vistas, comentarios, título, privacidad
       else if (kind === 'deleted') io.emit('video_deleted', { id });
     } else if (col === 'posts') {
-      if (kind === 'new') io.emit('new_post', { id, authorId:rec.authorId, authorName:rec.authorName, text:(rec.text || '').substring(0, 100) });
+      if (kind === 'new') io.emit('new_post', { id, forum:rec.forum, authorId:rec.authorId, authorName:rec.authorName, text:(rec.text || '').substring(0, 100) });
       else if (kind === 'updated') io.emit('post_updated', { id, refetch:true });    // likes, respuestas, ediciones
       else if (kind === 'deleted') io.emit('post_deleted', { id });
     } else if (col === 'convs') {
@@ -1457,7 +1457,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/que-es-crix.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.
@@ -2588,7 +2588,7 @@ app.post('/api/join-user/:id', requireAuth, (req, res) => {
 // (`partial:true`) y el juego completo se pide al abrirlo (GET /api/maps/:id). Los propios y los de colaboración van completos
 // hasta un tope de tamaño. `?full=1` devuelve el catálogo completo como antes.
 const MAP_LIST_FULL_BUDGET = 8 * 1024 * 1024;
-const MAP_LIGHT_KEYS = ['classification', 'likedBy', 'collaborators', 'assignedPlayers', 'textureIds', 'textureNames', 'sounds', 'rigs', 'tags'];
+const MAP_LIGHT_KEYS = ['classification', 'likedBy', 'dislikedBy', 'collaborators', 'assignedPlayers', 'textureIds', 'textureNames', 'sounds', 'rigs', 'tags'];
 function publicMapRecord(m0) { const { comments, ...m } = m0; m.commentCount = Array.isArray(comments) ? comments.length : 0;   // los comentarios se piden aparte (GET /api/maps/:id/comments)
   const lab = m.thumb ? thumbLabel(m) : {}; if (m.icon) { const { icon, ...rest } = m; return { ...rest, ...lab, hasIcon:true }; } return m.thumb ? { ...m, ...lab } : m; }
 function summarizeMap(id, m) {
@@ -3258,7 +3258,7 @@ app.post('/api/maps', (req, res) => {
       if (ev.ok) cls = ev.result;
       else if (ev.code === 'ILLEGAL_CONTENT' || ev.code === 'KIDS_CONFLICT') return res.status(422).json({ ok:false, code:ev.code, err:ev.err, reasons:ev.reasons });
     }
-    const next = { ...body, assetsId: old?.assetsId, likedBy:old?.likedBy || m.likedBy || [], plays:old?.plays ?? m.plays ?? 0, likes:old?.likes ?? m.likes ?? 0, authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, textureIds: old?.textureIds || [], sounds: old?.sounds || {}, rigs: old?.rigs || {}, collaborators: old?.collaborators || [], comments: old?.comments || [] };
+    const next = { ...body, assetsId: old?.assetsId, likedBy:old?.likedBy || m.likedBy || [], dislikedBy:old?.dislikedBy || [], dislikes:old?.dislikes || 0, plays:old?.plays ?? m.plays ?? 0, likes:old?.likes ?? m.likes ?? 0, authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, textureIds: old?.textureIds || [], sounds: old?.sounds || {}, rigs: old?.rigs || {}, collaborators: old?.collaborators || [], comments: old?.comments || [] };
     next.rev = (Number(old?.rev) || 0) + 1;   // revisión de contenido: la decide solo el servidor
     if (old && old.appFiles) next.appFiles = old.appFiles; else delete next.appFiles;   // archivos de la app: solo por /api/maps/:id/files (el cliente no los pisa)
     if (old && old.appEntry) next.appEntry = old.appEntry; else delete next.appEntry;
@@ -3360,13 +3360,32 @@ app.post('/api/maps/:id/like', requireAuth, (req, res) => {
   const liked = index < 0;
   if (liked) map.likedBy.push(req.user.id); else map.likedBy.splice(index, 1);
   map.likes = map.likedBy.length;
+  if (liked) map.dislikedBy = (map.dislikedBy || []).filter(id => id !== req.user.id);
+  map.dislikes = (map.dislikedBy || []).length;
   req.user.liked = req.user.liked || [];
   req.user.liked = liked ? [...new Set([...req.user.liked, map.id])] : req.user.liked.filter(id => id !== map.id);
   saveDB();
-  io.emit('map_stats', { mapId:map.id, likes:map.likes, plays:map.plays || 0 });   // liviano: nadie vuelve a bajar el catálogo por un like
+  io.emit('map_stats', { mapId:map.id, likes:map.likes, dislikes:map.dislikes, plays:map.plays || 0 });   // liviano: nadie vuelve a bajar el catálogo por un like
   if (liked) notifyActivity(map.authorId, { kind:'game', id:map.id, from:req.user.id, fromName:req.user.username, title:'❤️ A ' + req.user.username + ' le gustó tu ' + kindWord(map), body:map.name, tag:'like-' + map.id });
   toUser(req.user.id).emit('user_updated', { userId:req.user.id });               // tus otros dispositivos actualizan tus favoritos
-  res.json({ ok:true, liked, likes:map.likes });
+  res.json({ ok:true, liked, disliked:(map.dislikedBy || []).includes(req.user.id), likes:map.likes, dislikes:map.dislikes });
+});
+// 👎 No me gusta: excluye al ❤️ y no le avisa a nadie.
+app.post('/api/maps/:id/dislike', requireAuth, (req, res) => {
+  const map = DB.maps[req.params.id], uid = req.user.id;
+  if (!map || !canReadMap(map, req.user)) return res.status(404).json({ ok:false });
+  const disliked = !(map.dislikedBy || []).includes(uid);
+  map.dislikedBy = (map.dislikedBy || []).filter(id => id !== uid);
+  if (disliked) {
+    map.dislikedBy.push(uid);
+    map.likedBy = (map.likedBy || []).filter(id => id !== uid); map.likes = map.likedBy.length;
+    req.user.liked = (req.user.liked || []).filter(id => id !== map.id);
+  }
+  map.dislikes = map.dislikedBy.length;
+  saveDB();
+  io.emit('map_stats', { mapId:map.id, likes:map.likes || 0, dislikes:map.dislikes, plays:map.plays || 0 });
+  toUser(uid).emit('user_updated', { userId:uid });
+  res.json({ ok:true, liked:(map.likedBy || []).includes(uid), disliked, likes:map.likes || 0, dislikes:map.dislikes });
 });
 
 // Hilos de comentarios: lista plana con parentId (null = comentario raíz). Sin límite de profundidad.
@@ -3778,7 +3797,7 @@ app.post('/api/videos', async (req, res) => {
     const saved = {
       ...(old || {}), thumbLevel, id:String(v.id), title:String(v.title).slice(0,120), desc:String(v.desc || '').slice(0,2000), cat:String(v.cat || 'otros').slice(0,30),
       authorId: old?.authorId || user.id, authorName: old?.authorName || user.username, privacy, thumb, allowDownload: v.allowDownload === undefined ? old?.allowDownload === true : v.allowDownload === true, ...(cls ? { classification: cls } : {}),
-      views: old?.views || 0, likes: old?.likes || [], comments: old?.comments || [], created: old?.created || v.created || new Date().toISOString()
+      views: old?.views || 0, likes: old?.likes || [], dislikes: old?.dislikes || [], comments: old?.comments || [], created: old?.created || v.created || new Date().toISOString()
     };
     const wasReady = !!old?.ready;
     if (typeof v.data === 'string' && v.data !== '[data]') {   // compatibilidad: archivo embebido en base64
@@ -3902,10 +3921,28 @@ app.post('/api/videos/:id/like', (req, res) => {
   const idx = v.likes.indexOf(user.id);
   const liked = idx === -1;
   if (liked) v.likes.push(user.id); else v.likes.splice(idx, 1);
+  v.dislikes = (v.dislikes || []).filter(id => !liked || id !== user.id);
   saveDB();
-  emitVideoEvent(v, 'video_updated', { id:v.id, likes:v.likes });
+  emitVideoEvent(v, 'video_updated', { id:v.id, likes:v.likes, dislikes:v.dislikes });
   if (liked) notifyActivity(v.authorId, { kind:'video', id:v.id, from:user.id, fromName:user.username, title:'❤️ A ' + user.username + ' le gustó tu video', body:v.title, tag:'like-' + v.id });
-  res.json({ ok: true, liked, likes: v.likes.length });
+  res.json({ ok: true, liked, disliked:v.dislikes.includes(user.id), likes: v.likes.length, dislikes:v.dislikes.length });
+});
+
+function toggleDislike(rec, uid) {
+  const disliked = !(rec.dislikes || []).includes(uid);
+  rec.dislikes = (rec.dislikes || []).filter(id => id !== uid);
+  if (disliked) { rec.dislikes.push(uid); rec.likes = (rec.likes || []).filter(id => id !== uid); }
+  return { ok:true, disliked, liked:(rec.likes || []).includes(uid), likes:(rec.likes || []).length, dislikes:rec.dislikes.length };
+}
+app.post('/api/videos/:id/dislike', (req, res) => {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para continuar' });
+  const v = (DB.videos || []).find(x => x.id === req.params.id);
+  if (!v || !canReadVideo(v, user)) return res.status(404).json({ ok:false });
+  const result = toggleDislike(v, user.id);
+  saveDB();
+  emitVideoEvent(v, 'video_updated', { id:v.id, likes:v.likes || [], dislikes:v.dislikes });
+  res.json(result);
 });
 
 // Las vistas cuentan una sola vez por usuario (cuenta con sesión): ver el mismo video de nuevo no suma.
@@ -3978,6 +4015,10 @@ app.delete('/api/videos/:id', (req, res) => {
 });
 
 // ── POSTS (Foros) ──
+const attachments = require('./attachments')(app, { persist, readSession, streamToFile, settleUpload });
+// Foro de creadores: son posts con forum:'dev', título y categoría.
+const DEV_CATS = ['anuncios', 'scripts', 'construccion', 'recursos', 'tutoriales', 'equipo', 'errores', 'sugerencias', 'creaciones'];
+const postKind = p => p.forum === 'dev' ? 'devpost' : 'post';
 // Imagen de un post: normal · sensible (media.sensitive: solo avisa) · +18 (media.adult: pornográfica, solo con edad verificada).
 // A quien no puede verla, el servidor NO le manda la imagen: recibe media sin `data` y con `locked`.
 function postForViewer(p, viewer) {
@@ -3996,7 +4037,7 @@ app.post('/api/posts', async (req, res) => {
     const user = readSession(req);
     if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para publicar' });
     const p = req.body;
-    if (!p || !p.id) return res.json({ ok: false });
+    if (!p || !/^[A-Za-z0-9_-]{1,64}$/.test(String(p.id || ''))) return res.status(400).json({ ok:false, err:'Publicación inválida' });
     DB.posts = DB.posts || [];
     const index = DB.posts.findIndex(existing => existing.id === p.id);
     const previous = index >= 0 ? DB.posts[index] : null;
@@ -4014,16 +4055,36 @@ app.post('/api/posts', async (req, res) => {
     // Un reenvío (el cliente vuelve a mandar sus posts al iniciar sesión) no pisa lo que ya manda el servidor:
     // imagen y su nivel de moderación, likes, reposts y respuestas.
     delete p.modLevel;   // solo lo pone la moderación
+    delete p.solved;     // solo cambia por /solved
+    if (previous) for (const k of ['forum', 'title', 'category']) delete p[k];
+    else if (p.media?.type === 'files') {
+      const files = await attachments.resolve(user, p.media.files);
+      p.media = files.length ? { type:'files', files, adult:p.media.adult === true, sensitive:p.media.sensitive === true } : null;
+    } else if (p.media) {   // formato anterior (una imagen en base64): la URL tiene que ser realmente una imagen
+      if (p.media.type !== 'image' || !/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/]+={0,2}$/i.test(p.media.data)) return res.status(400).json({ ok:false, err:'Imagen inválida' });
+    }
+    if (!previous) {
+      p.authorColor = user.color;
+      p.created = new Date().toISOString();
+      p.text = String(p.text || '');
+      if (p.forum === 'dev') {
+        p.title = String(p.title || '').trim().slice(0, 120);
+        p.text = p.text.trim().slice(0, 10000);
+        if (p.title.length < 5 || !DEV_CATS.includes(p.category)) return res.status(400).json({ ok:false, err:'Poné un título (mínimo 5 letras) y una categoría' });
+        if (p.category === 'anuncios' && !user.isAdmin) return res.status(403).json({ ok:false, err:'Solo el equipo de Crix publica anuncios' });
+        delete p.repostOf; delete p.videoId;
+      } else { delete p.forum; delete p.title; delete p.category; p.text = p.text.slice(0, 280); }
+    }
     // Repost con texto extra (repostOf) y video adjunto (videoId): se fijan al publicar y después no cambian.
     let quoted = null;
-    if (previous) for (const k of ['media', 'likes', 'reposts', 'replies', 'repostOf', 'videoId']) delete p[k];
+    if (previous) for (const k of ['media', 'likes', 'dislikes', 'reposts', 'replies', 'repostOf', 'videoId']) delete p[k];
     else {
       if (p.repostOf) {
         const find = id => DB.posts.find(x => x.id === id && !x.modHidden);
         if (!find(String(p.repostOf))) { try { await persist.pullFresh(0, 3000); } catch {} }
         quoted = find(String(p.repostOf));
         if (quoted && quoted.repostOf && !quoted.text && !quoted.media && !quoted.videoId) quoted = find(quoted.repostOf);   // repost vacío: se cita el original
-        if (!quoted) return res.status(404).json({ ok:false, err:'La publicación que querés repostear ya no está' });
+        if (!quoted || quoted.forum) return res.status(404).json({ ok:false, err:'La publicación que querés repostear ya no está' });
         if (isBlockedPair(user.id, quoted.authorId)) return res.status(403).json({ ok:false, err:'No podés repostear esta publicación' });
         p.repostOf = quoted.id;
       } else delete p.repostOf;
@@ -4032,8 +4093,8 @@ app.post('/api/posts', async (req, res) => {
         if (!video || !videoIsPublic(video) || video.ready === false) return res.status(400).json({ ok:false, err:'Ese video no está disponible: tiene que ser público y estar clasificado' });
         p.videoId = video.id;
       } else delete p.videoId;
-      if (!String(p.text || '').trim() && !p.media && !p.videoId && !p.repostOf) return res.status(400).json({ ok:false, err:'La publicación está vacía' });
-      p.likes = []; p.reposts = []; p.replies = [];
+      if (!p.forum && !String(p.text || '').trim() && !p.media && !p.videoId && !p.repostOf) return res.status(400).json({ ok:false, err:'La publicación está vacía' });
+      p.likes = []; p.dislikes = []; p.reposts = []; p.replies = [];
     }
     const savedPost = { ...(previous || {}), ...p, authorId:previous?.authorId || user.id, authorName:previous?.authorName || user.username, privacy:'public' };
     if (previous?.modHidden) savedPost.modHidden = true; else delete savedPost.modHidden;
@@ -4042,11 +4103,25 @@ app.post('/api/posts', async (req, res) => {
     if (previous) io.emit('post_updated', { id: savedPost.id, refetch:true });   // edición: sin aviso de "nuevo post"
     else {
       if (quoted && quoted.authorId !== user.id) notifyActivity(quoted.authorId, { kind:'post', id:savedPost.id, from:user.id, fromName:user.username, title:'🔁 ' + user.username + ' reposteó tu publicación', body:savedPost.text || quoted.text || '', tag:'repost-' + savedPost.id });
-      io.emit('new_post', { id: savedPost.id, authorId: savedPost.authorId, authorName: savedPost.authorName, text: (savedPost.text||'').substring(0,100) });
-      for (const u of audienceOf(savedPost.authorId)) notifyActivity(u.id, { kind:'post', id:savedPost.id, from:savedPost.authorId, fromName:savedPost.authorName, title:'📝 ' + savedPost.authorName + ' publicó en el foro', body:savedPost.text || savedPost.title }, { noSocket:true });
+      io.emit('new_post', { id: savedPost.id, authorId: savedPost.authorId, authorName: savedPost.authorName, forum: savedPost.forum, text: (savedPost.text||'').substring(0,100) });
+      for (const u of audienceOf(savedPost.authorId)) notifyActivity(u.id, { kind:postKind(savedPost), id:savedPost.id, from:savedPost.authorId, fromName:savedPost.authorName, title:'📝 ' + savedPost.authorName + (savedPost.forum ? ' publicó en Creadores' : ' publicó en el foro'), body:savedPost.title || savedPost.text }, { noSocket:true });
     }
     res.json({ ok: true });
-  } catch(e) { res.json({ ok: false, err: e.message }); }
+  } catch(e) { res.status(e.status || 200).json({ ok: false, err: e.message }); }
+});
+
+// Marca (o desmarca) la respuesta que resolvió un tema: quien lo abrió o un admin.
+app.post('/api/posts/:id/solved', (req, res) => {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para continuar' });
+  const p = (DB.posts || []).find(x => x.id === req.params.id && x.forum === 'dev');
+  if (!p) return res.status(404).json({ ok:false, err:'Ese tema ya no está' });
+  if (p.authorId !== user.id && !user.isAdmin) return res.status(403).json({ ok:false, err:'Solo quien abrió el tema puede marcar la solución' });
+  const rid = String(req.body?.replyId || '');
+  p.solved = (p.replies || []).some(r => r.id === rid) ? rid : null;
+  saveDB();
+  io.emit('post_updated', { id:p.id, refetch:true });
+  res.json({ ok:true });
 });
 
 // Un moderador reclasifica la imagen de un post mal marcado: level = 'none' | 'sensitive' | 'adult'.
@@ -4070,7 +4145,7 @@ app.delete('/api/posts/:id', (req, res) => {
   if (post && post.authorId !== user.id && !user.isAdmin)
     return res.status(403).json({ ok:false, err:'No podés borrar esta publicación' });
   DB.posts = (DB.posts || []).filter(p => p.id !== req.params.id);
-  if (post) dbSync.tombstone('posts', req.params.id);
+  if (post) { dbSync.tombstone('posts', req.params.id); attachments.remove(post, DB.posts); }
   saveDB();
   io.emit('post_deleted', { id: req.params.id });
   res.json({ ok: true });
@@ -4085,27 +4160,41 @@ app.post('/api/posts/:id/like', (req, res) => {
   const idx = p.likes.indexOf(user.id);
   const liked = idx === -1;
   if (liked) p.likes.push(user.id); else p.likes.splice(idx, 1);
+  p.dislikes = (p.dislikes || []).filter(id => !liked || id !== user.id);
   saveDB();
-  io.emit('post_updated', { id:p.id, likes:p.likes });
-  if (liked) notifyActivity(p.authorId, { kind:'post', id:p.id, from:user.id, fromName:user.username, title:'❤️ A ' + user.username + ' le gustó tu publicación', body:p.text || p.title, tag:'like-' + p.id });
-  res.json({ ok: true, liked, likes: p.likes.length });
+  io.emit('post_updated', { id:p.id, likes:p.likes, dislikes:p.dislikes });
+  if (liked) notifyActivity(p.authorId, { kind:postKind(p), id:p.id, from:user.id, fromName:user.username, title:'❤️ A ' + user.username + ' le gustó tu publicación', body:p.text || p.title, tag:'like-' + p.id });
+  res.json({ ok: true, liked, disliked:p.dislikes.includes(user.id), likes: p.likes.length, dislikes:p.dislikes.length });
 });
 
-app.post('/api/posts/:id/reply', (req, res) => {
+app.post('/api/posts/:id/dislike', (req, res) => {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para continuar' });
+  const p = (DB.posts || []).find(x => x.id === req.params.id);
+  if (!p) return res.status(404).json({ ok:false });
+  const result = toggleDislike(p, user.id);
+  saveDB();
+  io.emit('post_updated', { id:p.id, likes:p.likes || [], dislikes:p.dislikes });
+  res.json(result);
+});
+
+app.post('/api/posts/:id/reply', async (req, res) => {
   const user = readSession(req);
   if (!user) return res.status(401).json({ ok:false, err:'Iniciá sesión para continuar' });
   const p = (DB.posts || []).find(x => x.id === req.params.id);
   if (!p) return res.json({ ok: false });
   p.replies = p.replies || [];
-  const text = String(req.body.reply?.text || req.body.reply || '').trim().slice(0, 1000);
-  if (!text) return res.status(400).json({ ok:false, err:'La respuesta está vacía' });
-  const reply = { id:`r${crypto.randomUUID()}`, authorId:user.id, authorName:user.username, text, created:new Date().toISOString() };
+  const text = String(req.body.reply?.text || (typeof req.body.reply === 'string' ? req.body.reply : '')).trim().slice(0, p.forum ? 5000 : 1000);
+  let files;
+  try { files = await attachments.resolve(user, req.body.files); } catch (e) { return res.status(e.status || 500).json({ ok:false, err:e.message }); }
+  if (!text && !files.length) return res.status(400).json({ ok:false, err:'La respuesta está vacía' });
+  const reply = { id:`r${crypto.randomUUID()}`, authorId:user.id, authorName:user.username, text, ...(files.length ? { files } : {}), created:new Date().toISOString() };
   p.replies.push(reply);
   saveDB();
   io.emit('post_updated', { id:p.id, reply });
   // Avisa a quien publicó y a quienes ya habían respondido en el hilo.
   const people = new Set([p.authorId, ...p.replies.map(r => r.authorId)]);
-  for (const uid of people) notifyActivity(uid, { kind:'post', id:p.id, from:user.id, fromName:user.username, title:'💬 ' + user.username + (uid === p.authorId ? ' respondió tu publicación' : ' también respondió en una publicación'), body:text, tag:'cmt-' + p.id });
+  for (const uid of people) notifyActivity(uid, { kind:postKind(p), id:p.id, from:user.id, fromName:user.username, title:'💬 ' + user.username + (uid === p.authorId ? ' respondió tu publicación' : ' también respondió en una publicación'), body:text, tag:'cmt-' + p.id });
   res.json({ ok: true, reply });
 });
 app.delete('/api/posts/:id/replies/:rid', (req, res) => {
@@ -4117,6 +4206,8 @@ app.delete('/api/posts/:id/replies/:rid', (req, res) => {
   if (!r) return res.json({ ok:true });
   if (r.authorId !== user.id && p.authorId !== user.id && !user.isAdmin) return res.status(403).json({ ok:false, err:'No podés borrar esta respuesta' });
   p.replies = p.replies.filter(x => x.id !== r.id);
+  if (p.solved === r.id) p.solved = null;
+  attachments.remove({ replies:[r] }, DB.posts);
   saveDB();
   io.emit('post_updated', { id:p.id, refetch:true });
   res.json({ ok:true });

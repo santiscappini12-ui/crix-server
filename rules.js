@@ -3,7 +3,7 @@
 const RULES_VERSION = 5;
 const PUBLISH = {
   post: ['/api/maps', '/api/maps/:id/textures', '/api/maps/:id/comments', '/api/videos', '/api/videos/:id/finish',
-    '/api/videos/:id/comment', '/api/posts', '/api/posts/:id/reply', '/api/accessories', '/api/convs/:convId'],
+    '/api/videos/:id/comment', '/api/posts', '/api/posts/:id/reply', '/api/uploads', '/api/accessories', '/api/convs/:convId'],
   put: ['/api/maps/:id/sounds/:sid', '/api/videos/:id/file', '/api/videos/:id/chunk'],
 };
 
