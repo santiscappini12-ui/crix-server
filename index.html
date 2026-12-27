@@ -2589,6 +2589,12 @@ async function clsAdultGate(rec) {
   if (ageIsOk()) return true;
   return ageGateModal(c.label);
 }
+// Afiliado solo para adultos: sin +18 verificado no se abre; muestra el mismo aviso de verificación que el resto de Crix.
+function openCotoCola() {
+  if (ageIsOk()) return void window.open('https://cotocola.neocities.org/', '_blank', 'noopener,noreferrer');
+  closeModal('mo-settings');
+  ageGateModal('18+');
+}
 // Vuelve a pedir tu cuenta al servidor para saber si ya quedó verificada.
 async function ageRefreshMe() {
   try {
@@ -11997,7 +12003,7 @@ function stuAddSound(folderId) {
   </div>
   <div class="field-grp"><label class="field-lbl">Afiliados</label><div class="set-note" style="margin-bottom:8px">Sitios externos: Crix no controla su contenido.</div>
     <a class="btn btn-g" href="https://cong-org.neocities.org/" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">📰 CONG</a>
-    <a class="btn btn-g" href="https://cotocola.neocities.org/" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none">🎬 CotoCola</a>
+    <button class="btn btn-g" onclick="openCotoCola()" style="display:block;width:100%">🎬 CotoCola (+18)</button>
   </div>
   <div class="field-grp"><label class="field-lbl">Usuarios bloqueados</label><div id="set-blocked"></div></div>
   <div class="field-grp"><label class="field-lbl">Cuenta</label><div id="set-account"></div></div>
