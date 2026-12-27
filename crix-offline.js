@@ -81,7 +81,6 @@
         if (kind === 'map' || kind === 'app') {
           const pack = await apiGet('/api/maps/' + encodeURIComponent(id) + '/offline-pack');
           const m = pack.map; name = m.name || 'Juego';
-          if (m.isHtmlGame || m.kind === 'app') throw new Error('Los juegos HTML y las apps todavía no se pueden usar sin conexión');
           // La propia Crix también se guarda: sin ella no se puede abrir nada sin internet.
           const shell = await caches.open('crix-shell-v2');
           for (const u of ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)]) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) await shell.put(new URL(u, origin).origin + new URL(u, origin).pathname, r); } catch (_) {} } meta = { kind: m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', author: m.authorName || '' };
@@ -143,7 +142,7 @@
           const hit = await cache.match(abs('/api/maps/' + encodeURIComponent(it.id))); if (!hit) continue;
           const m = (await hit.json()).map; if (!m || !m.id) continue;
           const cur = maps[m.id];
-          if (!cur || cur.partial) { maps[m.id] = m; mapsChanged = true; n++; }
+          if (!cur || cur.partial || m.offlineBundle) { maps[m.id] = m; mapsChanged = true; n++; }
         } else if (it.kind === 'video') {
           const hit = await cache.match(abs('/__crix_offline__/video/' + encodeURIComponent(it.id))); if (!hit) continue;
           const v = (await hit.json()).video; if (!v || !v.id) continue;
@@ -193,7 +192,7 @@
   function btnLabel(kind, id) { return has(kind, id) ? '✅ Guardado sin conexión' : '📥 Descargar para usar sin conexión'; }
   // HTML de un botón (juego, app, video o accesorio). Devuelve '' si no corresponde mostrarlo.
   function button(kind, item, extraStyle) {
-    if (!supported || !item || item.isHtmlGame || item.kind === 'app') return '';
+    if (!supported || !item) return '';
     const id = item.id, saved = has(kind, id);
     if (!saved && !mayDownload(item)) return '';
     return '<button class="btn btn-g" data-off="' + esc(keyOf(kind, id)) + '" style="' + esc(extraStyle || '') + '" onclick="CrixOffline.toggle(\'' + esc(kind) + '\',\'' + esc(id) + '\',this)">' + btnLabel(kind, id) + '</button>';

@@ -6797,6 +6797,36 @@ function crixAppHello() {
     else crixAppHelloOffline();
   });
 }
+// Progreso por CUENTA. La copia del dispositivo solo sirve para jugar sin internet: se sube en cuanto vuelve la conexión.
+const crixProgKey = (uid, mapId) => 'crix_prog:' + uid + ':' + mapId;
+function crixProgRead(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } }
+function crixProgWrite(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
+async function crixProgPush(mapId, k) {
+  const c = crixProgRead(k); if (!c || !c.dirty) return true;
+  try {
+    await apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/progress', { method:'POST', body:{ data:c.data, at:c.at } });
+    const now = crixProgRead(k); if (now && now.at === c.at) crixProgWrite(k, { ...c, dirty:false });
+    return true;
+  } catch (_) { return false; }
+}
+async function crixProgress(mapId, op, data) {
+  if (!ME || !ME.id || !mapId) return { ok:false, err:'Iniciá sesión para guardar tu progreso' };
+  const k = crixProgKey(ME.id, mapId);
+  if (op === 'dataSet') {
+    crixProgWrite(k, { data, at:Date.now(), dirty:true });
+    return (await crixProgPush(mapId, k)) ? { ok:true } : { ok:true, pending:true };
+  }
+  if (await crixProgPush(mapId, k)) {
+    try { const r = await apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/progress'); if (r.data !== null) crixProgWrite(k, { data:r.data, at:r.updated }); return { ok:true, data:r.data }; } catch (_) {}
+  }
+  const c = crixProgRead(k); return c ? { ok:true, data:c.data } : { ok:false, err:'Sin conexión' };
+}
+addEventListener('online', () => setTimeout(crixProgFlush, 2000));
+setTimeout(crixProgFlush, 9000);
+function crixProgFlush() {
+  if (typeof ME === 'undefined' || !ME) return;
+  try { const pre = crixProgKey(ME.id, ''); Object.keys(localStorage).filter(k => k.startsWith(pre)).forEach(k => crixProgPush(k.slice(pre.length), k)); } catch (_) {}
+}
 const CRIX_APP_OPS = { send:'app_send', stateSet:'app_state_set', dataGet:'app_data_get', dataSet:'app_data_set', scoreSubmit:'app_score_submit', scoreTop:'app_score_top' };
 window.addEventListener('message', e => {
   const f = document.getElementById('game-iframe');
@@ -6814,6 +6844,7 @@ window.addEventListener('message', e => {
   const ev = CRIX_APP_OPS[m.op], id = m.id; if (!ev || id === undefined) return;
   const args = (m.args && typeof m.args === 'object') ? m.args : {};
   const reply = result => { try { e.source.postMessage({ crix:1, reply:1, id, result }, '*'); } catch {} };
+  if (m.op === 'dataGet' || m.op === 'dataSet') { crixProgress(String(window.__crixPlaying?.id || ''), m.op, args.data).then(reply); return; }
   if (!crixApp.online) {
     if (m.op === 'stateSet' && typeof args.key === 'string') {   // modo solo: el estado vive en esta pestaña
       if (args.value == null) delete crixApp.localState[args.key]; else crixApp.localState[args.key] = args.value;

@@ -2727,7 +2727,7 @@ app.get('/api/offline/check', requireAuth, (req, res) => {
   for (const id of list('accessories')) { const a = ACC_ID_PARAM.test(id) && DB.accessories && DB.accessories[id]; status['accessory:' + id] = (!a || !(a.scope === 'public' || a.authorId === user.id || user.isAdmin)) ? 'gone' : (!mayDownload(a, user) ? 'revoked' : 'ok'); }
   res.json({ ok:true, status });
 });
-app.get('/api/maps/:id/offline-pack', (req, res) => {
+app.get('/api/maps/:id/offline-pack', async (req, res) => {
   const m = DB.maps[req.params.id], viewer = readSession(req) || userFromToken(req.query.t);
   if (!m || !canReadMap(m, viewer)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
   if (!canEnterAdult(m, viewer)) return ageRequired(res);
@@ -2737,7 +2737,22 @@ app.get('/api/maps/:id/offline-pack', (req, res) => {
   const textures = (m.textureIds || []).filter(t => TEX_ID_RE.test(t)).map(t => ({ id:t, url:`/api/maps/${id}/textures/${encodeURIComponent(t)}` }));
   const sounds = Object.entries(m.sounds || {}).filter(([sid]) => SND_ID_RE.test(sid)).map(([sid, meta]) => ({ id:sid, size:Number(meta && meta.size) || 0, url:`/api/maps/${id}/sounds/${encodeURIComponent(sid)}` }));
   const rigs = Object.entries(m.rigs || {}).filter(([rid]) => RIG_ID_RE.test(rid)).map(([rid, meta]) => ({ id:rid, size:Number(meta && meta.size) || 0, url:`/api/maps/${id}/rigs/${encodeURIComponent(rid)}` }));
-  res.json({ ok:true, map:publicMapRecord(m), textures, sounds, rigs });
+  let map = publicMapRecord(m);
+  if (m.isHtmlGame) {   // juegos HTML y apps: viajan como un solo HTML
+    try {
+      const files = appCount(m) > 0;
+      const read = async rel => {
+        if (!files) return Buffer.from(String(m.htmlContent || ''));
+        const file = appLocal(m.id, rel);
+        if (!fs.existsSync(file) && !(await persist.ensureLocal(appKey(m.id, rel), file))) throw new Error('Falta el archivo ' + rel);
+        return fs.promises.readFile(file);
+      };
+      const entry = files ? appEntryOf(m) : 'index.html';
+      const htmlContent = await require('./offline-bundle')(entry, files ? Object.keys(m.appFiles || {}) : [], read);
+      map = { ...map, htmlContent, appFiles:undefined, appFileCount:0, offlineBundle:true };
+    } catch (e) { return res.status(500).json({ ok:false, err:e.message }); }
+  }
+  res.json({ ok:true, map, textures, sounds, rigs });
 });
 // Miniatura como imagen real (solo juegos públicos): así el catálogo no lleva cientos de KB en base64 por juego.
 app.get('/api/maps/:id/thumb', (req, res) => {
@@ -3175,6 +3190,22 @@ function checkAppTicket(mapId, ticket) {   // → { user } (user puede ser null 
   if (uid === '-') return { user: null };
   const user = DB.users[uid]; return user && !banActive(user) ? { user } : null;
 }
+// Progreso de una app o juego HTML, por cuenta (no depende de estar en una sala ni del dispositivo).
+app.get('/api/maps/:id/progress', requireAuth, (req, res) => {
+  const m = DB.maps[req.params.id];
+  if (!m || !canReadMap(m, req.user)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
+  const rec = DB.appData?.[m.id]?.[req.user.id];
+  res.json({ ok:true, data:rec ? rec.data : null, updated:rec?.updated || 0 });
+});
+app.post('/api/maps/:id/progress', requireAuth, (req, res) => {
+  const m = DB.maps[req.params.id], data = req.body?.data, at = Math.min(Number(req.body?.at) || Date.now(), Date.now());
+  if (!m || !canReadMap(m, req.user)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
+  if (data === undefined || data === null || jsonSize(data, Infinity) < 0) return res.status(400).json({ ok:false, err:'Guardado vacío o de más de 64 KB' });
+  const bucket = (DB.appData || (DB.appData = {}))[m.id] || (DB.appData[m.id] = {});
+  if (!bucket[req.user.id] && Object.keys(bucket).length >= 5000) return res.status(400).json({ ok:false, err:'Esta app llegó al límite de guardados' });
+  if (at >= (bucket[req.user.id]?.updated || 0)) { bucket[req.user.id] = { data, updated:at }; scheduleSave(); }
+  res.json({ ok:true });
+});
 app.post('/api/maps/:id/app-ticket', (req, res) => {
   const user = readSession(req), map = DB.maps[req.params.id];
   if (!map || !MAP_ID_RE.test(req.params.id) || !canReadMap(map, user)) return res.status(404).json({ ok:false, err:'App no encontrada' });
