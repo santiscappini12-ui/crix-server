@@ -104,6 +104,30 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
     }
   }
 
+  // DataStore: se fusiona clave por clave (gana la escritura o el borrado más nuevo), no el juego entero.
+  function mergeStores(l, r, remoteNewer) {
+    let changed = false, ahead = false;
+    const ids = new Set();
+    for (const rec of [l, r]) {
+      for (const [name, st] of Object.entries(rec.stores || {})) for (const key of Object.keys(st)) ids.add(JSON.stringify([name, key]));
+      for (const id of Object.keys(rec.at || {})) ids.add(id);
+    }
+    const has = (rec, n, k) => !!rec.stores?.[n] && Object.prototype.hasOwnProperty.call(rec.stores[n], k);
+    for (const id of ids) {
+      const [n, k] = JSON.parse(id), lt = l.at?.[id] || 0, rt = r.at?.[id] || 0, hl = has(l, n, k), hr = has(r, n, k);
+      const same = hl === hr && (!hl || JSON.stringify(l.stores[n][k]) === JSON.stringify(r.stores[n][k]));
+      const take = rt > lt || (rt === lt && hr && (!hl || remoteNewer));   // sin hora (datos viejos): se unen las claves
+      if (!take) { if (!same) ahead = true; continue; }
+      if (rt > lt) { (l.at || (l.at = {}))[id] = rt; changed = true; }
+      if (same) continue;
+      if (hr) { l.stores = l.stores || {}; (l.stores[n] || (l.stores[n] = {}))[k] = r.stores[n][k]; }
+      else delete l.stores[n][k];
+      changed = true;
+    }
+    if (ahead) needsPush = true;
+    return changed;
+  }
+
   // Combina la base remota en la local. Devuelve true si la local cambió.
   function merge(remote) {
     if (!isRec(remote)) return false;
@@ -127,6 +151,7 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
         }
         if (!l) { put(DB, col, id, r); remember(col, id, r); delete T[col][id]; events.push([col, 'new', id, r]); changed = true; continue; }
         const lu = Number(l._u) || 0;
+        if (col === 'datastores') { if (mergeStores(l, r, ru > lu)) changed = true; continue; }
         const plays = col === 'maps' ? Math.max(Number(l.plays) || 0, Number(r.plays) || 0) : 0;   // las reproducciones solo crecen
         // Comentarios, respuestas y vistas nunca se pierden: si dos instancias los cambiaron a la vez, se unen por id
         // (antes ganaba el registro entero más reciente y el comentario de la otra instancia desaparecía).
@@ -192,6 +217,24 @@ module.exports = function createDbSync({ getDB, onRemoteChange }) {
     // 5) Datos sueltos: se adoptan solo si faltan acá.
     for (const k of ['pushKeys', 'pushSubject', 'appData', 'appScores']) {
       if (remote[k] === undefined) continue;
+      if ((k === 'appData' || k === 'appScores') && isRec(remote[k])) {   // jugador por jugador, no el juego entero
+        for (const [mid, data] of Object.entries(remote[k])) {
+          if (!DB.maps?.[mid] || !isRec(data)) continue;
+          const all = DB[k] || (DB[k] = {}), mine = all[mid] || (all[mid] = {});
+          if (k === 'appData') {
+            for (const [uid, rec] of Object.entries(data)) if (!mine[uid] || (rec?.updated || 0) > (mine[uid].updated || 0)) { mine[uid] = rec; changed = true; }
+            continue;
+          }
+          for (const [board, b] of Object.entries(data)) {   // ranking: queda el mejor puntaje de cada uno
+            const m = mine[board] || (mine[board] = { mode: b.mode, entries: {} });
+            for (const [uid, e] of Object.entries(b.entries || {})) {
+              const cur = m.entries[uid];
+              if (!cur || (m.mode === 'min' ? e.score < cur.score : e.score > cur.score)) { m.entries[uid] = e; changed = true; }
+            }
+          }
+        }
+        continue;
+      }
       if (DB[k] === undefined) { DB[k] = remote[k]; changed = true; }
       else if (isRec(DB[k]) && isRec(remote[k]) && (k === 'appData' || k === 'appScores'))
         for (const [mid, v] of Object.entries(remote[k])) if (DB[k][mid] === undefined && DB.maps?.[mid]) { DB[k][mid] = v; changed = true; }

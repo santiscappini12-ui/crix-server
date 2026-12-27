@@ -57,6 +57,7 @@ module.exports = function createDataStore({ getDB, saveDB }) {
     if (!isObj(rec.stores)) rec.stores = {};
     return rec;
   }
+  const stamp = (rec, name, key) => { (rec.at || (rec.at = {}))[JSON.stringify([name, key])] = Date.now(); };   // hora por clave, para fusionar instancias
   function bytes(rec) { return Buffer.byteLength(JSON.stringify(rec.stores)); }
   function store(mapId, name, create) {
     const rec = record(mapId, create); if (!rec) return null;
@@ -91,12 +92,13 @@ module.exports = function createDataStore({ getDB, saveDB }) {
         if (!has(st, key) && Object.keys(st).length >= LIMITS.keys) fail('Máximo ' + LIMITS.keys + ' claves por DataStore');
         const had = has(st, key), prev = st[key]; st[key] = value;
         commit(rec, () => { if (had) st[key] = prev; else delete st[key]; });
+        stamp(rec, name, key);
         return true;
       }
       case 'remove': {
         const key = cleanKey(req.key), st = store(mapId, name, false);
         if (!st || !has(st, key)) return false;
-        delete st[key]; if (saveDB) saveDB();
+        delete st[key]; stamp(record(mapId, true), name, key); if (saveDB) saveDB();
         return true;
       }
       case 'increment': {
@@ -109,6 +111,7 @@ module.exports = function createDataStore({ getDB, saveDB }) {
         if (!Number.isFinite(next)) fail('increment: resultado fuera de rango');
         st[key] = next;
         commit(rec, () => { if (had) st[key] = prev; else delete st[key]; });
+        stamp(rec, name, key);
         return next;
       }
       case 'keys': {
