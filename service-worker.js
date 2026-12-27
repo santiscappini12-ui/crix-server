@@ -1,7 +1,6 @@
-// Service worker de Crix SIN CACHÉ. Solo existe para las notificaciones push (sin service worker no hay push).
-// Ya no intercepta ninguna petición (no hay evento 'fetch') y, al activarse, borra TODOS los cachés que hubiera
-// (app, descargas sin conexión, etc.) en cada dispositivo que lo reciba.
+// Service worker de Crix: notificaciones push y uso sin conexión (primero la red; las copias solo si la red falla).
 const BUILD = '__CRIX_BUILD__';
+const OFFLINE = 'crix-offline-v1', SHELL = 'crix-shell-v2';
 const ICON = '/icons/icon-192.png';
 const BADGE = '/icons/badge-72.png';
 
@@ -13,14 +12,48 @@ self.addEventListener('activate', event => {
     let had = false;
     try {
       const keys = await caches.keys();
-      had = keys.some(k => k.startsWith('crix-shell-') || k.startsWith('crix-offline'));
-      await Promise.all(keys.map(k => caches.delete(k)));
+      const old = keys.filter(k => k !== OFFLINE && k !== SHELL);   // las descargas NUNCA se borran al actualizar
+      had = old.length > 0;
+      await Promise.all(old.map(k => caches.delete(k)));
     } catch (_) {}
     await self.clients.claim();
     // Si había cachés viejos, las pestañas abiertas se recargan una vez para dejar de usar archivos guardados.
     if (had || REPLACED) (await self.clients.matchAll({ type: 'window' })).forEach(c => c.postMessage({ crixUpdated: true, build: BUILD }));
   })());
 });
+
+// ═══ Sin conexión ═══
+// Siempre primero la red (nunca se muestran versiones viejas estando en línea); la copia solo se usa si la red falla.
+self.addEventListener('fetch', event => {
+  const req = event.request, url = new URL(req.url);
+  if (req.method !== 'GET' || req.headers.get('X-Crix-Fetch') === 'network') return;
+  const mine = url.origin === self.location.origin;
+  const page = mine && req.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html');
+  const file = (mine && /^\/(?!api\/|appfs\/|socket\.io\/(?!socket\.io\.js))[^?]*\.(js|css|png|jpe?g|webp|gif|svg|glb|mp3|wasm|webmanifest)$/.test(url.pathname)) || /(^|\.)(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(url.hostname);
+  const api = mine && url.pathname.startsWith('/api/');
+  if (!page && !file && !api) return;
+  event.respondWith((async () => {
+    const key = page ? self.location.origin + '/' : url.origin + url.pathname + (mine ? '' : url.search);
+    try {
+      const res = await fetch(req);
+      if ((page || file) && res.status === 200) { const copy = res.clone(); event.waitUntil(caches.open(SHELL).then(c => c.put(key, copy)).catch(() => {})); }
+      if (res.status < 502) return res;
+      return (await saved(req, key)) || res;
+    } catch (err) {
+      const hit = await saved(req, key);
+      if (hit) return hit;
+      throw err;
+    }
+  })());
+});
+async function saved(req, key) {
+  let hit = null;
+  for (const name of [OFFLINE, SHELL]) if (!hit) hit = await (await caches.open(name)).match(key, { ignoreVary: true });
+  const range = hit && /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('Range') || '');
+  if (!range) return hit;
+  const blob = await hit.blob(), start = Number(range[1]), end = range[2] ? Math.min(Number(range[2]), blob.size - 1) : blob.size - 1;   // videos y sonidos piden por partes
+  return new Response(blob.slice(start, end + 1), { status: 206, headers: { 'Content-Type': hit.headers.get('Content-Type') || '', 'Content-Range': `bytes ${start}-${end}/${blob.size}`, 'Content-Length': String(end - start + 1) } });
+}
 
 // ═══ Notificaciones push ═══
 // El servidor solo manda push cuando la persona no tiene Crix a la vista, así que siempre se muestra algo
