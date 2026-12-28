@@ -4182,7 +4182,7 @@ function renderProfile(uid) {
     (isMe
       ? '<button class="btn btn-g" style="font-size:12px" onclick="editProfile()">✏️ Editar bio</button><button class="btn btn-p" style="font-size:12px" onclick="openAvatarEditor()">🧍 Avatar</button><button class="btn btn-g" style="font-size:12px" onclick="document.getElementById(\'profile-avatar-file\').click()">🖼 Cambiar foto</button>'+(profileAvatarSrc(u)?'<button class="btn btn-g" style="font-size:12px" onclick="removeProfileAvatar()">Quitar foto</button>':'')+'<button class="btn btn-red" style="font-size:12px" onclick="logout()">← Cerrar sesión</button>'
       : ((!isFriend ? '<button class="btn btn-p" style="font-size:12px" onclick="addFriend(\''+u.id+'\')">+ Agregar amigo</button>' : '')+
-         (isFriend ? '<button class="btn btn-g" style="font-size:12px" onclick="openConvWith(\''+u.id+'\')">💬 Mensaje cifrado</button>' : ''))+
+         ('<button class="btn btn-g" style="font-size:12px" onclick="openConvWith(\''+u.id+'\')">💬 Mensaje cifrado</button>'))+
         (u.currentGameId && u.currentInstanceId ? '<button class="btn btn-p" style="font-size:12px" onclick="joinFriendGame(\''+u.id+'\')">▶ Unirme a su partida</button>' : '')+
         adminBanBtn)+adminAdultBtn+adminRoleBtn+
     '</div></div></div>'+
@@ -4663,17 +4663,29 @@ function makeAdmin(uid) {
 }
 let activeConvId = null;
 function convId(a, b) { return [a, b].sort().join('_'); }
-function openConvWith(userId) { if (!ME || !getUsers()[userId]) { showToast('Usuario no disponible'); return; } if (!(ME.friends||[]).includes(userId)) { showToast('Solo podés chatear con tus amigos. Mandale una solicitud de amistad.'); return; } goTab('msg'); const cid = convId(ME.id, userId); activeConvId = cid; loadConvList(); renderConv(cid, userId); }
+function openConvWith(userId) { if (!ME || !getUsers()[userId]) { showToast('Usuario no disponible'); return; } goTab('msg'); const cid = convId(ME.id, userId); activeConvId = cid; loadConvList(); renderConv(cid, userId); }
+const CHAT_PEERS = new Set();
+let chatPeersAt = 0;
+function refreshChatPeers() {
+  if (!ME || ME.guest || Date.now() - chatPeersAt < 15000) return;
+  chatPeersAt = Date.now();
+  apiRequest('/api/conv-peers').then(r => {
+    const fresh = (r.peers || []).filter(id => !CHAT_PEERS.has(id));
+    fresh.forEach(id => CHAT_PEERS.add(id));
+    if (fresh.length) loadConvList();
+  }).catch(() => {});
+}
 function loadConvList() {
   const users=getUsers(), convs=getConvs(), el=document.getElementById('msg-list');
   if(!el)return;
-  const people=Object.values(users).filter(user=>user?.id&&user.id!==ME.id&&!user.banned&&(ME.friends||[]).includes(user.id));
+  const people=Object.values(users).filter(user=>user?.id&&user.id!==ME.id&&!user.banned&&((ME.friends||[]).includes(user.id)||CHAT_PEERS.has(user.id)||(convs[convId(ME.id,user.id)]||[]).length||activeConvId===convId(ME.id,user.id)));
+  refreshChatPeers();
   people.sort((a,b)=>{
     const am=(convs[convId(ME.id,a.id)]||[]).slice(-1)[0]?.t||0;
     const bm=(convs[convId(ME.id,b.id)]||[]).slice(-1)[0]?.t||0;
     return bm-am||String(a.username).localeCompare(String(b.username));
   });
-  if(!people.length){el.innerHTML='<div style="padding:14px;color:var(--text3);font-size:12px">Todavía no tenés amigos. Agregalos desde su perfil para chatear y llamar.</div>';checkNotifs();return;}
+  if(!people.length){el.innerHTML='<div style="padding:14px;color:var(--text3);font-size:12px">Todavía no tenés chats. Entrá al perfil de alguien y escribile.</div>';checkNotifs();return;}
   el.innerHTML=people.map(user=>{
     const cid=convId(ME.id,user.id),msgs=convs[cid]||[],last=msgs[msgs.length-1];
     const unread=msgs.filter(message=>message.from!==ME.id&&!message.read).length;
@@ -10231,7 +10243,6 @@ function callSyncAfterReconnect() {
 async function callStart(peerId, type) {
   callPrefetchIce();
   if (!ME || !peerId || peerId === ME.id) return;
-  if (!(ME.friends || []).includes(peerId)) { showToast('Solo podés llamar a tus amigos'); return; }
   const peer = (getUsers() || {})[peerId]; if (!peer) { showToast('Usuario no encontrado'); return; }
   if (_callState) { showToast('Ya estás en una llamada'); return; }
   if (!socket || !socket.connected) { showToast('Sin conexión con el servidor'); return; }
@@ -13124,5 +13135,6 @@ initGoogle();
 <script src="/crix-csg.js"></script>
 <script src="/crix-edit.js"></script>
 <script src="/crix-parental.js"></script>
+<script src="/crix-spaces-ui.js"></script>
 </body>
 </html>

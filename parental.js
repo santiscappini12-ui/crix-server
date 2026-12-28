@@ -61,7 +61,7 @@ function setup(app, { getDB, requireAuth, saveDB }) {
     if (req.method === 'GET') return next();
     if (on(u, 'amigos') && /^\/friend-(request|accept)$/.test(p)) return no('🕵️ Nada de amigos nuevos sin partida de nacimiento.');
     if (on(u, 'foros') && (/^\/(posts|uploads)(\/|$)/.test(p) || /\/comments?$/.test(p))) return no('🤐 Los niños no opinan.');
-    if (on(u, 'social') && (/^\/(convs|posts|uploads|friend-request|friend-accept)(\/|$)/.test(p) || /\/comments?$/.test(p))) return no(SOCIAL_MSG);
+    if (on(u, 'social') && (/^\/(convs|spaces|conv-peers|posts|uploads|friend-request|friend-accept)(\/|$)/.test(p) || /\/comments?$/.test(p))) return no(SOCIAL_MSG);
     if (on(u, 'talento') && /^\/(maps|videos|posts|uploads|accessories)(\/[^/]+\/(file|chunk|finish))?$/.test(p)) return no(TALENT_MSG);
     const m = req.path.match(/^\/maps\/([^/]+)\/(play|app-ticket)\/?$/i);
     const map = m && getDB().maps[m[1]];

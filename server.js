@@ -1467,7 +1467,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-spaces-ui.js','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/que-es-crix.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.
@@ -3497,10 +3497,11 @@ app.post('/api/maps/:id/play', (req, res) => {
 });
 
 // ── Claves públicas y bóveda privada cifrada del chat E2EE ──
-app.get('/api/e2ee/keys/:id', (req, res) => {
+app.get('/api/e2ee/keys/:id', async (req, res) => {
   const target = DB.users[req.params.id];
   if (!target) return res.status(404).json({ ok:false, err:'Usuario no encontrado' });
   const viewer = readSession(req);
+  if (viewer && viewer.id !== target.id) await ensureChatKeys(target);
   res.json({
     ok:true,
     publicKey:target.e2eePublicKey || null,
@@ -3563,6 +3564,38 @@ app.put('/api/e2ee/vault', requireAuth, (req, res) => {
   res.json({ ok:true });
 });
 
+// Claves para quien todavía no abrió el chat: mismo formato que la bóveda automática del navegador.
+const pendingChatKeys = new Map();
+function ensureChatKeys(u) {
+  if (!u || u.banned || u.e2eePublicKey || u.e2eeVault) return Promise.resolve();
+  if (pendingChatKeys.has(u.id)) return pendingChatKeys.get(u.id);
+  const task = (async () => {
+    const secret = u.e2eeAutoSecret || crypto.randomBytes(32).toString('base64');
+    u.e2eeAutoSecret = secret;
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve:'P-256' });
+    const pub = publicKey.export({ format:'jwk' }), priv = privateKey.export({ format:'jwk' });
+    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), iterations = 310000;
+    const key = await require('util').promisify(crypto.pbkdf2)(secret, salt, iterations, 32, 'sha256');
+    const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const data = Buffer.concat([c.update(JSON.stringify(priv), 'utf8'), c.final(), c.getAuthTag()]);
+    if (u.e2eePublicKey) return;   // el navegador las creó mientras tanto
+    u.e2eePublicKey = { kty:'EC', crv:'P-256', x:pub.x, y:pub.y, ext:true, key_ops:[] };
+    u.e2eeVault = { v:1, salt:salt.toString('base64'), iv:iv.toString('base64'), ciphertext:data.toString('base64'), iterations };
+    u.e2eeAuto = true;
+    saveDB();
+  })().finally(() => pendingChatKeys.delete(u.id));
+  pendingChatKeys.set(u.id, task);
+  return task;
+}
+
+// Con quién tengo conversaciones (aunque no sea mi amigo).
+app.get('/api/conv-peers', requireAuth, (req, res) => {
+  const me = req.user.id;
+  const peers = Object.keys(DB.convs).filter(k => DB.convs[k]?.length && k.split('_').includes(me))
+    .map(k => k.split('_').find(x => x !== me)).filter(id => id && !isBlockedPair(me, id));
+  res.json({ ok:true, peers });
+});
+
 // ── GET una conversación cifrada de la cuenta autenticada ──
 app.get('/api/convs/:userId/:convId', (req, res) => {
   const uid = req.params.userId;
@@ -3599,8 +3632,8 @@ app.post('/api/convs/:convId', (req, res) => {
       return res.status(400).json({ ok:false, err:'Sobre E2EE incompleto o inválido' });
     if (JSON.stringify(msg.e2ee).length > 45 * 1024 * 1024)
       return res.status(413).json({ ok:false, err:'El adjunto cifrado supera el límite del chat' });
-    if (!areFriends(members[0], members[1]))
-      return res.status(403).json({ ok:false, err:'Solo podés escribirle a tus amigos' });
+    if (!DB.users[members[0]] || !DB.users[members[1]] || DB.users[members[0]].banned || DB.users[members[1]].banned)
+      return res.status(404).json({ ok:false, err:'Usuario no disponible' });
     if (isBlockedPair(members[0], members[1]))   // mismo texto para los dos lados: no revela quién bloqueó
       return res.status(403).json({ ok:false, err:'No podés escribirle a esta persona' });
     if (!DB.users[members[0]]?.e2eePublicKey || !DB.users[members[1]]?.e2eePublicKey)
@@ -4509,6 +4542,7 @@ app.post('/api/admin/users/:id/wrongful-ban', requireAuth, requireAdmin, (req, r
 
 // ── DENUNCIAS ──
 // ── Chat de voz cifrado de las partidas (lo activa el creador; ver voice.js y crix-voice-core.js) ──
+require('./crix-spaces')({ app, io, getDB: () => DB, saveDB, requireAuth, isBlockedPair });
 const voice = require('./voice')({ io, getDB: () => DB, saveDB, log, rooms, roomKey, gameChannel, connSockets, isBlockedPair, persist, dataDir: path.dirname(persist.DATA_FILE) });
 app.get('/api/voice/config', (req, res) => res.json({ ok:true, enabled:voice.isReady(), publicKey:voice.isReady() ? voice.modPublicKey() : null }));
 require('./reports')(app, { chatOf:(reporterId, userId) => {
@@ -4983,7 +5017,6 @@ io.on('connection', socket => {
     const me = socket.data.user; to = String(to || ''); if (!me || !to || to === me.id) return ack({ ok:false, reason:'invalid' });
     dropStaleRinging(me.id); dropStaleRinging(to);
     const target = onlineUsers[to];
-    if (!areFriends(me.id, to)) { socket.emit('call_unavailable', { from:to, reason:'not_friends' }); return ack({ ok:false, reason:'not_friends' }); }
     if (isBlockedPair(me.id, to)) { socket.emit('call_unavailable', { from:to, reason:'offline' }); return ack({ ok:false, reason:'offline' }); }   // como si estuviera desconectado
     if (!DB.users[to] || DB.users[to].banned || (!target && !push.has(to))) { socket.emit('call_unavailable', { from:to, reason:'offline' }); return ack({ ok:false, reason:'offline' }); }
     if (calls.has(me.id)) { socket.emit('call_unavailable', { from:to, reason:'self_busy' }); return ack({ ok:false, reason:'self_busy' }); }
