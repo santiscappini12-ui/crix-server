@@ -4107,7 +4107,7 @@ app.delete('/api/videos/:id', (req, res) => {
 // ── POSTS (Foros) ──
 const attachments = require('./attachments')(app, { persist, readSession, streamToFile, settleUpload });
 // Foro de creadores: son posts con forum:'dev', título y categoría.
-const DEV_CATS = ['anuncios', 'scripts', 'construccion', 'recursos', 'tutoriales', 'equipo', 'errores', 'sugerencias', 'creaciones'];
+const DEV_CATS = ['anuncios', 'scripts', 'construccion', 'recursos', 'tutoriales', 'equipo', 'errores', 'sugerencias', 'creaciones', 'avatares'];
 const postKind = p => p.forum === 'dev' ? 'devpost' : 'post';
 // Imagen de un post: normal · sensible (media.sensitive: solo avisa) · +18 (media.adult: pornográfica, solo con edad verificada).
 // A quien no puede verla, el servidor NO le manda la imagen: recibe media sin `data` y con `locked`.

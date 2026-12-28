@@ -114,7 +114,7 @@
     window.crixLinkEmail({ required:true }, null, 'Para seguir usando Crix cargá un mail: es la única forma de recuperar tu contraseña.');
   }, 3000);
 
-  window.crixReport = function (type, id) {
+  window.crixReport = function (type, id, prefix = '') {
     if (!ME) return showToast('Iniciá sesión para denunciar');
     const el = box('🚩 Denunciar');
     const sel = document.createElement('select'); sel.style.cssText = field;
@@ -136,7 +136,7 @@
         try { evidence = { name:f.name, mime:f.type, data:await toBase64(f) }; }
         catch (_) { send.disabled = false; return showToast('No se pudo leer el archivo'); }
       }
-      const r = await call('/api/reports', { type, id, reason:sel.value, detail:txt.value, contact:contact.value.trim(), evidence });
+      const r = await call('/api/reports', { type, id, reason:sel.value, detail:(prefix + txt.value).slice(0, 500), contact:contact.value.trim(), evidence });
       if (!r.ok) {
         send.disabled = false;
         return showToast(r.err || 'No se pudo enviar');

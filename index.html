@@ -4159,7 +4159,7 @@ function renderProfile(uid) {
     ? '<button class="btn btn-green" style="font-size:12px" onclick="unbanUser(\''+u.id+'\')">✅ Desbanear</button>'
     : '<button class="btn btn-red" style="font-size:12px" onclick="banUser(\''+u.id+'\')">🚫 Banear</button>') : '';
   const adminAdultBtn = (isAdmin() ? adultBtnHtml(u, 'profile', 'font-size:12px') : '') +
-    (!isMe ? '<button class="btn btn-g" style="font-size:12px" onclick="crixReport(\'user\',\''+u.id+'\')">🚩 Denunciar</button><button class="btn btn-g" style="font-size:12px" onclick="crixToggleBlock(\''+u.id+'\')">'+(isBlocked(u.id)?'✅ Desbloquear':'🚫 Bloquear')+'</button>' : '');
+    (!isMe ? '<button class="btn btn-g" style="font-size:12px" onclick="crixReport(\'user\',\''+u.id+'\')">🚩 Denunciar</button><button class="btn btn-g" style="font-size:12px" onclick="crixReport(\'user\',\''+u.id+'\',\'[Avatar] \')">🚩 Denunciar avatar</button><button class="btn btn-g" style="font-size:12px" onclick="crixToggleBlock(\''+u.id+'\')">'+(isBlocked(u.id)?'✅ Desbloquear':'🚫 Bloquear')+'</button>' : '');
   const adminRoleBtn = removeAdminBtnHtml(u, 'font-size:12px');
   const ageTagHtml = isMe && ME && ME.adult ? '<div class="pf-bio">'+esc(clsT('ageTag'))+'</div>' : '';   // solo la propia persona; nunca cómo lo consiguió
   document.getElementById('profile-inner').innerHTML =

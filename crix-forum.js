@@ -2,7 +2,7 @@
 // Adjuntos múltiples (foro común y de creadores) y el Foro de creadores.
 window.CrixForum = (() => {
   const CATS = { anuncios:'📣 Anuncios', scripts:'📜 Ayuda con scripts', construccion:'🧱 Construcción y diseño', recursos:'📦 Recursos de la comunidad',
-    tutoriales:'📚 Tutoriales', equipo:'🤝 Buscar equipo', errores:'🐞 Errores', sugerencias:'💡 Sugerencias', creaciones:'🎨 Mostrá tu creación' };
+    tutoriales:'📚 Tutoriales', equipo:'🤝 Buscar equipo', errores:'🐞 Errores', sugerencias:'💡 Sugerencias', creaciones:'🎨 Mostrá tu creación', avatares:'Avatares en categoría incorrecta' };
   const picks = { post:[], topic:[], reply:[] }, level = {}, shown = new Set();
   let cat = '', query = '', openId = null, busy = false, limits = null;
   const $ = id => document.getElementById(id);
