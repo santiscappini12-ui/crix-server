@@ -823,7 +823,7 @@ window.CrixSplash = (() => {
   <div class="cont-row" id="cont-games"></div></div>
   <div id="cont-videos-wrap" style="display:none"><div class="section-hd"><div class="section-hd-accent" style="background:#ef4444"></div>🎬 Continuar viendo<span class="section-sub">Videos sin terminar</span></div>
   <div class="cont-row" id="cont-videos"></div></div>
-  <div class="section-hd"><div class="section-hd-accent" style="background:var(--green)"></div>🟢 En línea ahora<span class="section-sub">Tocá "Unirme" para entrar al servidor de quien quieras</span></div>
+  <div class="section-hd"><div class="section-hd-accent" style="background:var(--green)"></div>🟢 Amigos en línea<span class="section-sub">Tocá "Unirme" para entrar a su servidor</span></div>
   <div class="friends-grid" id="home-online" style="margin-bottom:22px"></div>
   <div class="section-hd"><div class="section-hd-accent"></div>Juegos Destacados<span class="section-sub">Los más jugados</span></div>
   <div class="games-grid" id="grid-featured"></div>
@@ -8759,9 +8759,10 @@ async function syncConvFromServer(cid) {
 }
 function renderOnlineNow() {
   const el = document.getElementById('home-online'); if (!el || !ME) return;
-  const people = Object.values(getUsers()).filter(u => u && u.id !== ME.id && u.online && !u.banned);
+  const friends = new Set(ME.friends || []);   // acá solo amigos: a los demás se los sigue viendo dentro de las partidas
+  const people = Object.values(getUsers()).filter(u => u && u.id !== ME.id && friends.has(u.id) && u.online && !u.banned);
   people.sort((a,b) => (b.currentGameId?1:0)-(a.currentGameId?1:0) || String(a.username).localeCompare(String(b.username)));
-  el.innerHTML = people.length ? people.slice(0,18).map(renderUserCard).join('') : '<div style="color:var(--text3);font-size:12px;padding:6px 0">Nadie más está en línea ahora. ¡Invitá a tus amigos!</div>';
+  el.innerHTML = people.length ? people.slice(0,18).map(renderUserCard).join('') : '<div style="color:var(--text3);font-size:12px;padding:6px 0">Ningún amigo está en línea ahora.</div>';
 }
 // Red de seguridad: el catálogo no depende solo del socket. Se refresca al volver a la pestaña, al recuperar internet y cada 90 s.
 var _lastNudge = 0;
@@ -8840,7 +8841,7 @@ function setupGlobalLiveEvents() {
   socket.on('user_updated', () => liveRefresh('users'));
   socket.on('presence_update', info => {
     const users = getUsers(), u = users[info.userId];
-    if (!u) { liveRefresh('users'); return; }
+    if (!u || (info.friendsOnly && (ME?.friends||[]).includes(info.userId))) { liveRefresh('users'); return; }
     u.online = !!info.online; u.onlineAt = info.online ? Date.now() : null;
     ['currentGameId','currentInstanceId','currentGameName','currentInstancePlayers'].forEach(k => { if (info[k] !== undefined) u[k] = info[k]; else delete u[k]; });
     DB.set('users', users);
@@ -12005,6 +12006,10 @@ function stuAddSound(folderId) {
     <a class="btn btn-g" href="https://cong-org.neocities.org/" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">📰 CONG</a>
     <button class="btn btn-g" onclick="openCotoCola()" style="display:block;width:100%">🎬 CotoCola (+18)</button>
   </div>
+  <div class="field-grp" id="set-join-grp"><label class="field-lbl">Privacidad de tus partidas</label>
+    <div class="set-note" style="margin-bottom:8px">Quien no pueda unirse solo ve que estás en línea, sin saber a qué jugás. Dentro de un juego, quienes estén en tu partida te siguen viendo.</div>
+    <select class="inp" id="set-join" onchange="setJoinPrivacy(this.value)" aria-label="Quién puede unirse"><option value="all">Cualquiera puede unirse</option><option value="friends">Solo mis amigos</option><option value="none">Nadie</option></select>
+  </div>
   <div class="field-grp"><label class="field-lbl">Usuarios bloqueados</label><div id="set-blocked"></div></div>
   <div class="field-grp"><label class="field-lbl">Cuenta</label><div id="set-account"></div></div>
   <div class="mo-btns"><button class="btn btn-g" onclick="closeModal('mo-settings')">Cerrar</button></div>
@@ -13051,7 +13056,18 @@ window.clsApiDelete = async function (id) {
 };
 
 /* ── Configuración ── */
+window.setJoinPrivacy = async function (value) {
+  const sel = document.getElementById('set-join'), before = ME.prefs?.crix_join || 'all';
+  try {
+    const r = await apiRequest('/api/prefs', { method:'PUT', body:{ prefs:{ crix_join:value } } });
+    if (r.prefs?.crix_join !== value) throw new Error();
+    ME.prefs = r.prefs; showToast('✅ Privacidad guardada');
+  } catch (_) { sel.value = before; showToast('No se pudo guardar. Probá de nuevo.'); }
+};
 window.openSettings = function () {
+  const own = !GUEST && !!ME;
+  document.getElementById('set-join-grp').style.display = own ? '' : 'none';
+  if (own) document.getElementById('set-join').value = ME.prefs?.crix_join || 'all';
   const box = document.getElementById('set-account');
   if (GUEST) {
     box.innerHTML = '<div class="set-note">Estás en modo invitado: podés mirar juegos, videos y foros, pero no crear ni jugar.</div><button class="btn btn-p" onclick="leaveGuest()">🔑 Iniciar sesión o registrarme</button>';
