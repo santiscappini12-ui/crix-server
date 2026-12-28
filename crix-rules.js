@@ -1,6 +1,6 @@
 // Reglas de uso de Crix: casilla al registrarse y aceptación obligatoria para las cuentas que todavía no las aceptaron.
 (function () {
-  const VERSION = 5;   // igual que RULES_VERSION en rules.js
+  const VERSION = 6;   // igual que RULES_VERSION en rules.js
   window.CRIX_RULES_VERSION = VERSION;   // el registro (index.html) manda esta versión
   // Textos propios por idioma (la ventana lleva .no-i18n para que Crix no la vuelva a traducir).
   const TEXT = {
@@ -16,7 +16,7 @@
    "Estafas, engaños dañinos, suplantación o logins falsos.",
    "Virus o código malicioso.",
    "Copiar obras o marcas sin permiso. La parodia legal no cuenta como infracción de derechos de autor: parodiar está permitido.",
-   "Vender drogas, armas, falsificaciones u otros productos ilegales, o apuestas ilegales."
+   "Vender drogas, armas, falsificaciones u otros productos ilegales, o apuestas ilegales. Aclaración: vender drogas o armas ficticias o del juego sí está permitido, siempre que no se use para vender algo real."
   ],
   "servers": "Tampoco se permite abusar de los servidores: atacarlos o saturarlos, saltarse límites o seguridad, hacer pruebas de vulnerabilidad sin permiso, minar criptomonedas, usarlos como proxy, VPN o túnel, hacer scraping no autorizado o crear cuentas para evadir sanciones o límites.",
   "end": "Podemos ocultar o borrar contenido y suspender cuentas que incumplan.",
@@ -37,7 +37,7 @@
    "Scams, harmful deception, impersonation or fake logins.",
    "Viruses or malicious code.",
    "Copying works or trademarks without permission. Legal parody does not count as copyright infringement: parody is allowed.",
-   "Selling drugs, weapons, counterfeits or other illegal products, or illegal gambling."
+   "Selling drugs, weapons, counterfeits or other illegal products, or illegal gambling. Clarification: selling fictional or in-game drugs or weapons is allowed, as long as it is not used to sell anything real."
   ],
   "servers": "Abusing the servers is not allowed either: attacking or overloading them, bypassing limits or security, testing for vulnerabilities without permission, mining cryptocurrency, using them as a proxy, VPN or tunnel, unauthorized scraping, or creating accounts to evade bans or limits.",
   "end": "We may hide or delete content and suspend accounts that break these rules.",
@@ -58,7 +58,7 @@
    "Golpes, enganos prejudiciais, falsa identidade ou logins falsos.",
    "Vírus ou código malicioso.",
    "Copiar obras ou marcas sem permissão. A paródia legal não conta como violação de direitos autorais: parodiar é permitido.",
-   "Vender drogas, armas, falsificações ou outros produtos ilegais, ou apostas ilegais."
+   "Vender drogas, armas, falsificações ou outros produtos ilegais, ou apostas ilegais. Esclarecimento: vender drogas ou armas fictícias ou do jogo é permitido, desde que não seja usado para vender algo real."
   ],
   "servers": "Também não é permitido abusar dos servidores: atacá-los ou sobrecarregá-los, contornar limites ou a segurança, testar vulnerabilidades sem permissão, minerar criptomoedas, usá-los como proxy, VPN ou túnel, fazer scraping não autorizado ou criar contas para evitar punições ou limites.",
   "end": "Podemos ocultar ou apagar conteúdo e suspender contas que descumprirem as regras.",
@@ -79,7 +79,7 @@
    "Les arnaques, tromperies nuisibles, usurpations d’identité ou fausses pages de connexion.",
    "Les virus ou codes malveillants.",
    "La copie d’œuvres ou de marques sans autorisation. La parodie légale ne constitue pas une atteinte au droit d’auteur : parodier est permis.",
-   "La vente de drogues, d’armes, de contrefaçons ou d’autres produits illégaux, et les jeux d’argent illégaux."
+   "La vente de drogues, d’armes, de contrefaçons ou d’autres produits illégaux, et les jeux d’argent illégaux. Précision : la vente de drogues ou d’armes fictives ou propres au jeu est autorisée, à condition de ne pas servir à vendre quoi que ce soit de réel."
   ],
   "servers": "Il est aussi interdit d’abuser des serveurs : les attaquer ou les surcharger, contourner les limites ou la sécurité, tester des vulnérabilités sans autorisation, miner des cryptomonnaies, les utiliser comme proxy, VPN ou tunnel, faire du scraping non autorisé ou créer des comptes pour échapper aux sanctions ou aux limites.",
   "end": "Nous pouvons masquer ou supprimer des contenus et suspendre les comptes en infraction.",
@@ -100,7 +100,7 @@
    "Betrug, schädliche Täuschung, Identitätsmissbrauch oder gefälschte Anmeldeseiten.",
    "Viren oder Schadcode.",
    "Werke oder Marken ohne Erlaubnis kopieren. Legale Parodie gilt nicht als Urheberrechtsverletzung: Parodieren ist erlaubt.",
-   "Verkauf von Drogen, Waffen, Fälschungen oder anderen illegalen Waren sowie illegales Glücksspiel."
+   "Verkauf von Drogen, Waffen, Fälschungen oder anderen illegalen Waren sowie illegales Glücksspiel. Klarstellung: Der Verkauf fiktiver oder spielinterner Drogen oder Waffen ist erlaubt, solange damit nichts Echtes verkauft wird."
   ],
   "servers": "Auch der Missbrauch der Server ist verboten: sie angreifen oder überlasten, Limits oder Sicherheit umgehen, ohne Erlaubnis auf Schwachstellen testen, Kryptowährungen schürfen, sie als Proxy, VPN oder Tunnel nutzen, unerlaubtes Scraping oder Konten erstellen, um Sperren oder Limits zu umgehen.",
   "end": "Wir können Inhalte verbergen oder löschen und Konten sperren, die gegen die Regeln verstoßen.",
@@ -121,7 +121,7 @@
    "Truffe, inganni dannosi, furto d’identità o false pagine di accesso.",
    "Virus o codice dannoso.",
    "Copiare opere o marchi senza permesso. La parodia legale non conta come violazione del diritto d’autore: parodiare è consentito.",
-   "Vendere droga, armi, merce contraffatta o altri prodotti illegali, o gioco d’azzardo illegale."
+   "Vendere droga, armi, merce contraffatta o altri prodotti illegali, o gioco d’azzardo illegale. Chiarimento: vendere droghe o armi fittizie o di gioco è consentito, purché non serva a vendere qualcosa di reale."
   ],
   "servers": "Non è consentito neanche abusare dei server: attaccarli o sovraccaricarli, aggirare limiti o sicurezza, cercare vulnerabilità senza permesso, minare criptovalute, usarli come proxy, VPN o tunnel, fare scraping non autorizzato o creare account per eludere sanzioni o limiti.",
   "end": "Possiamo nascondere o eliminare contenuti e sospendere gli account che violano le regole.",
