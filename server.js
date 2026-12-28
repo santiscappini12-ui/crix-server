@@ -458,6 +458,7 @@ function getRoom(mapId, instanceId) {
   return rooms[key];
 }
 function roomPlayers(room) { return Object.values(room.players); }
+const appPlayer = p => Object.assign(publicPlayer(p), { look: p.look });   // lista de la app: con el aspecto, para Crix.avatar
 // Velocidad de cada jugador (u/s), estimada con sus últimas posiciones; no viaja a los demás clientes.
 const playerVelocity = new WeakMap();
 function playersForRunner(room) { return roomPlayers(room).map(player => { const v = playerVelocity.get(player) || {x:0,y:0,z:0}; return { ...player, vx:v.x, vy:v.y, vz:v.z }; }); }
@@ -1467,7 +1468,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crix-app-avatar.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/que-es-crix.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.
@@ -1673,6 +1674,9 @@ app.get('/manifest.webmanifest', (req, res, next) => {
     res.set({ 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' }).send(JSON.stringify(m));
   } catch (_) { next(); }
 });
+// Las apps corren aisladas (origen «null»): para usar el avatar (Crix.avatar) necesitan poder leer el modelo y los accesorios.
+// Con «*» el navegador nunca manda la sesión, así que solo llega lo que ya es público.
+app.use(['/crix-avatar.glb', '/api/accessories'], (req, res, next) => { if (req.method === 'GET') res.set('Access-Control-Allow-Origin', '*'); next(); });
 app.get(PUBLIC_FILES, (req, res) => {
   // El service worker y el manifiesto no deben quedar en caché para que las actualizaciones lleguen rápido.
   if (req.path === '/service-worker.js' || req.path === '/manifest.webmanifest') res.set('Cache-Control', 'no-cache');
@@ -4755,7 +4759,7 @@ G('app_hello', (socket, _, cb) => {
     const ack = ackFn(cb), ctx = appCtx(socket);
     if (!ctx) return ack({ ok:false, reason:'not_joined' });
     ack({ ok:true, socketId:socket.id, mapId:ctx.meta.mapId, instanceId:ctx.meta.instanceId, maxPlayers:maxPlayersFor(ctx.map),
-      players:roomPlayers(ctx.room).map(publicPlayer), state:ctx.room.appState || {} });
+      players:roomPlayers(ctx.room).map(appPlayer), state:ctx.room.appState || {} });
 });
 
 G('app_send', (socket, { type, data, to } = {}, cb) => {

@@ -300,7 +300,8 @@
   // los scripts, setBone y la red siguen funcionando igual), con los brazos ya bajados. La cara original son planos sueltos que flotan
   // fuera de la esfera (por eso se veía rota): se descarta y se reconstruye curvada sobre la cabeza (ver buildModelFace).
   const MODEL = { state: 'idle', parts: null, geo: null, callbacks: [] };
-  const MODEL_URL = '/crix-avatar.glb';
+  const ASSET_BASE = global.CrixAssetBase || '';   // las apps corren en un iframe aislado y piden los archivos a Crix
+  const MODEL_URL = ASSET_BASE + '/crix-avatar.glb';
   const MK = 3.67 / 0.511;                                  // unidades del .glb → unidades internas del rig (3.67 × BASE_SCALE ≈ 3.05 unidades)
   const HEAD = { c: [0, 0.515, 0.047], R: 0.614 };          // centro y radio de la esfera de la cabeza, en el espacio del hueso Head
   const LIVE = new Set();
@@ -1198,7 +1199,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
   // Se llevan puestos con look.equip = [ids]. La definición (formas + modelo .glb opcional) se baja de /api/accessories/:id una sola vez
   // y se guarda en memoria; la ubicación ya viene fijada por quien lo creó. Viven en av.equipped (aparte de av.accessories, que son
   // los de los scripts), por eso las animaciones, los scripts y "reset" no los quitan.
-  const ACC_API = '/api/accessories/';
+  const ACC_API = ASSET_BASE + '/api/accessories/';
   const AccCache = new Map();   // id → Promise<{ def, model }|null>
   // .glb → THREE.Group normalizado: centrado en el origen y escalado para que su lado mayor mida 1 (después se le aplica `size`).
   function parseGlb(buf) {

@@ -418,6 +418,30 @@ Todas las funciones que hablan con el servidor devuelven una promesa con `{ ok, 
 
 Sin topes de tamaño ni de cantidad (mensajes, claves de estado, rankings, entradas por ranking y guardados). Solo se conservan los límites de frecuencia contra inundación: 90 mensajes/s por persona. El estado de la sala se borra cuando se va la última persona. El servidor solo reenvía entre personas de la misma instancia y nunca expone el token de sesión al iframe. Eventos Socket.IO: `app_hello`, `app_send`, `app_state_set`, `app_data_get/set`, `app_score_submit`, `app_score_top`.
 
+### El avatar de Crix en las apps (`Crix.avatar`)
+
+Es opcional: la app puede usar el mismo muñeco y las mismas animaciones que los juegos. No se descarga nada hasta que se pide.
+
+**3D (three.js), con la física que use la app.** `sync` recibe la posición de los pies en cada cuadro y saca solo la caminata, la carrera, el salto, la caída y hacia dónde mira:
+
+```js
+const yo = await Crix.avatar.create();          // tu avatar; { player } para otro jugador, { height } para el tamaño
+scene.add(yo.object);                           // THREE es el global r128 (se carga solo si la app no lo trae)
+// en cada cuadro (dt en segundos):
+yo.sync({ x: body.x, y: body.y - body.alto / 2, z: body.z }, dt, { onGround: body.enElPiso });
+yo.play('wave');                                // gestos: Crix.avatar.animations
+```
+
+**2D (canvas), sin escena 3D:**
+
+```js
+const s = await Crix.avatar.sprite({ width: 256, height: 320 });
+s.update(dt, { speed: 13.8, turn: Math.PI / 2 });   // turn: 0 de frente, ±PI/2 de perfil
+s.draw(ctx, x, yPies, 90);                          // 90 = altura en píxeles
+```
+
+También: `face(nombre)`, `bone(hueso, { rot })`, `attach(hueso, objeto)`, `setAnims({ idle: definicion })` (animaciones del Animador), `setLook`, `dispose()`. En 3D hacen falta luces en la escena. `Crix.players` y `Crix.me` traen `look`. Solo funciona con conexión, y con un three.js cargado como módulo hay que usar `sprite()`.
+
 ## Llamadas de voz y video
 
 Desde cualquier conversación se puede iniciar una **llamada de voz** o una **videollamada** con WebRTC real: se ve quién llama, se acepta o rechaza, hay timbre, silenciar micrófono, apagar cámara, cronómetro y avisos claros (rechazada, ocupado, sin respuesta, se cortó la conexión, falta el permiso del micrófono o la cámara). El audio y el video viajan directo entre las dos personas con cifrado DTLS-SRTP; el servidor solo retransmite la negociación (SDP e ICE) y lleva el estado de la llamada, y comprueba que quien envía señales sea realmente parte de una llamada aceptada.

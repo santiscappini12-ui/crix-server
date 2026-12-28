@@ -6842,7 +6842,7 @@ function crixAppPush(payload) {
   const f = document.getElementById('game-iframe');
   try { if (f && f.contentWindow) f.contentWindow.postMessage(Object.assign({ crix:1 }, payload), '*'); } catch {}
 }
-function crixAppMe(socketId) { return { id: ME ? ME.id : 'guest', username: ME ? ME.username : 'Invitado', color: (ME && ME.color) || '#2f80ff', socketId: socketId || 'local', isAdult: !!(ME && ME.adult) }; }
+function crixAppMe(socketId) { return { id: ME ? ME.id : 'guest', username: ME ? ME.username : 'Invitado', color: (ME && ME.color) || '#2f80ff', socketId: socketId || 'local', isAdult: !!(ME && ME.adult), look: (ME && ME.look) || null }; }
 function crixAppHelloOffline() {
   crixApp.online = false; crixApp.helloDone = true;
   const me = crixAppMe('local');
@@ -6923,7 +6923,7 @@ function crixAppBindSocket() {
   if (!socket || socket._crixBound) return; socket._crixBound = true;
   socket.on('app_msg', msg => crixAppPush({ ev:'message', msg }));
   socket.on('app_state', ({ key, value }) => crixAppPush({ ev:'state', key, value }));
-  socket.on('player_joined', p => crixAppPush({ ev:'join', player:{ id:p.userId, socketId:p.socketId, username:p.username, color:p.color, joinedAt:p.joinedAt, isAdult:!!p.isAdult } }));
+  socket.on('player_joined', p => crixAppPush({ ev:'join', player:{ id:p.userId, socketId:p.socketId, username:p.username, color:p.color, joinedAt:p.joinedAt, isAdult:!!p.isAdult, look:p.look || null } }));
   socket.on('player_left', ({ socketId }) => crixAppPush({ ev:'leave', socketId }));
   socket.on('join_ack', () => { if (crixApp.active && crixApp.online && crixApp.helloDone) crixAppHello(); });   // volvió a entrar tras un corte
 }

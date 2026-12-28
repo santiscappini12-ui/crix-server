@@ -87,6 +87,25 @@ function crixSdkMain() {   // se ejecuta DENTRO del iframe de la app
     on: function (n, fn) { (handlers['device:' + n] = handlers['device:' + n] || []).push(fn); return nat('subscribe', { name: n }); },
     off: function (n) { handlers['device:' + n] = []; return nat('unsubscribe', { name: n }); }
   };
+  // Crix.avatar: el avatar de Crix (modelo y animaciones) para usar dentro de la app. Se carga recién cuando se pide.
+  var avatarLib = null;
+  function avatarModule() {
+    if (!avatarLib) avatarLib = new Promise(function (res, rej) {
+      try { window.CrixAssetBase = new URL(location.href).origin; } catch (e) {}
+      var s = document.createElement('script'); s.src = (window.CrixAssetBase || '') + '/crix-app-avatar.js';
+      s.onload = function () { res(window.CrixAppAvatar); };
+      s.onerror = function () { s.remove(); avatarLib = null; rej(new Error('No se pudo cargar el avatar de Crix (¿sin conexión?)')); };
+      (document.head || document.documentElement).appendChild(s);
+    });
+    return avatarLib;
+  }
+  api.avatar = {
+    load: function () { return avatarModule().then(function (m) { return m.load(); }); },
+    create: function (o) { return avatarModule().then(function (m) { return m.create(o); }); },
+    sprite: function (o) { return avatarModule().then(function (m) { return m.sprite(o); }); },
+    get animations() { return window.CrixAvatar ? window.CrixAvatar.ANIMATIONS.slice() : []; },
+    get faces() { return window.CrixAvatar ? window.CrixAvatar.FACES.slice() : []; }
+  };
   window.Crix = api;
   post({ op: 'hello' });
 }
