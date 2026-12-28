@@ -328,6 +328,9 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     ['mesh_id223006', 'UpperLegL', 'Bone013'], ['mesh_id222006', 'LowerLegL', 'Bone014'], ['mesh_id221006', 'FootL', 'Bone015'],
     ['mesh_id223005', 'UpperLegR', 'Bone017'], ['mesh_id222005', 'LowerLegR', 'Bone018'], ['mesh_id221005', 'FootR', 'Bone019'],
   ];
+  // Grosor de cada pieza. Con el mismo radio, las que se enciman (panza/pelvis, brazo/antebrazo…) peleaban por la superficie y, con
+  // colores distintos, se veían dientes de sierra. Así en cada unión hay una que queda claramente por fuera: pecho > panza > pelvis > muslo.
+  const PART_FIT = { Chest: 1.04, Spine: 1, Hips: 0.95, UpperLeg: 0.92, LowerLeg: 0.87, Foot: 0.94, UpperArm: 1, LowerArm: 0.93, Hand: 0.99 };
   function extractModel(gltf) {
     const scene = gltf.scene; scene.updateMatrixWorld(true);
     const byName = {}; scene.traverse(o => { if (!byName[o.name]) byName[o.name] = o; });
@@ -341,6 +344,8 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
       const arm = /^(UpperArm|LowerArm|Hand)/.test(bone);
       let B = new THREE.Matrix4().makeTranslation(-J.x, -J.y, -J.z).multiply(M);
       if (arm) B = new THREE.Matrix4().makeRotationZ(J.x > 0 ? -Math.PI / 2 : Math.PI / 2).multiply(B);   // T-pose → brazos colgando
+      const fit = PART_FIT[bone.replace(/[LR]$/, '')];
+      if (fit) B.premultiply(new THREE.Matrix4().makeScale(fit, 1, fit));   // se afina a lo ancho, alrededor del eje del hueso
       const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); B.decompose(p, q, s);
       parts.push({ bone, geo: mesh.geometry, p, q, s, head: bone === 'Head' });
     }
