@@ -1223,7 +1223,7 @@ const CrixLoading = (() => {
       </div>
       <div id="msg-input-row">
         <label class="mic-btn" title="Archivo">
-          📎<input type="file" style="display:none" id="file-attach" onchange="sendFile(event)">
+          📎<input type="file" style="display:none" id="file-attach" multiple onchange="sendFile(event)">
         </label>
         <button class="mic-btn" id="gif-btn" type="button" onclick="giphyOpen()" title="GIFs y stickers" style="font-size:11px;font-weight:800">GIF</button>
         <button class="mic-btn" id="voice-rec-btn" onclick="startVoiceMsgFromUI()" title="Mensaje de voz">🎤</button><span id="rec-timer" style="font-size:10px;color:var(--red);min-width:22px"></span>
@@ -4663,7 +4663,7 @@ function makeAdmin(uid) {
 }
 let activeConvId = null;
 function convId(a, b) { return [a, b].sort().join('_'); }
-function openConvWith(userId) { if (!ME || !getUsers()[userId]) { showToast('Usuario no disponible'); return; } goTab('msg'); const cid = convId(ME.id, userId); activeConvId = cid; loadConvList(); renderConv(cid, userId); }
+function openConvWith(userId) { if (!ME || !getUsers()[userId]) { showToast('Usuario no disponible'); return; } goTab('msg'); window.crixSpaces?.close(); const cid = convId(ME.id, userId); activeConvId = cid; loadConvList(); renderConv(cid, userId); }
 const CHAT_PEERS = new Set();
 let chatPeersAt = 0;
 function refreshChatPeers() {
@@ -4685,14 +4685,24 @@ function loadConvList() {
     const bm=(convs[convId(ME.id,b.id)]||[]).slice(-1)[0]?.t||0;
     return bm-am||String(a.username).localeCompare(String(b.username));
   });
-  if(!people.length){el.innerHTML='<div style="padding:14px;color:var(--text3);font-size:12px">Todavía no tenés chats. Entrá al perfil de alguien y escribile.</div>';checkNotifs();return;}
-  el.innerHTML=people.map(user=>{
+  const rows=people.map(user=>{
     const cid=convId(ME.id,user.id),msgs=convs[cid]||[],last=msgs[msgs.length-1];
-    const unread=msgs.filter(message=>message.from!==ME.id&&!message.read).length;
-    return `<div class="msg-conv ${activeConvId===cid?'active':''}" onclick="openConvWith('${user.id}')"><div class="conv-av" style="background:${user.color||'#2f80ff'}">${esc((user.username||'?')[0].toUpperCase())}</div><div class="conv-info"><div class="conv-name">${esc(user.username||'Usuario')}</div><div class="conv-last">${last?'🔒 Mensaje cifrado':'Iniciar chat E2EE'}</div>${unread?`<div class="unread-badge">${unread}</div>`:''}</div></div>`;
-  }).join(''); checkNotifs();
+    const unread=msgs.filter(message=>message.from!==ME.id&&!message.read&&!message.silent).length;
+    return {t:last?.t||0,html:`<div class="msg-conv ${activeConvId===cid?'active':''}" onclick="openConvWith('${user.id}')"><div class="conv-av" style="background:${user.color||'#2f80ff'}">${esc((user.username||'?')[0].toUpperCase())}</div><div class="conv-info"><div class="conv-name">${esc(user.username||'Usuario')}</div><div class="conv-last">${last?'🔒 Mensaje cifrado':'Iniciar chat E2EE'}</div>${unread?`<div class="unread-badge">${unread}</div>`:''}</div></div>`};
+  }).concat(window.crixSpaces?.rows()||[]).sort((a,b)=>b.t-a.t);
+  el.innerHTML=(window.crixSpaces?.actions()||'')+(rows.map(r=>r.html).join('')||'<div style="padding:14px;color:var(--text3);font-size:12px">Todavía no tenés chats.</div>'); checkNotifs();
 }
 function htmlAttr(value) { return String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function chatContentHtml(content,cls) {
+  if(!content)return `<div class="mb ${cls}">🔒 Mensaje cifrado. Desbloqueá tu clave o verificá que la cuenta emisora conserve sus claves.</div>`;
+  const src=htmlAttr(content.audio||content.data),mime=String(content.mimeType||'');
+  if(content.type==='audio'||mime.startsWith('audio/'))return `<div class="mb ${cls}" style="padding:8px 12px"><audio controls preload="metadata" src="${src}" style="height:32px;max-width:220px"></audio></div>`;
+  if(mime.startsWith('video/'))return `<div class="mb ${cls}" style="padding:4px"><video controls playsinline preload="metadata" src="${src}" style="max-width:240px;border-radius:8px;display:block"></video></div>`;
+  if(content.type==='file')return `<div class="mb ${cls}">📎 <a href="${src}" download="${htmlAttr(content.filename)}" style="color:inherit">${esc(content.filename||'Archivo')}</a></div>`;
+  if(content.type==='gif'||content.type==='sticker')return giphyBubbleHtml(content,cls);
+  if(content.type==='image')return `<div class="mb ${cls}" style="padding:4px"><img src="${src}" alt="Imagen cifrada" style="max-width:210px;border-radius:8px;display:block;cursor:zoom-in" onclick="crixViewMedia(this.src)"></div>`;
+  return `<div class="mb ${cls}">${esc(content.text||'')}</div>`;
+}
 async function renderConv(cid,userId) {
   const users=getUsers(),other=users[userId]||{username:userId,color:'#2f80ff',id:userId};
   document.getElementById('msg-hd-av').textContent=(other.username||'?')[0].toUpperCase();
@@ -4710,21 +4720,15 @@ async function renderConv(cid,userId) {
     setConvs(convs);
   } catch(err) { console.warn('[E2EE] No se pudo sincronizar el historial:',err.message); }
   if(window._activeConvId!==cid)return;
-  const convs=getConvs(),msgs=convs[cid]||[];let output='';
+  const convs=getConvs(),msgs=convs[cid]||[],list=[];
   for(const message of msgs){
-    const isMe=message.from===ME.id,cls=isMe?'me':'other';
-    if(!isMe)message.read=true;
+    if(message.from!==ME.id)message.read=true;
     let content;
     try{content=await decryptChatMessage(cid,message);}catch{content=null;}
-    let body='';
-    if(!content)body=`<div class="mb ${cls}">🔒 Mensaje cifrado. Desbloqueá tu clave o verificá que la cuenta emisora conserve sus claves.</div>`;
-    else if(content.type==='audio')body=`<div class="mb ${cls}" style="padding:8px 12px;display:flex;align-items:center;gap:8px">🎤<audio controls src="${htmlAttr(content.audio||content.data)}" style="height:26px;max-width:170px"></audio></div>`;
-    else if(content.type==='file')body=`<div class="mb ${cls}">📎 <a href="${htmlAttr(content.data)}" download="${htmlAttr(content.filename)}" style="color:var(--acc)">${esc(content.filename||'Archivo')}</a></div>`;
-    else if(content.type==='gif'||content.type==='sticker')body=giphyBubbleHtml(content,cls);
-    else if(content.type==='image')body=`<div class="mb ${cls}" style="padding:4px"><img src="${htmlAttr(content.data)}" alt="Imagen cifrada" style="max-width:210px;border-radius:8px;display:block;cursor:zoom-in" onclick="crixViewMedia(this.src)"></div>`;
-    else body=`<div class="mb ${cls}">${esc(content.text||'')}</div>`;
-    output+=`<div class="mb-wrap ${cls}" data-mid="${htmlAttr(message.id)}">${body}<div class="mb-time">${new Date(message.t||Date.now()).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}${isMe?'':' <button type="button" class="mb-more" title="Denunciar o bloquear" aria-label="Más opciones" onclick="chatMsgMenu(this.closest(\'.mb-wrap\').dataset.mid)">⋯</button>'}</div></div>`;
+    list.push({id:message.id,from:message.from,t:message.t||Date.now(),content});
   }
+  if(window._activeConvId!==cid)return;
+  let output=window.cxRender(list);
   convs[cid]=msgs;setConvs(convs);
   const blockedByMe=isBlocked(userId),inputArea=document.getElementById('msg-input-area');
   if(inputArea)inputArea.style.display=blockedByMe?'none':'';
@@ -4815,16 +4819,25 @@ async function sendMsg() { if(!activeConvId)return;const inp=document.getElement
 function msgKeydown(e) { if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMsg();} }
 function autoResize(t) { t.style.height='';t.style.height=Math.min(t.scrollHeight,110)+'px'; }
 async function pushMsg(cid,msg) {
+  if(cid.startsWith('sp:'))return window.crixSpaces.send(cid,window.cxOutgoing(cid,msg));
   const recipientId=cid.split('_').find(id=>id!==ME.id);if(!recipientId)throw new Error('Conversación inválida');
+  msg=window.cxOutgoing(cid,msg);
   const encrypted=await encryptChatMessage(cid,msg,recipientId);
+  if(msg.type==='op')encrypted.silent=true;
   await apiRequest('/api/convs/'+encodeURIComponent(cid),{method:'POST',body:{msg:encrypted}});
   const convs=getConvs();convs[cid]=convs[cid]||[];if(!convs[cid].some(item=>item.id===encrypted.id))convs[cid].push(encrypted);setConvs(convs);
   await renderConv(cid,recipientId);loadConvList();
 }
-function sendFile(e) {
-  if(!activeConvId)return;const file=e.target.files[0];if(!file)return;e.target.value='';
-  if(file.size>10*1024*1024){showToast('El adjunto supera el límite de 10 MB.');return;}
-  const reader=new FileReader();reader.onload=async event=>{const isImg=file.type.startsWith('image/');try{await pushMsg(activeConvId,{type:isImg?'image':'file',data:event.target.result,filename:file.name,mimeType:file.type});}catch(err){showToast(err.message);}};reader.readAsDataURL(file);
+async function sendFile(e) {
+  const cid=activeConvId,files=[...e.target.files];e.target.value='';if(!cid)return;
+  const max=cid.startsWith('sp:')?8:10;
+  for(const file of files){
+    if(file.size>max*1024*1024){showToast(file.name+' supera el límite de '+max+' MB.');continue;}
+    try{
+      const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsDataURL(file);});
+      await pushMsg(cid,{type:file.type.startsWith('image/')?'image':'file',data,filename:file.name,mimeType:file.type});
+    }catch(err){showToast(err.message);}
+  }
 }
 /* ── GIFs y stickers (Giphy) en chats E2EE ── */
 const GIPHY_URL_RE = /^https:\/\/media\d*\.giphy\.com\//;
@@ -6668,6 +6681,7 @@ function netConnect() {
     const convs = getConvs();
     convs[convId] = convs[convId] || [];
     const isNew = !convs[convId].find(function(m){return m.id===msg.id;});
+    if(msg.silent){ if(isNew){convs[convId].push(msg);setConvs(convs);} if(activeConvId===convId)renderConv(convId,convId.split('_').find(id=>id!==ME.id)); return; }
     if (isNew) {
       convs[convId].push(msg);
       setConvs(convs);
@@ -7966,7 +7980,7 @@ function checkNotifs() {
   const convs = getConvs();
   let unread = 0;
   Object.values(convs).forEach(msgs => {
-    msgs.forEach(m => { if (m.from !== ME.id && !m.read) unread++; });
+    msgs.forEach(m => { if (m.from !== ME.id && !m.read && !m.silent) unread++; });
   });
   const total = reqs.length + unread;
   const badge = document.getElementById('notif-badge');
@@ -8470,7 +8484,7 @@ async function startVoiceMsg(convId) {
     _audioChunks = [];
     _mediaRec.ondataavailable = e => { if (e.data.size > 0) _audioChunks.push(e.data); };
     _mediaRec.onstop = () => {
-      const blob = new Blob(_audioChunks, { type: 'audio/webm' });
+      const blob = new Blob(_audioChunks, { type: _mediaRec.mimeType || 'audio/webm' });
       const reader = new FileReader();
       reader.onload = ev => {
         sendVoiceMessage(convId, ev.target.result, _recSeconds);
@@ -8503,19 +8517,7 @@ function stopVoiceMsg(convId) {
   if (_mediaRec && _isRecording) _mediaRec.stop();
 }
 function sendVoiceMessage(convId, audioData, duration) {
-  const msg = {
-    id: 'm' + Date.now(),
-    from: ME.id,
-    id: crypto.randomUUID(),
-    type: 'audio',
-    audio: audioData,
-    duration: duration,
-    t: Date.now()
-  };
-  pushMsg(convId, msg);
-  renderConv(convId);
-  if (socket) socket.emit('msg', { convId, msg });
-  pushMsg(convId, msg).catch(err=>showToast(err.message));
+  pushMsg(convId, { type:'audio', audio:audioData, duration }).catch(err => showToast(err.message));
 }
 // ════════════════════════════════════════════════════════════════
 // LLAMADAS Y VIDEOLLAMADAS (WebRTC simplificado con señalización)
@@ -13135,6 +13137,7 @@ initGoogle();
 <script src="/crix-csg.js"></script>
 <script src="/crix-edit.js"></script>
 <script src="/crix-parental.js"></script>
+<script src="/crix-chat-extras.js"></script>
 <script src="/crix-spaces-ui.js"></script>
 </body>
 </html>

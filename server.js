@@ -1467,7 +1467,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-spaces-ui.js','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/que-es-crix.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.
@@ -3609,6 +3609,13 @@ app.get('/api/convs/:userId/:convId', (req, res) => {
   res.json({ ok:true, messages });
 });
 
+// ── DELETE mensaje propio ──
+app.delete('/api/convs/:convId/msg/:mid', requireAuth, (req, res) => {
+  const list = DB.convs[req.params.convId], i = list ? list.findIndex(m => m.id === req.params.mid) : -1;
+  if (!req.params.convId.split('_').includes(req.user.id) || i < 0 || list[i].from !== req.user.id) return res.status(403).json({ ok:false, err:'No podés borrar este mensaje' });
+  list.splice(i, 1); saveDB(); res.json({ ok:true });
+});
+
 // ── POST mensaje ──
 app.post('/api/convs/:convId', (req, res) => {
   try {
@@ -3642,7 +3649,8 @@ app.post('/api/convs/:convId', (req, res) => {
       id:msg.id,
       from:user.id,
       t:Number.isFinite(msg.t) ? msg.t : Date.now(),
-      e2ee:{ v:1, salt:msg.e2ee.salt, peer:msg.e2ee.peer, self:msg.e2ee.self }
+      e2ee:{ v:1, salt:msg.e2ee.salt, peer:msg.e2ee.peer, self:msg.e2ee.self },
+      silent:msg.silent === true
     };
     DB.convs[convId] = DB.convs[convId] || [];
     if (!DB.convs[convId].some(existing => existing.id === encryptedMessage.id))
@@ -3650,7 +3658,7 @@ app.post('/api/convs/:convId', (req, res) => {
     saveDB();
     // Notificar en tiempo real
     emitMembers(convId, 'new_private_msg', { convId, msg:encryptedMessage });
-    convId.split('_').forEach(uid => {
+    if (!encryptedMessage.silent) convId.split('_').forEach(uid => {
       // El contenido va cifrado de punta a punta: el aviso no puede incluir el texto.
       if (uid !== user.id) newsAdd(uid, { kind:'message', from:user.id, fromName:user.username, title:'Mensaje nuevo de ' + user.username, body:'Mensaje', tag:'msg-' + convId });
       if (uid !== user.id) notifyPush(uid, {
@@ -4542,7 +4550,7 @@ app.post('/api/admin/users/:id/wrongful-ban', requireAuth, requireAdmin, (req, r
 
 // ── DENUNCIAS ──
 // ── Chat de voz cifrado de las partidas (lo activa el creador; ver voice.js y crix-voice-core.js) ──
-require('./crix-spaces')({ app, io, getDB: () => DB, saveDB, requireAuth, isBlockedPair });
+require('./crix-spaces')({ app, io, getDB: () => DB, saveDB, requireAuth, isBlockedPair, notifyPush });
 const voice = require('./voice')({ io, getDB: () => DB, saveDB, log, rooms, roomKey, gameChannel, connSockets, isBlockedPair, persist, dataDir: path.dirname(persist.DATA_FILE) });
 app.get('/api/voice/config', (req, res) => res.json({ ok:true, enabled:voice.isReady(), publicKey:voice.isReady() ? voice.modPublicKey() : null }));
 require('./reports')(app, { chatOf:(reporterId, userId) => {

@@ -1,11 +1,9 @@
 // Interfaz de grupos, servidores y canales. La voz sigue aunque cierres el panel y te pongas a jugar.
 (() => {
   const css = document.createElement('style');
-  css.textContent = `.sp{position:fixed;z-index:2147483000;background:var(--bg2,#14171f);color:var(--text,#eee);border:1px solid #8884;border-radius:10px}
-  #sp-open{right:12px;bottom:76px;padding:10px}#sp-panel{inset:4vh 3vw;display:flex;overflow:hidden}#sp-side{width:34%;max-width:250px;overflow:auto;border-right:1px solid #8884;padding:8px}
-  #sp-main{flex:1;display:flex;flex-direction:column;min-width:0;padding:8px}#sp-log{flex:1;overflow:auto}.sp button,.sp input{font:inherit;color:inherit;background:#8882;border:0;border-radius:8px;padding:7px 9px;margin:2px;cursor:pointer}
-  #sp-side button{display:block;width:100%;text-align:left}.sp img{width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px}
-  #sp-voice{left:12px;bottom:76px;padding:8px;max-width:70vw}#sp-voice video{width:110px;border-radius:8px;margin:2px}`;
+  css.textContent = `.sp-bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px}.sp-bar button,#msg-messages>button,#msg-messages div>button,.sp button{font:inherit;font-size:12px;color:inherit;background:#8882;border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
+  .sp{position:fixed;z-index:2147483000;background:var(--bg2,#14171f);color:var(--text,#eee);border:1px solid #8884;border-radius:10px}
+  #sp-voice{left:12px;bottom:76px;padding:8px;max-width:70vw}#sp-voice video{width:110px;border-radius:8px;margin:2px}#msg-messages img.sp-av{width:24px;height:24px;border-radius:50%}`;
   document.head.append(css);
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const btn = (t, fn) => el('button', { textContent:t, onclick:() => Promise.resolve(fn()).catch(e => showToast(e.message)) });
@@ -16,7 +14,7 @@
   const open = (key, e) => crypto.subtle.decrypt({ name:'AES-GCM', iv:raw(e.iv) }, key, raw(e.ct));
   const wrap = async (uid, bytes) => { const salt = rand(16), k = await deriveChatMessageKey(await getChatPublicKey(uid), salt); return { salt:b64(salt), ...await seal(k, bytes) }; };
   const unwrap = async e => open(await deriveChatMessageKey(await getChatPublicKey(e.by), raw(e.salt)), e);
-  const photo = uid => { const u = getUsers()[uid], src = u && profileAvatarSrc(u); return src ? el('img', { src, alt:'' }) : '👤 '; };
+  const photo = uid => { const u = getUsers()[uid], src = u && profileAvatarSrc(u); return src ? el('img', { src, alt:'', className:'sp-av' }) : '👤 '; };
   const rawKey = async epoch => cur.plain?.[epoch] ? raw(cur.plain[epoch]) : new Uint8Array(await unwrap(cur.keys[epoch]));
   async function toggleOpen() {
     const on = !cur.open, plain = {};
@@ -28,10 +26,10 @@
   }
   async function explore() {
     const list = (await api('/open')).channels;
-    main.replaceChildren(el('b', { textContent:'Canales abiertos' }), ...(list.length ? list.map(c => el('div', {}, c.photo ? el('img', { src:c.photo, alt:'' }) : '📢 ', `${c.name} (${c.count}) `,
-      btn('Unirme', async () => { await api(`/${c.id}/join`, 'POST'); cur = { id:c.id }; await load(); }))) : [el('p', { textContent:'Todavía no hay canales abiertos.' })]));
+    show(el('b', { textContent:'Canales abiertos' }), ...(list.length ? list.map(c => el('div', {}, c.photo ? el('img', { src:c.photo, alt:'' }) : '📢 ', `${c.name} (${c.count}) `,
+      btn('Unirme', async () => { await api(`/${c.id}/join`, 'POST'); fetched = 0; await load(); await open_(c.id); }))) : [el('p', { textContent:'Todavía no hay canales abiertos.' })]));
   }
-  let spaces = [], cur = null, room = null, panel, side, main, bound = null;
+  let spaces = [], cur = null, room = null, bound = null;
   const isAdmin = () => cur.owner === ME.id || cur.admins.includes(ME.id);
 
   async function load() {
@@ -48,7 +46,8 @@
   }
   async function create(type) {
     const name = prompt('Nombre'); if (!name) return;
-    const r = await api('', 'POST', { type, name, key:await wrap(ME.id, rand(32)) }); cur = { id:r.id }; await load();
+    if (!await initializeChatEncryption()) return;
+    const r = await api('', 'POST', { type, name, key:await wrap(ME.id, rand(32)) }); await load(); await open_(r.id);
   }
   async function addMember() {
     const q = (prompt('Nombre de usuario a agregar') || '').trim().toLowerCase(); if (!q) return;
@@ -67,36 +66,77 @@
     await api(`/${cur.id}/rooms`, 'POST', { name, kind:confirm('¿Canal de voz? (Cancelar = texto)') ? 'voice' : 'text',
       see:confirm('¿Visible solo para administradores?') ? 'admins' : 'all', write:confirm('¿Solo administradores escriben o hablan?') ? 'admins' : 'all' }); await load();
   }
+  const $ = id => document.getElementById(id), ICON = { group:'👥', server:'🏠', channel:'📢' };
+  const cid = () => `sp:${cur.id}:${room.id}`;
+  function show(...kids) { $('msg-messages').replaceChildren(...kids); }
   function members() {
-    main.replaceChildren(...cur.members.map(m => el('div', {}, photo(m.id), m.username + (m.id === cur.owner ? ' (dueño)' : cur.admins.includes(m.id) ? ' (admin)' : ''),
+    show(...cur.members.map(m => el('div', {}, photo(m.id), m.username + (m.id === cur.owner ? ' (dueño)' : cur.admins.includes(m.id) ? ' (admin)' : ''),
       ...(cur.owner === ME.id && m.id !== ME.id ? [btn('Admin sí/no', async () => { await api('/' + cur.id, 'PATCH', { toggleAdmin:m.id }); await load(); members(); })] : []),
       ...(isAdmin() && m.id !== cur.owner && m.id !== ME.id ? [btn('Sacar', async () => { await api(`/${cur.id}/members/${m.id}`, 'DELETE'); await load(); })] : []))), btn('Volver', draw));
   }
+  function header(on) {
+    ['call-audio-btn','call-video-btn','msg-hd-menu','chat-e2ee-status','msg-hd-status'].forEach(i => { if ($(i)) $(i).style.display = on ? 'none' : ''; });
+    if (!on) $('sp-bar')?.remove();
+  }
+  function close() { if (!cur) return; cur = room = null; header(false); }
   async function draw() {
-    if (!panel) return;
-    side.replaceChildren(btn('✕ Cerrar', () => { panel.remove(); panel = null; }), btn('+ Grupo', () => create('group')), btn('+ Servidor', () => create('server')), btn('+ Canal', () => create('channel')), btn('🔍 Explorar canales', explore),
-      ...spaces.map(s => { const b = btn(s.name, () => { cur = s; room = s.rooms[0]; return load(); }); b.prepend(s.photo ? el('img', { src:s.photo, alt:'' }) : { group:'👥 ', server:'🏠 ', channel:'📢 ' }[s.type]); return b; }));
-    if (!cur) return main.replaceChildren('Elegí o creá un grupo, servidor o canal.');
-    const head = el('div', {}, el('b', { textContent:cur.name }), btn('Integrantes', members), btn('Salir', async () => { if (confirm('¿Salir?')) { await api(`/${cur.id}/members/${ME.id}`, 'DELETE'); cur = null; await load(); } }));
-    if (isAdmin()) head.append(btn('Agregar', addMember), btn('Foto', changePhoto), ...(cur.type === 'server' ? [btn('+ Canal', newRoom)] : []));
-    if (isAdmin() && cur.type === 'channel') head.append(btn(cur.open ? 'Unirse solo: sí' : 'Unirse solo: no', toggleOpen));
-    const tabs = el('div', {}, ...(cur.type === 'server' ? cur.rooms.map(r => btn((r.kind === 'voice' ? '🔊 ' : '# ') + r.name, () => { room = r; return draw(); })) : []));
-    if (room.kind === 'voice') return main.replaceChildren(head, tabs, btn('Entrar con voz', () => join(false)), btn('Entrar con video', () => join(true)));
-    const log = el('div', { id:'sp-log' }), at = `${cur.id}/${room.id}`, msgs = (await api(`/${cur.id}/rooms/${room.id}`)).msgs, keys = {};
+    loadConvList();
+    if (!cur || activeConvId !== cid()) return;
+    header(true); const at = cid();
+    $('msg-hd-av').textContent = ICON[cur.type]; $('msg-hd-name').textContent = cur.name;
+    $('msg-hd-sub').textContent = `${cur.members.length} integrantes · cifrado`;
+    let bar = $('sp-bar'); if (!bar) { bar = el('div', { id:'sp-bar', className:'sp-bar' }); $('msg-header').after(bar); }
+    bar.replaceChildren(...(cur.type === 'server' ? cur.rooms.map(r => btn((r.kind === 'voice' ? '🔊 ' : '# ') + r.name, () => open_(cur.id, r.id))) : []),
+      btn('Integrantes', members), btn('Salir', async () => { if (confirm('¿Salir?')) { await api(`/${cur.id}/members/${ME.id}`, 'DELETE'); close(); activeConvId = window._activeConvId = null; show(); $('msg-hd-name').textContent = 'Seleccioná un chat'; await load(); } }),
+      ...(isAdmin() ? [btn('Agregar', addMember), btn('Foto', changePhoto), ...(cur.type === 'server' ? [btn('+ Canal', newRoom)] : [])] : []),
+      ...(isAdmin() && cur.type === 'channel' ? [btn(cur.open ? 'Unirse solo: sí' : 'Unirse solo: no', toggleOpen)] : []));
+    const input = $('msg-input-area'), canWrite = room.write !== 'admins' || isAdmin();
+    input.style.display = room.kind !== 'voice' && canWrite ? '' : 'none';
+    if (room.kind === 'voice') return show(btn('Entrar con voz', () => join(false)), btn('Entrar con video', () => join(true)));
+    const msgs = (await api(`/${cur.id}/rooms/${room.id}`)).msgs, keys = {}, list = [];
     for (const m of msgs) {
-      let body = '🔒 Mensaje anterior a que entraras';
-      try { keys[m.epoch] ||= await aes(await rawKey(m.epoch)); body = new TextDecoder().decode(await open(keys[m.epoch], m)); } catch {}
-      log.append(el('p', {}, photo(m.from), el('b', { textContent:(cur.members.find(x => x.id === m.from)?.username || getUsers()[m.from]?.username || 'Usuario') + ': ' }), body));
+      let content = { text:'🔒 Mensaje anterior a que entraras' };
+      try {
+        keys[m.epoch] ||= await aes(await rawKey(m.epoch));
+        const plain = new TextDecoder().decode(await open(keys[m.epoch], m));
+        content = { text:plain };   // los mensajes viejos son texto suelto
+        if (plain.startsWith(TAG)) content = JSON.parse(plain.slice(TAG.length));
+      } catch {}
+      list.push({ id:m.id, from:m.from, t:m.t, content, name:cur.members.find(x => x.id === m.from)?.username || getUsers()[m.from]?.username || 'Usuario' });
     }
-    if (at !== `${cur?.id}/${room?.id}`) return;
-    const inp = el('input', { placeholder:'Mensaje cifrado', style:'flex:1' });
-    const send = async () => { const t = inp.value.trim(); if (!t) return; inp.value = '';
-      const post = async () => api(`/${cur.id}/rooms/${room.id}`, 'POST', { epoch:cur.epoch, ...await seal(await aes(await rawKey(cur.epoch)), new TextEncoder().encode(t)) });
-      try { await post(); } catch (e) { if (e.status !== 409) { inp.value = t; throw e; } await load(); await post(); await load(); } };
-    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') send().catch(x => showToast(x.message)); };
-    const canWrite = room.write !== 'admins' || isAdmin();
-    main.replaceChildren(head, tabs, log, canWrite ? el('div', { style:'display:flex' }, inp, btn('Enviar', send)) : 'Solo publican los administradores.');
-    log.scrollTop = log.scrollHeight;
+    if (activeConvId !== at) return;
+    cur.unread = 0;
+    $('msg-messages').innerHTML = window.cxRender(list, isAdmin()) || (canWrite ? '' : 'Solo publican los administradores.');
+    $('msg-messages').scrollTop = $('msg-messages').scrollHeight;
+  }
+  const TAG = '\u0001crx1:';
+  async function send(target, payload) {
+    const [, id, rid] = target.split(':');
+    const post = async () => {
+      const s = spaces.find(x => x.id === id); if (!s) throw new Error('Ya no estás en este chat');
+      const epoch = s.epoch, k = s.plain?.[epoch] ? raw(s.plain[epoch]) : new Uint8Array(await unwrap(s.keys[epoch]));
+      await api(`/${id}/rooms/${rid}`, 'POST', { epoch, silent:payload.type === 'op', ...await seal(await aes(k), new TextEncoder().encode(TAG + JSON.stringify(payload))) });
+    };
+    try { await post(); } catch (e) { if (e.status !== 409) throw e; await load(); await post(); }
+    await load();
+  }
+  async function open_(id, rid) {
+    if (!await initializeChatEncryption()) return;
+    cur = spaces.find(s => s.id === id); if (!cur) return;
+    room = cur.rooms.find(r => r.id === rid) || cur.rooms[0];
+    activeConvId = window._activeConvId = cid(); window._activeChatUserId = null;
+    await load();
+  }
+  function rows() {
+    refresh();
+    return spaces.map(s => ({ t:s.last || 0, html:`<div class="msg-conv ${cur?.id === s.id ? 'active' : ''}" onclick="crixSpaces.open('${esc(s.id)}')"><div class="conv-av">${s.photo ? `<img src="${esc(s.photo)}" alt="" style="width:100%;height:100%;border-radius:50%">` : ICON[s.type]}</div><div class="conv-info"><div class="conv-name">${esc(s.name)}</div><div class="conv-last">${ICON[s.type]} ${{ group:'Grupo', server:'Servidor', channel:'Canal' }[s.type]}</div>${s.unread ? `<div class="unread-badge">${s.unread}</div>` : ''}</div></div>` }));
+  }
+  const actions = () => `<div class="sp-bar">${[['group','+ Grupo'],['server','+ Servidor'],['channel','+ Canal']].map(([t, l]) => `<button onclick="crixSpaces.create('${t}')">${l}</button>`).join('')}<button onclick="crixSpaces.explore()">🔍 Explorar</button></div>`;
+  let fetched = 0;
+  function refresh() {
+    if (!ME || ME.guest || Date.now() - fetched < 15000) return;
+    fetched = Date.now(); bind();
+    api('').then(r => { spaces = r.spaces; loadConvList(); }).catch(() => {});
   }
 
   // ── Voz y video (malla WebRTC) ──
@@ -125,7 +165,7 @@
   function bind() {
     if (!socket || socket === bound) return;
     bound = socket;
-    bound.on('space_update', d => { if (panel && (!d.rid || (d.id === cur?.id && d.rid === room?.id))) load().catch(() => {}); });
+    bound.on('space_update', d => { if (!d.rid || (d.id === cur?.id && d.rid === room?.id)) load().catch(() => {}); else { fetched = 0; refresh(); } });
     bound.on('voice_space_signal', m => { queue = queue.then(() => signal(m)).catch(e => console.warn(e)); });
     bound.on('voice_space_left', m => drop(m.peer));
     bound.on('disconnect', hang);
@@ -141,15 +181,9 @@
     bound.emit('voice_space_join', { id:cur.id, rid:room.id }, async r => {
       if (!r?.ok) { showToast(r?.err || 'No se pudo entrar'); return hang(); }
       for (const id of r.peers) await describe(id, (await peer(id)).pc, 'offer');
-      panel?.remove(); panel = null;
     });
   }
-  const opener = el('button', { id:'sp-open', className:'sp', textContent:'👥 Grupos', onclick:async () => {
-    if (!ME || ME.guest) return showToast('Iniciá sesión');
-    if (panel || !await initializeChatEncryption()) return;
-    bind(); side = el('div', { id:'sp-side' }); main = el('div', { id:'sp-main' }); panel = el('div', { id:'sp-panel', className:'sp' }, side, main); document.body.append(panel);
-    load().catch(e => showToast(e.message));
-  } });
-  document.body.append(opener);
+  const safe = fn => (...a) => Promise.resolve(fn(...a)).catch(e => showToast(e.message));
+  window.crixSpaces = { rows, actions, close, send, open:safe(open_), create:safe(create), explore:safe(explore) };
   setInterval(bind, 3000);
 })();
