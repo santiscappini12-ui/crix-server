@@ -4276,7 +4276,7 @@ function avEdResize() {
 }
 function avatarEditorRebuild() {
   if (avEd.av) { avEd.scene.remove(avEd.av.root.parent); CrixAvatar.dispose(avEd.av); }
-  const g = new THREE.Group(); avEd.av = _makeAvatar(avEd.look, avEd.color); g.add(avEd.av.root); avEd.scene.add(g);
+  const g = new THREE.Group(); avEd.av = _makeAvatar(avEd.look, avEd.color); avEd.av.allowAdult = true; g.add(avEd.av.root); avEd.scene.add(g);
   if (avEd.view === 'creator') accPreview();
 }
 function avatarEditorUI() {
@@ -4291,7 +4291,7 @@ function avatarEditorUI() {
 
 // ── Accesorios: se crean con formas y/o un modelo .glb importado, se ubican sobre el personaje y se suben solo para mí o para todos ──
 const ACC_BONES = [['Head', 'Cabeza'], ['Neck', 'Cuello'], ['Chest', 'Pecho'], ['Spine', 'Espalda'], ['Hips', 'Cadera'], ['ShoulderL', 'Hombro izq.'], ['ShoulderR', 'Hombro der.'], ['UpperArmL', 'Brazo izq.'], ['UpperArmR', 'Brazo der.'], ['LowerArmL', 'Antebrazo izq.'], ['LowerArmR', 'Antebrazo der.'], ['HandL', 'Mano izq.'], ['HandR', 'Mano der.'], ['UpperLegL', 'Muslo izq.'], ['UpperLegR', 'Muslo der.'], ['LowerLegL', 'Pantorrilla izq.'], ['LowerLegR', 'Pantorrilla der.'], ['FootL', 'Pie izq.'], ['FootR', 'Pie der.']];
-const ACC_SHAPE_NAMES = { box: 'Caja', sphere: 'Esfera', cylinder: 'Cilindro', cone: 'Cono', capsule: 'Cápsula', model: 'Modelo 3D' };
+const ACC_SHAPE_NAMES = { box: 'Caja', sphere: 'Esfera', cylinder: 'Cilindro', cone: 'Cono', capsule: 'Cápsula', model: 'Modelo 3D', image: 'Imagen' };
 const ACC_MODEL_MAX_BYTES = 1.5 * 1048576, ACC_MODEL_MAX_TRIS = 80000;
 const accBtn = 'font-size:11px;padding:4px 8px';
 async function accLoadList() {
@@ -4360,7 +4360,7 @@ function accCreate() {
 }
 async function accEdit(id) {
   const a = (avEd.accs.mine || []).find(x => x.id === id); if (!a) return;
-  const d = { id, name: a.name, scope: a.scope, allowDownload: a.allowDownload === true, parts: JSON.parse(JSON.stringify(a.parts)), sel: 0, lock: false, modelObj: null, modelB64: null, modelName: a.hasModel ? 'modelo guardado' : '', busy: false };
+  const d = { id, name: a.name, scope: a.scope, allowDownload: a.allowDownload === true, adult: a.adult === true, adultReason: a.adultReason || '', parts: JSON.parse(JSON.stringify(a.parts)), sel: 0, lock: false, modelObj: null, modelB64: null, modelName: a.hasModel ? 'modelo guardado' : '', busy: false };
   avEd.view = 'creator'; avEd.mode = 'idle'; CrixAvatar.stopAnimation(avEd.av); avEd.draft = d; avatarEditorUI(); accPreview();
   if (a.hasModel) {
     try { const r = await fetch('/api/accessories/' + id + '/model'); if (r.ok) { d.modelObj = await CrixAvatar.parseGlb(await r.arrayBuffer()); if (avEd.draft === d) accPreview(); } } catch (_) {}
@@ -4400,6 +4400,33 @@ function accSetVec(f, i, v) {
 }
 function accSetField(k, v) { const p = accPart(); if (!p) return; p[k] = v; accPreviewSoon(); }
 function abToB64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+// Imágenes (ropa, ombligo, dibujos): [nombre, hueso, altura, frente(1)/espalda(-1), ancho, alto]
+const ACC_SPOTS = { ombligo: ['Ombligo', 'Spine', 0.08, 1, 0.14, 0.14], pecho: ['Pecho', 'Chest', 0.2, 1, 0.45, 0.45], ropa: ['Ropa adelante', 'Spine', 0.34, 1, 0.75, 0.85],
+  espalda: ['Espalda', 'Chest', 0.05, -1, 0.7, 0.8], brazo: ['Brazo', 'UpperArmL', -0.25, 1, 0.28, 0.4], pierna: ['Pierna', 'UpperLegL', -0.28, 1, 0.32, 0.45], frente: ['Frente', 'Head', 0.75, 1, 0.3, 0.2] };
+// Achica la imagen antes de subirla (conserva la transparencia).
+async function accShrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  for (let max = 384; max >= 96; max = Math.round(max * 0.75)) {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/webp', 0.85);
+    if (url.length <= 120000) return { url, ratio: c.height / c.width };
+  }
+  throw new Error('la imagen es demasiado pesada');
+}
+async function accAddImage(input) {
+  const f = input.files && input.files[0]; input.value = ''; if (!f) return;
+  const d = avEd.draft, spot = ACC_SPOTS[d.spot || 'ombligo'];
+  if (d.parts.length >= CrixAvatar.MAX_ACC_PARTS || d.parts.filter(p => p.shape === 'image').length >= 4) { showToast('Máximo 4 imágenes por accesorio'); return; }
+  try {
+    const img = await accShrinkImage(f), [, bone, y, dir, w] = spot, h = Math.min(spot[5] * 1.5, w * img.ratio);
+    const hit = CrixAvatar.surfacePoint(avEd.av, bone, y, dir);
+    const offset = hit ? [hit.x, hit.y, hit.z + 0.025 * dir] : [0, y, 0.45 * dir];
+    d.parts.push({ bone, shape: 'image', img: img.url, size: [w, h, w * 0.5], offset: offset.map(n => Math.round(n * 100) / 100), rotation: [0, dir < 0 ? 180 : 0, 0] });
+    d.sel = d.parts.length - 1; accPreview(); avatarEditorUI();
+  } catch (e) { showToast('No se pudo cargar la imagen: ' + ((e && e.message) || 'archivo inválido')); }
+}
 async function accImportModel(input) {
   const f = input.files && input.files[0]; input.value = ''; if (!f) return;
   if (!/\.glb$/i.test(f.name)) { showToast('Importá un archivo .glb (modelo 3D con todo incluido)'); return; }
@@ -4422,6 +4449,7 @@ function accCreatorHTML() {
     + '<div style="display:flex;flex-wrap:wrap;gap:4px">' + d.parts.map((q, i) => `<button class="btn ${i === d.sel ? 'btn-p' : 'btn-g'}" style="${accBtn}" onclick="accSel(${i})">${i + 1} · ${ACC_SHAPE_NAMES[q.shape] || q.shape}</button>`).join('') + '</div>'
     + '<div style="display:flex;flex-wrap:wrap;gap:4px">' + ['box', 'sphere', 'cylinder', 'cone', 'capsule'].map(s => `<button class="btn btn-g" style="${accBtn}" onclick="accAddShape('${s}')">＋ ${ACC_SHAPE_NAMES[s]}</button>`).join('')
     + `<label class="btn btn-g" style="${accBtn};cursor:pointer">📂 Importar .glb<input type="file" accept=".glb,model/gltf-binary" style="display:none" onchange="accImportModel(this)"></label></div>`;
+  h += `<div style="display:flex;gap:4px;align-items:center;font-size:12px">Imagen en <select class="inp" style="flex:1;font-size:12px;padding:4px" onchange="avEd.draft.spot=this.value">${Object.entries(ACC_SPOTS).map(([k, v]) => `<option value="${k}"${(d.spot || 'ombligo') === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select><label class="btn btn-g" style="${accBtn};cursor:pointer">🖼️ Cargar<input type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="accAddImage(this)"></label></div>`;
   if (d.modelName) h += `<div class="set-note" style="margin:0">Modelo: ${esc(d.modelName)}</div>`;
   if (p) {
     h += '<div style="background:var(--bg3);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:5px">'
@@ -4429,7 +4457,7 @@ function accCreatorHTML() {
       + '<div class="set-note" style="margin:2px 0 0">Posición</div>' + [0, 1, 2].map(i => slider('XYZ'[i], 'offset', i, -2, 2, 0.01, p.offset[i])).join('')
       + '<div class="set-note" style="margin:2px 0 0">Rotación (°)</div>' + [0, 1, 2].map(i => slider('XYZ'[i], 'rotation', i, -180, 180, 1, p.rotation[i])).join('')
       + `<div class="set-note" style="margin:2px 0 0;display:flex;justify-content:space-between"><span>Tamaño</span><label style="cursor:pointer"><input type="checkbox" ${d.lock ? 'checked' : ''} onchange="avEd.draft.lock=this.checked"> Proporcional</label></div>` + [0, 1, 2].map(i => slider('XYZ'[i], 'size', i, 0.02, 3, 0.01, p.size[i])).join('');
-    if (p.shape !== 'model') h += `<div style="display:flex;align-items:center;gap:8px;font-size:12px">Color <input type="color" value="${p.color || '#c0c8d6'}" oninput="accSetField('color',this.value)" style="width:34px;height:24px;border:none;background:none"> Opacidad <input type="range" min="0.05" max="1" step="0.05" value="${p.opacity === undefined ? 1 : p.opacity}" style="flex:1" oninput="accSetField('opacity',parseFloat(this.value))"></div>`;
+    if (p.shape !== 'model' && p.shape !== 'image') h += `<div style="display:flex;align-items:center;gap:8px;font-size:12px">Color <input type="color" value="${p.color || '#c0c8d6'}" oninput="accSetField('color',this.value)" style="width:34px;height:24px;border:none;background:none"> Opacidad <input type="range" min="0.05" max="1" step="0.05" value="${p.opacity === undefined ? 1 : p.opacity}" style="flex:1" oninput="accSetField('opacity',parseFloat(this.value))"></div>`;
     h += `<div style="display:flex;gap:6px"><button class="btn btn-g" style="${accBtn}" onclick="accDupPart()">⧉ Duplicar (espejo)</button><button class="btn btn-g" style="${accBtn}" onclick="accDelPart()">🗑 Quitar pieza</button></div></div>`;
   } else h += '<div class="set-note">Elegí una pieza o agregá una forma para ubicarla.</div>';
   h += `<div style="display:flex;gap:4px;align-items:center;font-size:12px">Vista <button class="btn btn-g" style="${accBtn}" onclick="accCam('body')">Cuerpo</button><button class="btn btn-g" style="${accBtn}" onclick="accCam('head')">Cabeza</button><button class="btn btn-g" style="${accBtn}" onclick="accCam('turn')">↻ Girar</button></div>`
@@ -4437,6 +4465,8 @@ function accCreatorHTML() {
     + `<label style="display:flex;gap:6px;cursor:pointer"><input type="radio" name="acc-scope" ${d.scope === 'private' ? 'checked' : ''} onchange="avEd.draft.scope='private'"> 🔒 Solo para mí</label>`
     + `<label style="display:flex;gap:6px;cursor:pointer"><input type="radio" name="acc-scope" ${d.scope === 'public' ? 'checked' : ''} onchange="avEd.draft.scope='public'"> 🌍 Para todos (aparece en el catálogo)</label>`
     + '<div class="set-note" style="margin:0">Los demás siempre ven tu accesorio puesto en tu avatar; «solo para mí» significa que no pueden elegirlo para ellos.</div>'
+    + `<label style="display:flex;gap:6px;cursor:pointer"><input type="checkbox" ${d.adult ? 'checked' : ''} onchange="avEd.draft.adult=this.checked;avatarEditorUI()"> +18</label>`
+    + (d.adult ? `<textarea class="inp" maxlength="500" rows="3" placeholder="Explicá por qué es +18" oninput="avEd.draft.adultReason=this.value" style="font-size:13px">${esc(d.adultReason || '')}</textarea>` : '')
     + (window.CrixOffline ? CrixOffline.allowCheckboxHtml('acc-allow-dl', d.allowDownload).replace('<input type="checkbox"', '<input type="checkbox" onchange="avEd.draft.allowDownload=this.checked"') : '')
     + `<button class="btn btn-p" ${d.busy ? 'disabled' : ''} onclick="accSave()">${d.busy ? 'Subiendo…' : (d.id ? '💾 Guardar cambios' : '⬆️ Subir accesorio')}</button>`;
   return h;
@@ -4446,9 +4476,10 @@ async function accSave() {
   const name = (d.name || '').trim(); if (!name) { showToast('Ponele un nombre al accesorio'); const el = document.getElementById('acc-name'); if (el) el.focus(); return; }
   const def = CrixAvatar.sanitizeAccessoryDef({ name, parts: d.parts }); if (!def) { showToast('Agregá al menos una pieza'); return; }
   if (def.parts.some(p => p.shape === 'model') && !d.modelObj && !d.id) { showToast('Falta importar el modelo'); return; }
+  if (d.adult && !(d.adultReason || '').trim()) { showToast('Escribí por qué es +18'); return; }
   d.busy = true; avatarEditorUI();
   try {
-    const body = { name, scope: d.scope, allowDownload: !!d.allowDownload, parts: def.parts }; if (d.id) body.id = d.id; if (d.modelB64) body.model = d.modelB64;
+    const body = { name, adultReason: d.adultReason || '', adult: !!d.adult, scope: d.scope, allowDownload: !!d.allowDownload, parts: def.parts }; if (d.id) body.id = d.id; if (d.modelB64) body.model = d.modelB64;
     const a = (await apiRequest('/api/accessories', { method: 'POST', body })).accessory;
     if (d.id) CrixAvatar.refreshAccessory(a.id);
     else { const eq = (avEd.look.equip || []).slice(); if (eq.length < CrixAvatar.MAX_EQUIPPED) eq.push(a.id); avEd.look.equip = eq; }   // el recién creado queda puesto
@@ -6059,6 +6090,7 @@ function playMap(mapId) {
   const maps = getMaps(); const m = maps[mapId]; if (!m) { showToast('Mapa no encontrado'); return; }
   if (!canPlayMap(m)) { showToast('🔒 No tenés acceso a este juego'); return; }
   currentGameSession++; stopGameScripts();
+  const c18 = m.classification; CrixAvatar.setAdultScene(!!c18 && (c18.adult === true || Number(c18.age) >= 18));
   window.__crixPlaying = { id:String(mapId), name:String(m.name || 'Crix') };
   const _preview = !!window.__crixPreviewPlay; window.__crixPreviewPlay = false;   // ▶ Probar desde el editor: no suma visitas
   if (!_preview) {
@@ -6592,7 +6624,7 @@ async function crixShare(kind, key) {
     try { document.getElementById('mo-game-page').classList.remove('open'); if (route) crixOpenRoute(route); else goTab0('home'); } finally { setTimeout(() => { window.__crixLock = false; }, 0); }
   });
 })();
-function exitGame() { try{CrixAudio.stopAll();}catch(_){} try{_ragAbort();}catch(_){} gKeys={};currentGameSession++;stopGameScripts();netLeaveGame();netServerScriptsActive=false;gTouchWatch=new Set();if(typeof clearGameGui==='function')clearGameGui();document.getElementById('s-game').classList.remove('active');document.getElementById('nav').style.display='flex';if(stPlaytesting){stPlaytesting=false;const backBtn=document.getElementById('g-back-btn');if(backBtn)backBtn.textContent='← Salir';goTab('studio');return;}document.getElementById('s-home').classList.add('active');document.querySelectorAll('.nav-tab').forEach((b,i)=>b.classList.toggle('active',i===0));renderHome(); }
+function exitGame() { CrixAvatar.setAdultScene(false); try{CrixAudio.stopAll();}catch(_){} try{_ragAbort();}catch(_){} gKeys={};currentGameSession++;stopGameScripts();netLeaveGame();netServerScriptsActive=false;gTouchWatch=new Set();if(typeof clearGameGui==='function')clearGameGui();document.getElementById('s-game').classList.remove('active');document.getElementById('nav').style.display='flex';if(stPlaytesting){stPlaytesting=false;const backBtn=document.getElementById('g-back-btn');if(backBtn)backBtn.textContent='← Salir';goTab('studio');return;}document.getElementById('s-home').classList.add('active');document.querySelectorAll('.nav-tab').forEach((b,i)=>b.classList.toggle('active',i===0));renderHome(); }
 let socket = null, netConnected = false, netCurrentMapId = null, netCurrentInstanceId = null, netTick = 0;
 const NET_RATE = 2;
 let remotePlayers = {};

@@ -154,14 +154,19 @@
   // Definición: { name, parts:[{ bone, shape:'box'|'sphere'|'cylinder'|'cone'|'capsule'|'model', size, offset, rotation, color?, opacity?, emissive? }] }.
   // La ubicación (hueso + posición + rotación + tamaño) la elige quien lo crea ANTES de subirlo, y es la misma para todos los que lo usen.
   const r3 = a => a && a.map(x => Math.round(x * 1000) / 1000);
+  // Imagen pegada al cuerpo (ropa, ombligo, dibujos): solo data: PNG/JPG/WebP chica, nunca enlaces externos.
+  const IMG_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/, IMG_MAX_CHARS = 120000, IMG_MAX_PARTS = 4;
   function sanitizeAccPart(p) {
     if (!p || typeof p !== 'object') return null;
     const bone = resolveBone(p.bone); if (!bone || bone === 'Root') return null;
-    const model = p.shape === 'model', o = { bone, shape: model ? 'model' : (SHAPES.includes(p.shape) ? p.shape : 'box') };
+    const model = p.shape === 'model', image = p.shape === 'image';
+    if (image && !(typeof p.img === 'string' && p.img.length <= IMG_MAX_CHARS && IMG_RE.test(p.img))) return null;
+    const o = { bone, shape: model ? 'model' : image ? 'image' : (SHAPES.includes(p.shape) ? p.shape : 'box') };
+    if (image) o.img = p.img;
     o.size = r3(vec3(p.size, 0.01, 12, model ? 1 : 0.3)) || (model ? [1, 1, 1] : [0.3, 0.3, 0.3]);
     o.offset = r3(vec3(p.offset, -12, 12)) || [0, 0, 0];
     o.rotation = r3(vec3(p.rotation, -3600, 3600)) || [0, 0, 0];
-    if (!model) {
+    if (!model && !image) {
       o.color = normalizeHex(p.color, '#c0c8d6');
       if (p.opacity !== undefined) o.opacity = Math.round(clamp(num(p.opacity, 1), 0.05, 1) * 100) / 100;
       const em = normalizeHex(p.emissive, null); if (em) o.emissive = em;
@@ -170,15 +175,16 @@
   }
   function sanitizeAccessoryDef(src) {
     if (!src || typeof src !== 'object') return null;
-    const parts = []; let models = 0;
+    const parts = []; let models = 0, images = 0;
     for (const p of (Array.isArray(src.parts) ? src.parts : []).slice(0, MAX_ACC_PARTS)) {
       const sp = sanitizeAccPart(p); if (!sp) continue;
       if (sp.shape === 'model' && ++models > 1) continue;   // un solo modelo importado por accesorio
+      if (sp.shape === 'image' && ++images > IMG_MAX_PARTS) continue;
       parts.push(sp);
     }
     if (!parts.length) return null;
     const name = String(src.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
-    return { name: name || 'Accesorio', parts };
+    return { name: name || 'Accesorio', parts, adult: src.adult === true };
   }
   // ── Animación de la cara (CrixAnim kind:'face') ──
   // faceAnim = { canal: [v, w, rd, add] } con el valor ya resuelto por prioridades (ver CrixAnim.resolve): el objetivo final del canal es
@@ -1225,11 +1231,31 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     AccCache.set(id, p); p.then(v => { if (!v) setTimeout(() => { if (AccCache.get(id) === p) AccCache.delete(id); }, 30000); });
     return p;
   }
+  // Plano apenas curvado (el eje Z del tamaño controla cuánto envuelve el cuerpo).
+  function decalGeo() {
+    const g = new THREE.PlaneGeometry(1, 1, 16, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, -x * x * 1.2); }
+    g.computeVertexNormals(); return g;
+  }
+  // Punto de la superficie del cuerpo, en coordenadas del hueso elegido: se lanza un rayo desde adelante (dir 1) o atrás (dir -1).
+  function surfacePoint(av, bone, y, dir) {
+    const v = av.visuals[bone]; if (!v) return null;
+    av.root.updateMatrixWorld(true);
+    const from = v.localToWorld(new THREE.Vector3(0, y, 3 * dir)), to = v.localToWorld(new THREE.Vector3(0, y, 0));
+    const body = []; av.root.traverse(o => { if (o.isMesh && o.userData.tag === 'body') body.push(o); });
+    const hit = new THREE.Raycaster(from, to.sub(from).normalize()).intersectObjects(body, false)[0];
+    return hit ? v.worldToLocal(hit.point.clone()) : null;
+  }
   function buildAccParts(def, model, av) {
     const out = [], mats = [];
     for (const sp of def.parts) {
       let obj;
       if (sp.shape === 'model') { if (!model) continue; obj = model.clone(true); }
+      else if (sp.shape === 'image') {
+        const tex = new THREE.TextureLoader().load(sp.img);
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+        mats.push({ dispose() { tex.dispose(); mat.dispose(); } }); obj = new THREE.Mesh(G('acc_decal', decalGeo), mat); obj.userData.noShadow = true;
+      }
       else {
         const mat = lit(av && av.pbr, 'acc', { color: new THREE.Color(sp.color), transparent: sp.opacity !== undefined && sp.opacity < 1, opacity: sp.opacity !== undefined ? sp.opacity : 1 }, 40);
         if (sp.emissive) mat.emissive = new THREE.Color(sp.emissive);
@@ -1239,15 +1265,18 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
       obj.scale.set(sp.size[0], sp.size[1], sp.size[2]); obj.position.set(sp.offset[0], sp.offset[1], sp.offset[2]); obj.rotation.set(sp.rotation[0] * DEG, sp.rotation[1] * DEG, sp.rotation[2] * DEG);
       out.push({ bone: sp.bone, obj });
     }
-    return { out, mats };
+    return { out, mats, adult: !!def.adult };
   }
   function removeEquipped(av, key) {
     const e = av.equipped && av.equipped[key]; if (!e) return;
     e.out.forEach(x => x.obj.parent && x.obj.parent.remove(x.obj)); e.mats.forEach(m => m.dispose()); delete av.equipped[key];
   }
+  let adultScene = false;   // true solo mientras se juega un juego +18
+  const showAcc = (av, e) => e.out.forEach(x => { x.obj.visible = !e.adult || adultScene || !!av.allowAdult; });
+  function setAdultScene(on) { adultScene = !!on; for (const av of LIVE) for (const e of Object.values(av.equipped || {})) showAcc(av, e); }
   function mountEquipped(av, key, built) {
     removeEquipped(av, key); av.equipped = av.equipped || {};
-    built.out.forEach(x => av.visuals[x.bone] && av.visuals[x.bone].add(x.obj)); av.equipped[key] = built;
+    built.out.forEach(x => av.visuals[x.bone] && av.visuals[x.bone].add(x.obj)); av.equipped[key] = built; showAcc(av, built);
   }
   function syncEquip(av, ids) {
     av.equipped = av.equipped || {};
@@ -1293,7 +1322,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
   function dispose(av) { if (av.rig && global.CrixRig) global.CrixRig.detach(av); LIVE.delete(av); av.disposed = true; if (av.partMats) { for (const k of Object.keys(av.partMats)) av.partMats[k].dispose(); av.partMats = {}; } if (av.equipped) for (const k of Object.keys(av.equipped)) removeEquipped(av, k); av.root.traverse(o => { if (o.isMesh) { if (o.userData.ownMat || o.userData.tag === 'acc') o.material.dispose(); } }); }
 
   const AVATAR_API = global.CrixAvatar = Object.assign({}, Shared, { SLOT_KEYS, setAnims, setRig, crixAnimDef, rigResolver: null, ANIMATIONS: Object.keys(EMOTES),
-    build: buildAvatar, preload: loadModel, modelState: () => MODEL.state, modelBoneGeometry, onModelReady, attachRigFace, detachRigFace, update, applyLook, setUserColor, setLook, playAnimation, stopAnimation, setBone, resetBone, setFace, addAccessory, removeAccessory, parseGlb, setDraftAccessory, refreshAccessory, applyState, dispose, capsuleGeo, roundedBoxGeo });
+    build: buildAvatar, preload: loadModel, modelState: () => MODEL.state, modelBoneGeometry, onModelReady, attachRigFace, detachRigFace, update, applyLook, setUserColor, setLook, playAnimation, stopAnimation, setBone, resetBone, setFace, addAccessory, removeAccessory, parseGlb, setDraftAccessory, surfacePoint, setAdultScene, refreshAccessory, applyState, dispose, capsuleGeo, roundedBoxGeo });
   global.CrixAvatarShared = Shared;
   loadModel(MODEL_URL);
 })(typeof window !== 'undefined' ? window : globalThis);

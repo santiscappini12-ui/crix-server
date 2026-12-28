@@ -268,7 +268,7 @@
       const card = document.createElement('div');
       card.style.cssText = 'border-top:1px solid var(--border);padding:10px 0;font-size:13px;white-space:pre-wrap;word-break:break-word';
       const state = !x.exists ? 'Borrado' : x.hidden ? 'Oculto' : x.status === 'open' ? 'PENDIENTE' : 'Revisada';
-      card.textContent = `${state} · ${TYPES[x.type]}: ${x.label}\nMotivo: ${REASONS[x.reason] || 'Motivo retirado'}${x.evidence ? ' · 📎 con adjunto' : ''}${x.emailed ? ' · ✉️ enviada por mail' : ''}${x.detail ? '\n' + x.detail : ''}\nDenunció: ${x.reporterName} · ID: ${x.targetId}\n`;
+      card.textContent = `${state} · ${TYPES[x.type]}: ${x.label}\nMotivo: ${REASONS[x.reason] || 'Motivo retirado'}${x.evidence ? ' · 📎 con adjunto' : ''}${x.emailed ? ' · ✉️ enviada por mail' : ''}${x.detail ? '\n' + x.detail : ''}${x.adultReason ? '\n+18, motivo declarado por el creador: ' + x.adultReason : ''}\nDenunció: ${x.reporterName} · ID: ${x.targetId}\n`;
       if (x.chat) {
         const fmt = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle:'short', timeStyle:'short' }) : '?';
         card.append('\n💬 Conversación (la informó el denunciante; no se puede verificar):\n' + x.chat.transcript.map(m => `[${fmt(m.t)}] ${m.fromName || m.from}: ${m.text}`).join('\n') + '\nHuella del mensaje cifrado guardado: ' + String(x.chat.msgHash || '').slice(0, 16) + '…\n');

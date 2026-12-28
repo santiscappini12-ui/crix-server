@@ -141,7 +141,7 @@ module.exports = function setupReports(app, { voice, getDB, saveDB, requireAuth,
     const list = Object.values(all())
       .sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || String(b.created).localeCompare(String(a.created)))
       .slice(0, 200)
-      .map(r => { const t = target(r.type, r.targetId); return { ...r, exists:!!t, hidden:!!t?.modHidden }; });
+      .map(r => { const t = target(r.type, r.targetId); return { ...r, exists:!!t, hidden:!!t?.modHidden, adultReason:r.type === 'accessory' && t?.adult ? t.adultReason || '' : '' }; });
     res.json({ ok:true, reports:list });
   });
 

@@ -2025,7 +2025,7 @@ const ACC_ID_PARAM = /^ac_[a-z0-9]{6,24}$/;
 const ACC_PER_USER = 40, ACC_MODELS_PER_USER = 5;
 const ACC_MODEL_MAX = Math.round((Number(process.env.CRIX_MAX_ACC_MODEL_MB) || 1.5) * 1048576);
 const accModelPath = id => path.join(persist.ACC_DIR, id + '.glb');
-const accView = a => ({ id:a.id, name:a.name, authorId:a.authorId, authorName:a.authorName, scope:a.scope, parts:a.parts, hasModel:!!a.hasModel, allowDownload:a.allowDownload === true, createdAt:a.createdAt, updatedAt:a.updatedAt });
+const accView = a => ({ id:a.id, name:a.name, authorId:a.authorId, authorName:a.authorName, scope:a.scope, parts:a.parts, adult:a.adult === true, adultReason:a.adultReason || '', hasModel:!!a.hasModel, allowDownload:a.allowDownload === true, createdAt:a.createdAt, updatedAt:a.updatedAt });
 // Un .glb válido y autocontenido: sin enlaces externos (evita rastreo/filtrado de IP) ni extensiones que el visor no soporta (Draco, KTX…).
 function validateGlb(buf) {
   if (!buf || buf.length < 24) return 'El archivo del modelo está vacío';
@@ -2040,27 +2040,29 @@ function validateGlb(buf) {
   if (Array.isArray(j.extensionsRequired) && j.extensionsRequired.length) return 'El modelo usa extensiones no soportadas (' + j.extensionsRequired.slice(0, 3).join(', ') + ')';
   return null;
 }
+// Accesorios +18: solo autor, admins y cuentas con edad verificada.
+const canSeeAcc = (a, u) => !a.adult || !!(u && (u.isAdmin || u.id === a.authorId || isAgeVerified(u)));
 app.get('/api/accessories', (req, res) => {
   const user = readSession(req), all = Object.values(DB.accessories || {}).filter(a => a && a.id);
   const mine = user ? all.filter(a => a.authorId === user.id).sort((a, b) => b.createdAt - a.createdAt) : [];
-  const pub = all.filter(a => a.scope === 'public' && !a.modHidden && (!user || a.authorId !== user.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
+  const pub = all.filter(a => a.scope === 'public' && !a.modHidden && canSeeAcc(a, user) && (!user || a.authorId !== user.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
   res.set('Cache-Control', 'no-store'); res.json({ ok:true, mine:mine.map(accView), pub:pub.map(accView) });
 });
 app.get('/api/accessories/:id', (req, res) => {
   const a = ACC_ID_PARAM.test(req.params.id) && DB.accessories && DB.accessories[req.params.id];
-  if (!a || (a.modHidden && !(readSession(req) && (readSession(req).isAdmin || readSession(req).id === a.authorId)))) return res.status(404).json({ ok:false, err:'Accesorio no encontrado' });
+  if (!a || !canSeeAcc(a, readSession(req)) || (a.modHidden && !(readSession(req) && (readSession(req).isAdmin || readSession(req).id === a.authorId)))) return res.status(404).json({ ok:false, err:'Accesorio no encontrado' });
   res.set('Cache-Control', 'no-cache'); res.json({ ok:true, accessory:accView(a) });
 });
 app.get('/api/accessories/:id/model', async (req, res) => {
   const a = ACC_ID_PARAM.test(req.params.id) && DB.accessories && DB.accessories[req.params.id];
-  if (!a || !a.hasModel) return res.status(404).end();
+  if (!a || !a.hasModel || !canSeeAcc(a, readSession(req))) return res.status(404).end();
   const file = (fs.existsSync(accModelPath(a.id)) ? accModelPath(a.id) : null) || await persist.fetchAccModel(a.id); if (!file) return res.status(404).end();
   res.set({ 'Content-Type':'model/gltf-binary', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-cache' });
   res.sendFile(file, { dotfiles:'allow' }, err => { if (err && !res.headersSent) res.status(err.status || 500).end(); });
 });
 app.get('/api/accessories/:id/offline-pack', (req, res) => {
   const a = ACC_ID_PARAM.test(req.params.id) && DB.accessories && DB.accessories[req.params.id], viewer = readSession(req) || userFromToken(req.query.t);
-  if (!a) return res.status(404).json({ ok:false, err:'Accesorio no encontrado' });
+  if (!a || !canSeeAcc(a, viewer)) return res.status(404).json({ ok:false, err:'Accesorio no encontrado' });
   if (!(a.scope === 'public' || (viewer && (viewer.id === a.authorId || viewer.isAdmin)))) return res.status(404).json({ ok:false, err:'Accesorio no encontrado' });
   if (!mayDownload(a, viewer)) return res.status(403).json({ ok:false, code:'DOWNLOAD_NOT_ALLOWED', err:'Su creador no permitió descargar esta creación' });
   res.json({ ok:true, accessory:accView(a), modelUrl:a.hasModel ? `/api/accessories/${encodeURIComponent(a.id)}/model` : null });
@@ -2085,6 +2087,9 @@ app.post('/api/accessories', requireAuth, async (req, res) => {
     const wantsModel = def.parts.some(p => p.shape === 'model');
     if (wantsModel && !buf && !(rec && rec.hasModel)) { def.parts = def.parts.filter(p => p.shape !== 'model'); if (!def.parts.length) return res.status(400).json({ ok:false, err:'Falta el archivo del modelo' }); }
     if (buf && !(rec && rec.hasModel) && own.filter(a => a.hasModel).length >= ACC_MODELS_PER_USER) return res.status(400).json({ ok:false, err:`Podés tener hasta ${ACC_MODELS_PER_USER} accesorios con modelo importado.` });
+    const adult = b.adult === undefined ? !!(rec && rec.adult) : b.adult === true;
+    const adultReason = adult ? String(b.adultReason ?? rec?.adultReason ?? '').trim().slice(0, 500) : '';
+    if (adult && !adultReason) return res.status(400).json({ ok:false, err:'Escribí por qué es +18' });
     const now = Date.now(), id = rec ? rec.id : 'ac_' + crypto.randomBytes(8).toString('hex'), keepsModel = def.parts.some(p => p.shape === 'model');
     if (buf && keepsModel) {
       fs.mkdirSync(persist.ACC_DIR, { recursive:true });
@@ -2092,7 +2097,7 @@ app.post('/api/accessories', requireAuth, async (req, res) => {
       await settleUpload(persist.putFile(`accessories/${id}.glb`, accModelPath(id)));
     } else if (!keepsModel && rec && rec.hasModel) { try { fs.rmSync(accModelPath(id), { force:true }); } catch {} persist.delKey(`accessories/${id}.glb`); }
     const next = { id, name:def.name, authorId:rec ? rec.authorId : req.user.id, authorName:rec ? rec.authorName : req.user.username, scope:b.scope === 'public' ? 'public' : 'private',
-      parts:def.parts, hasModel:keepsModel && (!!buf || !!(rec && rec.hasModel)), allowDownload:b.allowDownload === undefined ? !!(rec && rec.allowDownload) : b.allowDownload === true, createdAt:rec ? rec.createdAt : now, updatedAt:now };
+      parts:def.parts, adult, adultReason, hasModel:keepsModel && (!!buf || !!(rec && rec.hasModel)), allowDownload:b.allowDownload === undefined ? !!(rec && rec.allowDownload) : b.allowDownload === true, createdAt:rec ? rec.createdAt : now, updatedAt:now };
     DB.accessories[id] = next; saveDB();
     if (rec) io.emit('accessory_updated', { id });
     res.json({ ok:true, accessory:accView(next) });
