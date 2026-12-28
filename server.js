@@ -1077,12 +1077,21 @@ function publishRoom(room) {
     ? { mapId:room.mapId, instanceId:room.instanceId, startedAt:room.createdAt, count:players.length, players:players.slice(0, 50).map(pl => ({ id:pl.userId, username:pl.username })) }
     : null);
 }
+// Quién puede saber a qué juega alguien y unírsele (Configuración → Privacidad). Para el resto solo figura «En línea».
+// 'all' (por defecto) = cualquiera · 'friends' = solo amigos · 'none' = nadie
+function joinPrivacy(userId) { return DB.users[userId]?.prefs?.crix_join || 'all'; }
+function canFollow(userId, viewer) {
+  if (viewer?.id === userId) return true;
+  const mode = joinPrivacy(userId);
+  if (mode === 'none') return false;
+  return mode !== 'friends' || (!!viewer && areFriends(viewer.id, userId));
+}
 function presenceInfo(userId, viewer) {
   const presence = presenceOf(userId);
   if (!presence) return { online:false };
   const info = { online:true };
   const map = presence.mapId ? DB.maps[presence.mapId] : null;
-  if (map && presence.instanceId && (viewer === undefined ? mapIsPublic(map) : (viewer?.id === userId || canReadMap(map, viewer)))) {
+  if (map && presence.instanceId && canFollow(userId, viewer) && (viewer === undefined ? mapIsPublic(map) : (viewer?.id === userId || canReadMap(map, viewer)))) {
     info.currentGameId = presence.mapId; info.currentInstanceId = presence.instanceId;
     info.currentGameName = map.name || presence.mapId;
     info.currentInstancePlayers = roomPlayerCount(presence.mapId, presence.instanceId) || 1;
@@ -1092,7 +1101,8 @@ function presenceInfo(userId, viewer) {
 function emitPresence(userId) {
   const user = DB.users[userId]; if (!user) return;
   publishPresence(userId);
-  io.emit('presence_update', { userId, username:user.username, color:user.color, ...presenceInfo(userId) });
+  // 'friends': el aviso general no dice el juego; los amigos lo piden aparte, ya autenticados.
+  io.emit('presence_update', { userId, username:user.username, color:user.color, ...presenceInfo(userId), ...(joinPrivacy(userId) === 'friends' ? { friendsOnly:true } : {}) });
 }
 
 // Última actividad de cada cuenta: cuándo entró, cuándo se fue y a qué jugó por última vez.
@@ -1119,7 +1129,7 @@ function activityInfo(u, viewer) {
   if (!self && !viewer.isAdmin && (!areFriends(viewer.id, u.id) || u.hideLastSeen)) return null;
   const out = { lastJoinAt:u.lastJoinAt || null, lastSeenAt:u.lastSeenAt || null };
   const g = u.lastGame, map = g && DB.maps[g.id];
-  if (g && map && canReadMap(map, viewer)) out.lastGame = { id:g.id, name:map.name || g.id, at:g.at };
+  if (g && map && canFollow(u.id, viewer) && canReadMap(map, viewer)) out.lastGame = { id:g.id, name:map.name || g.id, at:g.at };
   return out;
 }
 
@@ -2004,6 +2014,7 @@ const PREF_RULES = {
   crix_sound:         v => (v === 'on' || v === 'off') ? v : null,
   crix_nav_hidden:    v => (v === '0' || v === '1') ? v : null,
   crix_country:       v => /^[A-Z_]{2,10}$/.test(v) ? v : null,
+  crix_join:          v => ['all','friends','none'].includes(v) ? v : null,
 };
 // ── Accesorios de avatar ──
 // Los crea la gente (formas + un modelo .glb opcional), los ubica sobre el personaje y los sube "solo para mí" (private) o "para todos"
@@ -2111,6 +2122,7 @@ app.put('/api/prefs', requireAuth, (req, res) => {
   }
   req.user.prefs = prefs;
   saveDB();
+  if ('crix_join' in input && presenceOf(req.user.id)) emitPresence(req.user.id);   // se aplica al instante
   res.json({ ok:true, prefs });
 });
 app.post('/api/logout', requireAuth, (req, res) => {
@@ -2332,7 +2344,7 @@ app.get('/api/users', (req, res) => {
   for (const [id, u] of Object.entries(DB.users)) {
     const presence = presenceOf(id);
     const activeMap = presence?.mapId ? DB.maps[presence.mapId] : null;
-    const canSeeGame = !!presence?.instanceId && !!activeMap && (viewer?.id === id || viewer?.isAdmin || canReadMap(activeMap, viewer));
+    const canSeeGame = !!presence?.instanceId && !!activeMap && canFollow(id, viewer) && (viewer?.id === id || viewer?.isAdmin || canReadMap(activeMap, viewer));
     const activity = activityInfo(u, viewer);
     if (!viewer?.isAdmin && u.banned && u.banned.permanent) {
       out[id] = { id, username:'Banned User', color:'#333344', banned:true, created:u.created };
@@ -2572,6 +2584,7 @@ app.post('/api/join-user/:id', requireAuth, (req, res) => {
   const target = DB.users[req.params.id];
   const presence = presenceOf(req.params.id);
   if (!target || !presence) return res.status(404).json({ ok:false, err:'Esa persona no está en línea.' });
+  if (!canFollow(target.id, req.user)) return res.status(403).json({ ok:false, err:'Esa persona no permite que se le unan.' });
   if (!presence.mapId || !presence.instanceId) return res.status(409).json({ ok:false, err:'Esa persona no está jugando ahora.' });
   const map = DB.maps[presence.mapId];
   if (!map || !canReadMap(map, req.user)) return res.status(403).json({ ok:false, err:'No tenés acceso al juego que está jugando.' });
@@ -2775,9 +2788,9 @@ app.get('/api/maps/:id/instances', (req, res) => {
       mapId: room.mapId,
       startedAt: room.createdAt,
       playerCount: Object.keys(room.players).length,
-      players: Object.values(room.players).map(player => ({ id:player.userId, username:player.username })),
+      players: Object.values(room.players).filter(player => canFollow(player.userId, user)).map(player => ({ id:player.userId, username:player.username })),
     }));
-  if (cluster.enabled) for (const r of cluster.remoteRoomsList()) if (r.mapId === req.params.id && r.count > 0) instances.push({ id:r.instanceId, mapId:r.mapId, startedAt:r.startedAt, playerCount:r.count, players:r.players || [] });
+  if (cluster.enabled) for (const r of cluster.remoteRoomsList()) if (r.mapId === req.params.id && r.count > 0) instances.push({ id:r.instanceId, mapId:r.mapId, startedAt:r.startedAt, playerCount:r.count, players:(r.players || []).filter(pl => canFollow(pl.id, user)) });
   instances.sort((a,b) => b.playerCount-a.playerCount || a.startedAt-b.startedAt);
   res.json({ ok:true, instances });
 });
