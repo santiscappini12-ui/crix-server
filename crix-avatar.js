@@ -383,6 +383,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
       av.visuals[part.bone].add(m);
     }
     buildHair(av, av.look.hair);
+    wrapDecals(av);
   }
   // Pasa un avatar "pendiente" a modelo listo, o a muñeco básico si el .glb no cargó.
   function upgradeAvatar(av) {
@@ -1231,11 +1232,30 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     AccCache.set(id, p); p.then(v => { if (!v) setTimeout(() => { if (AccCache.get(id) === p) AccCache.delete(id); }, 30000); });
     return p;
   }
-  // Plano apenas curvado (el eje Z del tamaño controla cuánto envuelve el cuerpo).
-  function decalGeo() {
-    const g = new THREE.PlaneGeometry(1, 1, 16, 1), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, -x * x * 1.2); }
-    g.computeVertexNormals(); return g;
+  // Calcomanía: cada vértice de la imagen se proyecta sobre la piel, así queda pegada a la forma del cuerpo.
+  // Se calcula en la pose de reposo para que no dependa de la animación que esté corriendo.
+  function wrapDecals(av) {
+    const decals = [];
+    for (const e of Object.values(av.equipped || {})) for (const x of e.out) if (x.obj.userData.decal) decals.push(x.obj);
+    if (!decals.length) return;
+    const saved = BONE_NAMES.map(n => { const b = av.bones[n], s = [b, b.position.clone(), b.quaternion.clone()]; b.position.copy(b.userData.rest.p); b.quaternion.copy(b.userData.rest.q); return s; });
+    av.root.updateMatrixWorld(true);
+    const body = []; av.root.traverse(o => { if (o.isMesh && o.userData.tag === 'body') body.push(o); });
+    const ray = new THREE.Raycaster(), c = new THREE.Vector3(), n = new THREE.Vector3(), from = new THREE.Vector3(), k = av.root.getWorldScale(new THREE.Vector3()).x;
+    for (const m of decals) {
+      const p = m.geometry.attributes.position;
+      n.set(0, 0, 1).transformDirection(m.matrixWorld);
+      for (let i = 0; i < p.count; i++) {
+        c.set(p.getX(i), p.getY(i), 0).applyMatrix4(m.matrixWorld);
+        ray.set(from.copy(c).addScaledVector(n, 1.5 * k), n.clone().negate());
+        const hit = ray.intersectObjects(body, false).find(h => h.point.distanceTo(c) < 0.6 * k);
+        const v = m.worldToLocal(hit ? hit.point.addScaledVector(n, 0.006 * k) : c.clone());
+        p.setXYZ(i, v.x, v.y, v.z);
+      }
+      p.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere();
+    }
+    for (const [b, pos, q] of saved) { b.position.copy(pos); b.quaternion.copy(q); }
+    av.root.updateMatrixWorld(true);
   }
   // Punto de la superficie del cuerpo, en coordenadas del hueso elegido: se lanza un rayo desde adelante (dir 1) o atrás (dir -1).
   function surfacePoint(av, bone, y, dir) {
@@ -1253,8 +1273,9 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
       if (sp.shape === 'model') { if (!model) continue; obj = model.clone(true); }
       else if (sp.shape === 'image') {
         const tex = new THREE.TextureLoader().load(sp.img);
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
-        mats.push({ dispose() { tex.dispose(); mat.dispose(); } }); obj = new THREE.Mesh(G('acc_decal', decalGeo), mat); obj.userData.noShadow = true;
+        const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+        const geo = new THREE.PlaneGeometry(1, 1, 20, 20);
+        mats.push({ dispose() { geo.dispose(); tex.dispose(); mat.dispose(); } }); obj = new THREE.Mesh(geo, mat); obj.userData.noShadow = true; obj.userData.decal = true;
       }
       else {
         const mat = lit(av && av.pbr, 'acc', { color: new THREE.Color(sp.color), transparent: sp.opacity !== undefined && sp.opacity < 1, opacity: sp.opacity !== undefined ? sp.opacity : 1 }, 40);
@@ -1276,7 +1297,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
   function setAdultScene(on) { adultScene = !!on; for (const av of LIVE) for (const e of Object.values(av.equipped || {})) showAcc(av, e); }
   function mountEquipped(av, key, built) {
     removeEquipped(av, key); av.equipped = av.equipped || {};
-    built.out.forEach(x => av.visuals[x.bone] && av.visuals[x.bone].add(x.obj)); av.equipped[key] = built; showAcc(av, built);
+    built.out.forEach(x => av.visuals[x.bone] && av.visuals[x.bone].add(x.obj)); av.equipped[key] = built; showAcc(av, built); wrapDecals(av);
   }
   function syncEquip(av, ids) {
     av.equipped = av.equipped || {};
