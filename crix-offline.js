@@ -69,10 +69,31 @@
     return item.allowDownload === true;
   }
 
-  // La página y sus scripts (incluido three.js).
-  async function saveShell() {
+  // Baja un archivo entero; si pasan 20 s sin que llegue nada, se corta y avisa cuál fue (antes podía esperar para siempre).
+  async function grab(url) {
+    const ctl = new AbortController(); let timer;
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 20000); };
+    try {
+      alive();
+      const r = await fetch(url, { headers: url.startsWith('/') || url.startsWith(origin) ? netHeaders() : {}, cache: 'no-store', signal: ctl.signal });
+      if (!r.ok) throw new Error(r.status);
+      const parts = [], reader = r.body.getReader();
+      for (;;) { alive(); const x = await reader.read(); if (x.done) break; parts.push(x.value); }
+      const type = r.headers.get('Content-Type');
+      return new Blob(parts, type ? { type } : {});
+    } catch (e) {
+      throw new Error('No se pudo bajar ' + url.split('?')[0].split('/').pop() + (ctl.signal.aborted ? ' (la conexión no responde)' : ''));
+    } finally { clearTimeout(timer); }
+  }
+  const asResponse = blob => new Response(blob, { status: 200, headers: blob.type ? { 'Content-Type': blob.type } : {} });
+  const shellUrls = () => ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)];
+  // La página y sus scripts (incluido three.js). strict: si falta uno, la descarga falla.
+  async function saveShell(strict, onFile) {
     const shell = await caches.open('crix-shell-v2');
-    for (const u of ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)]) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) await shell.put(new URL(u, origin).origin + new URL(u, origin).pathname, r); } catch (_) {} }
+    for (const u of shellUrls()) {
+      try { const blob = await grab(u); await shell.put(new URL(u, origin).origin + new URL(u, origin).pathname, asResponse(blob)); if (onFile) onFile(blob.size); }
+      catch (e) { if (strict) throw e; }
+    }
   }
 
   // ── Descargar ──
@@ -89,7 +110,7 @@
         if (kind === 'map' || kind === 'app') {
           const pack = await apiGet('/api/maps/' + encodeURIComponent(id) + '/offline-pack');
           const m = pack.map; name = m.name || 'Juego';
-          await saveShell();   // La propia Crix también se guarda: sin ella no se puede abrir nada sin internet.
+          await saveShell(false);   // La propia Crix también se guarda: sin ella no se puede abrir nada sin internet.
           meta = { kind: m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', author: m.authorName || '' };
           total = (pack.textures || []).length * 150000 + (pack.sounds || []).reduce((a, s) => a + (s.size || 200000), 0) + (pack.rigs || []).reduce((a, s) => a + (s.size || 2000000), 0) + 200000;
           // Primero lo viejo se borra: así la nueva descarga reemplaza todo y no quedan archivos huérfanos.
@@ -111,14 +132,25 @@
           tick(await putJson(cache, '/api/accessories/' + encodeURIComponent(id), { ok: true, accessory: a }));
           if (pack.modelUrl) tick(await fetchInto(cache, pack.modelUrl));
         } else if (kind === 'avatar') {
-          name = 'Tu avatar'; meta = { kind: 'avatar', author: '' }; total = 900000;
-          await saveShell();
-          for (const u of AVATAR_FILES) tick(await fetchInto(cache, u));
-          // Los accesorios puestos se bajan aparte; si alguno no permite descarga, el resto del avatar se guarda igual.
-          let me = null; try { me = ME; } catch (_) {}
-          let missing = 0;
-          for (const a of (me && me.look && me.look.equip) || []) { try { await download('accessory', a); } catch (_) { missing++; } }
-          if (missing) toast('⚠️ ' + missing + ' accesorio(s) no se pudieron guardar', 5000);
+          name = 'Tu avatar'; meta = { kind: 'avatar', author: '' };
+          const steps = shellUrls().length + AVATAR_FILES.length; let step = 0;
+          const next = n => { bytes += n; step++; if (onProgress) onProgress(step / steps, bytes); };
+          await saveShell(true, next);
+          for (const u of AVATAR_FILES) { const blob = await grab(u); await cache.put(abs(u), asResponse(blob)); next(blob.size); }
+          // Los accesorios puestos van dentro de la copia del avatar (guardados o recién elegidos en el editor).
+          const worn = new Set();
+          try { for (const a of (ME.look && ME.look.equip) || []) worn.add(a); } catch (_) {}
+          try { for (const a of avEd.look.equip || []) worn.add(a); } catch (_) {}
+          const missing = [];
+          for (const a of worn) {
+            const path = '/api/accessories/' + encodeURIComponent(a);
+            try {
+              const def = await grab(path), acc = JSON.parse(await def.text()).accessory;
+              if (acc.hasModel) { const model = await grab(path + '/model'); await cache.put(abs(path + '/model'), asResponse(model)); bytes += model.size; }
+              await cache.put(abs(path), asResponse(def)); bytes += def.size;
+            } catch (_) { missing.push(a); }
+          }
+          if (missing.length) toast('⚠️ ' + missing.length + ' accesorio(s) no se pudieron guardar', 6000);
         } else throw new Error('Tipo de creación desconocido');
       } catch (err) {
         // Si algo falla a medias no queda una copia rota: se borra lo que se alcanzó a guardar.
@@ -138,7 +170,7 @@
     const k = keyOf(kind, id);
     try {
       const cache = await caches.open(CACHE);
-      if (kind === 'avatar') await dropKeys(cache, p => AVATAR_FILES.includes(p));
+      if (kind === 'avatar') await dropKeys(cache, p => AVATAR_FILES.includes(p) || (p.startsWith('/api/accessories/') && !has('accessory', decodeURIComponent(p.split('/')[3]))));
       await dropKeys(cache, p => p === '/api/maps/' + id || p.startsWith('/api/maps/' + id + '/') || p === '/api/videos/' + id + '/stream' || p === '/__crix_offline__/video/' + id || p === '/api/accessories/' + id || p === '/api/accessories/' + id + '/model');
     } catch (_) {}
     const ix = readIndex(); delete ix[k]; writeIndex(ix);
