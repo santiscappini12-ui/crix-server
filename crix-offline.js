@@ -13,7 +13,9 @@
 (function () {
   'use strict';
   const CACHE = 'crix-offline-v1', INDEX_KEY = 'crix_offline_index';
-  const KINDS = { map: { icon: '🎮', label: 'Juego' }, app: { icon: '📱', label: 'App' }, video: { icon: '🎬', label: 'Video' }, accessory: { icon: '🎩', label: 'Accesorio' } };
+  const KINDS = { map: { icon: '🎮', label: 'Juego' }, app: { icon: '📱', label: 'App' }, video: { icon: '🎬', label: 'Video' }, accessory: { icon: '🎩', label: 'Accesorio' }, avatar: { icon: '🧍', label: 'Avatar' } };
+  // Lo que hace falta para dibujar y animar el avatar (juegos, editor y Crix.avatar en las apps).
+  const AVATAR_FILES = ['/crix-avatar.glb', '/GLTFLoader.js', '/crix-anim.js', '/crix-avatar.js', '/crix-app-sdk.js', '/crix-app-avatar.js'];
   const DISABLED = false;   // descargas sin conexión reactivadas
   const supported = !!(window.caches && 'serviceWorker' in navigator);
   const busy = {};   // 'kind:id' → true mientras se descarga
@@ -67,6 +69,12 @@
     return item.allowDownload === true;
   }
 
+  // La página y sus scripts (incluido three.js).
+  async function saveShell() {
+    const shell = await caches.open('crix-shell-v2');
+    for (const u of ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)]) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) await shell.put(new URL(u, origin).origin + new URL(u, origin).pathname, r); } catch (_) {} }
+  }
+
   // ── Descargar ──
   async function download(kind, id, onProgress) {
     if (!supported) throw new Error('Este navegador no permite guardar creaciones sin conexión');
@@ -81,9 +89,8 @@
         if (kind === 'map' || kind === 'app') {
           const pack = await apiGet('/api/maps/' + encodeURIComponent(id) + '/offline-pack');
           const m = pack.map; name = m.name || 'Juego';
-          // La propia Crix también se guarda: sin ella no se puede abrir nada sin internet.
-          const shell = await caches.open('crix-shell-v2');
-          for (const u of ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)]) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) await shell.put(new URL(u, origin).origin + new URL(u, origin).pathname, r); } catch (_) {} } meta = { kind: m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', author: m.authorName || '' };
+          await saveShell();   // La propia Crix también se guarda: sin ella no se puede abrir nada sin internet.
+          meta = { kind: m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', author: m.authorName || '' };
           total = (pack.textures || []).length * 150000 + (pack.sounds || []).reduce((a, s) => a + (s.size || 200000), 0) + (pack.rigs || []).reduce((a, s) => a + (s.size || 2000000), 0) + 200000;
           // Primero lo viejo se borra: así la nueva descarga reemplaza todo y no quedan archivos huérfanos.
           await dropKeys(cache, p => p === '/api/maps/' + id || p.startsWith('/api/maps/' + id + '/'));
@@ -103,6 +110,15 @@
           await dropKeys(cache, p => p === '/api/accessories/' + id || p === '/api/accessories/' + id + '/model');
           tick(await putJson(cache, '/api/accessories/' + encodeURIComponent(id), { ok: true, accessory: a }));
           if (pack.modelUrl) tick(await fetchInto(cache, pack.modelUrl));
+        } else if (kind === 'avatar') {
+          name = 'Tu avatar'; meta = { kind: 'avatar', author: '' }; total = 900000;
+          await saveShell();
+          for (const u of AVATAR_FILES) tick(await fetchInto(cache, u));
+          // Los accesorios puestos se bajan aparte; si alguno no permite descarga, el resto del avatar se guarda igual.
+          let me = null; try { me = ME; } catch (_) {}
+          let missing = 0;
+          for (const a of (me && me.look && me.look.equip) || []) { try { await download('accessory', a); } catch (_) { missing++; } }
+          if (missing) toast('⚠️ ' + missing + ' accesorio(s) no se pudieron guardar', 5000);
         } else throw new Error('Tipo de creación desconocido');
       } catch (err) {
         // Si algo falla a medias no queda una copia rota: se borra lo que se alcanzó a guardar.
@@ -119,12 +135,13 @@
   }
 
   async function remove(kind, id) {
-    const k = keyOf(kind, id), ix = readIndex();
+    const k = keyOf(kind, id);
     try {
       const cache = await caches.open(CACHE);
+      if (kind === 'avatar') await dropKeys(cache, p => AVATAR_FILES.includes(p));
       await dropKeys(cache, p => p === '/api/maps/' + id || p.startsWith('/api/maps/' + id + '/') || p === '/api/videos/' + id + '/stream' || p === '/__crix_offline__/video/' + id || p === '/api/accessories/' + id || p === '/api/accessories/' + id + '/model');
     } catch (_) {}
-    delete ix[k]; writeIndex(ix);
+    const ix = readIndex(); delete ix[k]; writeIndex(ix);
   }
 
   // ── Usar sin conexión ──

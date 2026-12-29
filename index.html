@@ -1363,7 +1363,7 @@ const CrixLoading = (() => {
     </div>
     <div id="avp-ctrl" class="av-ctrl"></div>
   </div>
-  <div class="mo-btns av-foot"><button class="btn btn-g" onclick="avatarEditorReset()">Restablecer</button><button class="btn btn-g" onclick="closeAvatarEditor()">Cancelar</button><button class="btn btn-p" onclick="saveAvatarEditor()">Guardar</button></div>
+  <div class="mo-btns av-foot"><span id="avp-off" style="display:contents"></span><button class="btn btn-g" onclick="avatarEditorReset()">Restablecer</button><button class="btn btn-g" onclick="closeAvatarEditor()">Cancelar</button><button class="btn btn-p" onclick="saveAvatarEditor()">Guardar</button></div>
 </div>
 </div>
 <div class="mo-overlay" id="mo-npc">
@@ -4249,6 +4249,7 @@ const AVED_FIELDS = [['eyes','Ojos']];
 const AVED_LABELS = { none:'Sin pelo', short:'Corto', spiky:'Puntas', long:'Largo', bun:'Rodete', cap:'Gorra', mohawk:'Cresta', neutral:'Neutral', happy:'Feliz', sad:'Triste', angry:'Enojado', surprised:'Sorpresa', sleepy:'Sueño', wink:'Guiño', smug:'Pícaro', scared:'Susto' };
 function openAvatarEditor() {
   if (!ME || typeof CrixAvatar === 'undefined') return; openModal('mo-avatar');
+  document.getElementById('avp-off').innerHTML = window.CrixOffline ? CrixOffline.button('avatar', { id: 'me', allowDownload: true }) : '';
   const cv = document.getElementById('avp-canvas');
   if (!avEd) {
     const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, cv.width / cv.height, 0.1, 100);
@@ -4528,7 +4529,8 @@ function avatarEditorEmote(a) { avEd.mode = 'idle'; CrixAvatar.stopAnimation(avE
 function avatarEditorReset() { avEd.look = Object.assign({}, CrixAvatar.DEFAULT_LOOK, { equip: [], parts: {} }); avEd.sel = null; avatarEditorRebuild(); avatarEditorUI(); }
 function closeAvatarEditor() { closeModal('mo-avatar'); if (avEd) cancelAnimationFrame(avEd.raf); }
 function saveAvatarEditor() {
-  const look = CrixAvatar.profileLook(avEd.look); ME.look = look; saveMe(); closeAvatarEditor();   // sin expresión ni tamaño
+  const look = CrixAvatar.profileLook(avEd.look); ME.look = look; saveMe(); closeAvatarEditor();
+  if (window.CrixOffline && CrixOffline.has('avatar', 'me') && navigator.onLine) CrixOffline.download('avatar', 'me').catch(() => {});   // actualiza la copia sin conexión   // sin expresión ni tamaño
   if (typeof gPlayer !== 'undefined' && gPlayer) _avatarSelf([{ op: 'look', look }]);
   try { renderProfile(ME.id); } catch (_) {}
   showToast('Avatar guardado');
