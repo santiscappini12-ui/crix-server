@@ -86,7 +86,10 @@
     } finally { clearTimeout(timer); }
   }
   const asResponse = blob => new Response(blob, { status: 200, headers: blob.type ? { 'Content-Type': blob.type } : {} });
-  const shellUrls = () => ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)];
+  // Solo lo propio y cdnjs (three.js). Otros scripts que se agregan solos (el de Google para iniciar sesión, extensiones) no dejan
+  // bajarse con fetch y hacían fallar toda la descarga.
+  const shellUrls = () => ['/', ...[...document.querySelectorAll('script[src]')].map(el => el.src)
+    .filter(src => { const u = new URL(src, origin); return u.origin === origin || u.hostname === 'cdnjs.cloudflare.com'; })];
   // La página y sus scripts (incluido three.js). strict: si falta uno, la descarga falla.
   async function saveShell(strict, onFile) {
     const shell = await caches.open('crix-shell-v2');
