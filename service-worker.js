@@ -31,7 +31,8 @@ self.addEventListener('fetch', event => {
   const page = mine && req.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html');
   const file = (mine && /^\/(?!api\/|appfs\/|socket\.io\/(?!socket\.io\.js))[^?]*\.(js|css|png|jpe?g|webp|gif|svg|glb|mp3|wasm|webmanifest)$/.test(url.pathname)) || /(^|\.)(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/.test(url.hostname);
   const api = mine && url.pathname.startsWith('/api/');
-  if (!page && !file && !api) return;
+  const frame = mine && url.pathname === '/game-frame';   // marco de las apps: sin red sale de la copia
+  if (!page && !file && !api && !frame) return;
   event.respondWith((async () => {
     const key = page ? self.location.origin + '/' : url.origin + url.pathname + (mine ? '' : url.search);
     try {

@@ -99,6 +99,15 @@
     }
   }
 
+  // El marco aislado donde corren las apps. Se guarda la respuesta ENTERA: su cabecera «sandbox» es la que lo mantiene aislado.
+  async function saveGameFrame() {
+    const r = await fetch('/game-frame', { headers: netHeaders(), cache: 'no-store' });
+    if (!r.ok || !/sandbox/.test(r.headers.get('Content-Security-Policy') || '')) throw new Error('No se pudo guardar el marco de las apps');
+    await (await caches.open('crix-shell-v2')).put(origin + '/game-frame', r);
+  }
+  // Quien ya tenía apps descargadas lo recibe solo, sin volver a descargarlas.
+  if (supported && navigator.onLine && list().some(x => x.kind === 'app' || x.kind === 'map')) setTimeout(() => saveGameFrame().catch(() => {}), 3000);
+
   // ── Descargar ──
   async function download(kind, id, onProgress) {
     if (!supported) throw new Error('Este navegador no permite guardar creaciones sin conexión');
@@ -114,6 +123,7 @@
           const pack = await apiGet('/api/maps/' + encodeURIComponent(id) + '/offline-pack');
           const m = pack.map; name = m.name || 'Juego';
           await saveShell(false);   // La propia Crix también se guarda: sin ella no se puede abrir nada sin internet.
+          if (m.isHtmlGame) await saveGameFrame();
           meta = { kind: m.kind === 'app' || m.isHtmlGame ? 'app' : 'map', author: m.authorName || '' };
           total = (pack.textures || []).length * 150000 + (pack.sounds || []).reduce((a, s) => a + (s.size || 200000), 0) + (pack.rigs || []).reduce((a, s) => a + (s.size || 2000000), 0) + 200000;
           // Primero lo viejo se borra: así la nueva descarga reemplaza todo y no quedan archivos huérfanos.

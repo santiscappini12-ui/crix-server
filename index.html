@@ -6122,17 +6122,24 @@ function playMap(mapId) {
     document.getElementById('s-iframe').classList.add('active');
     const gameHtml = crixInjectSdk(m.htmlContent);
     const _gf = document.getElementById('game-iframe');
+    const sandbox = window.__crixSandbox || (window.__crixSandbox = _gf.getAttribute('sandbox'));
+    const restoreSandbox = () => _gf.setAttribute('sandbox', sandbox);
+    restoreSandbox();
     window.__crixIframeLoaded = new Promise(res => {
       // La página aislada avisa cuando está lista (también si el juego se recarga solo con location.reload()).
       removeEventListener('message', window.__crixFrameReady);
       window.__crixFrameReady = e => {
         if (e.source !== _gf.contentWindow || !e.data || !e.data.crixFrameReady) return;
+        restoreSandbox();   // antes de entregar el código: ninguna navegación de la app sale del aislamiento
         _gf.contentWindow.postMessage({ crixGameHtml: gameHtml }, '*'); setTimeout(() => res(true), 50);
       };
       addEventListener('message', window.__crixFrameReady);
       setTimeout(() => res(false), 15000);
     });
     _gf.onload = null;
+    // Sin conexión: un iframe con «sandbox» no pasa por el service worker. Se quita solo para cargar el marco guardado,
+    // que sigue aislado por su cabecera, y se repone antes de que corra el código de la app.
+    if (crixOffline()) _gf.removeAttribute('sandbox');
     _gf.src = '/game-frame?t=' + Date.now();
     return;
   }
