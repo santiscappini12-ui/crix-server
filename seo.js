@@ -4,9 +4,8 @@
 //   · Solo se indexa contenido público, visible y no +18. Lo demás recibe "noindex".
 //   · Cuentas: solo si no están baneadas, no pidieron ocultarse (hideFromSearch) y tienen algo que mostrar (bio o juegos públicos).
 //   · Código: solo si el creador lo habilitó (allowViewCode para HTML y scripts del cliente, allowViewServerCode para scripts de servidor).
-module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, canEditMap, appCodeParts }) {
+module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, canEditMap, canEnterAdult, appCodeParts }) {
   const SITEMAP_MAX = 50000;          // límite del protocolo por archivo
-  const CODE_MAX = 300000;            // caracteres de código que muestra la página pública
   const CLIENT_TYPES = ['ScriptCliente', 'Modulo'];
 
   const originOf = req => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
@@ -121,7 +120,10 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
   function codeParts(req) {
     const key = String(req.params.id || '').slice(0, 200), m = getDB().maps[key], viewer = readSession(req);
     const own = !!(m && viewer && canEditMap(m, viewer));
-    if (!m || !mapIndexable(m) && !own || (m.allowViewCode !== true && !own)) return null;
+    if (!m) return null;
+    // Público: visible para todos; si es +18, solo para cuentas con la edad verificada (y nunca se indexa).
+    const open = m.allowViewCode === true && mapIsPublic(m) && (!isAdultClass(m) && m.classification?.adult !== true || !!viewer && canEnterAdult(m, viewer));
+    if (!own && !open) return null;
     const showClient = m.allowViewCode === true || own, showServer = m.allowViewServerCode === true || own;
     const parts = [];
     if (typeof m.htmlContent === 'string' && m.htmlContent) parts.push({ name: 'HTML del juego', code: m.htmlContent });
@@ -142,8 +144,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
     const name = m.name || 'Juego', id = encodeURIComponent(key), o = originOf(req);
     const kq = typeof req.query?.k === 'string' && req.query.k ? `?k=${encodeURIComponent(req.query.k.slice(0, 200))}` : '';
     const desc = `Código de ${name}, publicado por su creador en Crix.`;
-    let left = CODE_MAX;
-    const sections = parts.map(p => { const t = p.code.slice(0, Math.max(0, left)); left -= t.length; return `<section><h2>${htmlEsc(p.name)}</h2><pre><code>${htmlEsc(t)}${t.length < p.code.length ? '\n… (recortado)' : ''}</code></pre></section>`; }).join('');
+    const sections = parts.map(p => { return `<section><h2>${htmlEsc(p.name)}</h2><pre><code>${htmlEsc(p.code)}</code></pre></section>`; }).join('');
     res.set({ 'Cache-Control': 'no-cache', ...(indexable ? {} : { 'X-Robots-Tag': 'noindex' }) }).type('html').send(`<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Código de ${htmlEsc(name)} — Crix</title><meta name="description" content="${htmlEsc(desc)}">
@@ -158,8 +159,7 @@ ${sections || '<p>Este juego no tiene código para mostrar.</p>'}</main></body><
   function codeText(req, res) {
     const c = codeParts(req);
     if (!c) return notFound(res);
-    let left = CODE_MAX;
-    const out = [`Código de ${c.m.name || 'Juego'} (Crix)`, ''].concat(c.parts.map(p => { const t = p.code.slice(0, Math.max(0, left)); left -= t.length; return `===== ${p.name} =====\n${t}${t.length < p.code.length ? '\n… (recortado)' : ''}\n`; }));
+    const out = [`Código de ${c.m.name || 'Juego'} (Crix)`, ''].concat(c.parts.map(p => { return `===== ${p.name} =====\n${p.code}\n`; }));
     res.set({ 'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex' }).type('text/plain; charset=utf-8').send(out.join('\n'));
   }
 

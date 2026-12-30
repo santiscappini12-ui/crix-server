@@ -1540,14 +1540,17 @@ function codeTicketUser(req) {
 }
 app.post('/api/map/:id/code-ticket', requireAuth, (req, res) => {
   const map = DB.maps[req.params.id];
-  if (!map || !canEditMap(map, req.user)) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
+  // El creador/equipo siempre; el resto solo si el código es público (en +18, además, con la edad verificada).
+  const team = !!map && canEditMap(map, req.user);
+  if (!map || !(team || (map.allowViewCode === true && mapIsPublic(map)))) return res.status(404).json({ ok:false, err:'Juego no encontrado' });
+  if (!team && !canEnterAdult(map, req.user)) return ageRequired(res);
   let live = 0; for (const v of codeTickets.values()) if (v.userId === req.user.id && v.expiresAt > Date.now()) live++;
   if (live >= 50) return res.status(429).json({ ok:false, err:'Demasiadas solicitudes' });
   const k = crypto.randomBytes(24).toString('base64url');
   codeTickets.set(tokenHash(k), { userId: req.user.id, mapId: req.params.id, expiresAt: Date.now() + CODE_TICKET_TTL_MS });
   res.json({ ok:true, k });
 });
-const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession: req => readSession(req) || codeTicketUser(req), canEditMap, appCodeParts: m => appCodeParts(m) });   // robots, sitemaps, contenido para buscadores y página de código
+const seo = require('./seo')({ getDB: () => DB, mapIsPublic, htmlEsc, readSession: req => readSession(req) || codeTicketUser(req), canEditMap, canEnterAdult, appCodeParts: m => appCodeParts(m) });   // robots, sitemaps, contenido para buscadores y página de código
 function sharePage(kind) {
   return (req, res) => {
     const key = String(req.params.id || req.params.username || '').slice(0, 200);

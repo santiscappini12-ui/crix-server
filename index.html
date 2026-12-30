@@ -2276,7 +2276,7 @@ async function openGameCode(mapId) {
   // Abrimos la pestaña ya (iOS bloquea ventanas abiertas tras un await) y le ponemos la dirección cuando llega la entrada.
   const base = '/juego/' + encodeURIComponent(mapId) + '/codigo', w = window.open('', '_blank');
   let url = base;
-  try { if (DB.get('token')) url += '?k=' + encodeURIComponent((await apiRequest('/api/map/' + encodeURIComponent(mapId) + '/code-ticket', { method: 'POST' })).k); } catch {}
+  try { if (DB.get('token')) url += '?k=' + encodeURIComponent((await apiRequest('/api/map/' + encodeURIComponent(mapId) + '/code-ticket', { method: 'POST' })).k); } catch (e) { if (e.payload?.code === 'AGE_REQUIRED') { if (w) w.close(); return; } }
   if (w) w.location.href = url; else location.href = url;
 }
 async function apiRequest(url, options = {}) {
