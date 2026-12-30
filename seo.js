@@ -117,7 +117,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
 
   // ── Página pública de código: /juego/:id/codigo ───────────────────────────────────────────────
   // La ven todos solo si el creador lo habilitó; el creador, su equipo y los admins siempre ven la suya (con noindex).
-  function codeParts(req) {
+  async function codeParts(req) {
     const key = String(req.params.id || '').slice(0, 200), m = getDB().maps[key], viewer = readSession(req);
     const own = !!(m && viewer && canEditMap(m, viewer));
     if (!m) return null;
@@ -127,7 +127,7 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
     const showClient = m.allowViewCode === true || own, showServer = m.allowViewServerCode === true || own;
     const parts = [];
     if (typeof m.htmlContent === 'string' && m.htmlContent) parts.push({ name: 'HTML del juego', code: m.htmlContent });
-    if (m.appFiles && appCodeParts) { try { for (const f of appCodeParts(m)) parts.push({ name: 'Archivo ' + f.name, code: f.code }); } catch (_) {} }   // app con archivos (tipo repositorio)
+    if (m.appFiles && appCodeParts) { try { for (const f of await appCodeParts(m)) parts.push({ name: 'Archivo ' + f.name, code: f.code }); } catch (_) {} }   // app con archivos (tipo repositorio)
     for (const sc of Array.isArray(m.scripts) ? m.scripts : []) {
       if (!sc || typeof sc.code !== 'string' || !sc.code) continue;
       const server = sc.type === 'Script';
@@ -137,8 +137,8 @@ module.exports = function createSeo({ getDB, mapIsPublic, htmlEsc, readSession, 
   }
   const notFound = res => res.status(404).set('X-Robots-Tag', 'noindex').type('text').send('No encontrado');
 
-  function codePage(req, res) {
-    const c = codeParts(req);
+  async function codePage(req, res) {
+    const c = await codeParts(req);
     if (!c) return notFound(res);
     const { key, m, parts, indexable } = c;
     const name = m.name || 'Juego', id = encodeURIComponent(key), o = originOf(req);
@@ -156,8 +156,8 @@ ${sections || '<p>Este juego no tiene código para mostrar.</p>'}</main></body><
   }
 
   // Mismo código en texto plano (más fácil de leer para IA y herramientas). Mismas reglas de permiso que la página.
-  function codeText(req, res) {
-    const c = codeParts(req);
+  async function codeText(req, res) {
+    const c = await codeParts(req);
     if (!c) return notFound(res);
     const out = [`Código de ${c.m.name || 'Juego'} (Crix)`, ''].concat(c.parts.map(p => { return `===== ${p.name} =====\n${p.code}\n`; }));
     res.set({ 'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex' }).type('text/plain; charset=utf-8').send(out.join('\n'));

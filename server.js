@@ -3271,11 +3271,13 @@ async function serveAppFile(req, res) {
 }
 app.get(['/appfs/:id/:tk', '/appfs/:id/:tk/*rel'], serveAppFile);
 // Código de la app para la página pública de código (solo archivos de texto que ya están en el disco).
-function appCodeParts(m) {
+async function appCodeParts(m) {
   const out = [], entry = appEntryOf(m);
   for (const rel of Object.keys(m.appFiles || {}).sort((a, b) => (b === entry) - (a === entry) || a.localeCompare(b))) {
-    if (!appfiles.isTextPath(rel) || (Number(m.appFiles[rel].s) || 0) > 400000) continue;
-    try { const f = appLocal(m.id, rel); if (f && fs.existsSync(f)) out.push({ name: rel, code: fs.readFileSync(f, 'utf8') }); } catch {}
+    if (!appfiles.isTextPath(rel)) continue;
+    // appReadFile baja el archivo del almacenamiento si no está en el disco de este servidor
+    let buf = null; try { buf = await appReadFile(m, rel); } catch {}
+    out.push({ name: rel, code: buf ? buf.toString('utf8') : '(No se pudo leer este archivo del almacenamiento. Probá de nuevo en unos minutos.)' });
   }
   return out;
 }
