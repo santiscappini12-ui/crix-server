@@ -292,41 +292,19 @@ function isValid(record) {
 }
 
 // ── Detección de país (APIs) ──
-// 1) Cabeceras que ponen los CDN/hosting (Cloudflare, Vercel, App Engine, CloudFront). 2) APIs públicas de geolocalización por IP.
+// Solo cabeceras que ponen los CDN/hosting (Cloudflare, Vercel, App Engine, CloudFront). La IP no se manda a APIs externas.
 const GEO_HEADERS = ['cf-ipcountry', 'x-vercel-ip-country', 'x-appengine-country', 'cloudfront-viewer-country', 'x-country-code', 'x-geo-country'];
-const geoCache = new Map();   // ip → { country, at }
-const GEO_TTL = 24 * 3600 * 1000;
 function clientIp(req) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   const ip = fwd || req.headers['x-real-ip'] || req.ip || req.socket?.remoteAddress || '';
   return String(ip).replace(/^::ffff:/, '');
 }
-const isPrivateIp = ip => !ip || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|fc|fd|fe80)/i.test(ip);
-const GEO_APIS = [
-  { url: ip => `https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code`, read: j => j && j.success !== false && j.country_code },
-  { url: ip => `https://ipapi.co/${encodeURIComponent(ip)}/json/`, read: j => j && !j.error && j.country_code },
-  { url: ip => `https://api.country.is/${encodeURIComponent(ip)}`, read: j => j && j.country },
-];
 // `anyIso`: acepta cualquier código ISO de 2 letras (lo usa el bloqueo por país); por defecto solo los países con clasificación propia.
 async function detectCountry(req, fetchJson, anyIso = false) {
   const valid = anyIso ? (c => /^[A-Za-z]{2}$/.test(String(c || '').trim()) ? String(c).trim().toUpperCase() : null) : countryOf;
   for (const h of GEO_HEADERS) {
     const v = valid(req.headers[h]);
     if (v && v !== 'XX') return { country: v, source: h };
-  }
-  const ip = clientIp(req);
-  if (isPrivateIp(ip)) return { country: null, source: 'none' };
-  const hit = geoCache.get(ip);
-  if (hit && Date.now() - hit.at < GEO_TTL) return { country: hit.country, source: 'cache' };
-  for (const api of GEO_APIS) {
-    try {
-      const code = valid(api.read(await fetchJson(api.url(ip), {}, 2500)));
-      if (code) {
-        if (geoCache.size > 5000) geoCache.clear();
-        geoCache.set(ip, { country: code, at: Date.now() });
-        return { country: code, source: 'api' };
-      }
-    } catch { /* se prueba la siguiente API */ }
   }
   return { country: null, source: 'none' };
 }

@@ -1688,9 +1688,10 @@ app.get(PUBLIC_FILES, (req, res) => {
 });
 
 // ── Límite de intentos de acceso por IP ──
-const authAttempts = new Map();
+const authAttempts = new Map();   // hash de la IP → intentos (la IP en claro no se guarda)
+const authSalt = require('crypto').randomBytes(32);
 function authLimited(req, res) {
-  const ip = req.ip || req.socket?.remoteAddress || 'x';
+  const ip = require('crypto').createHmac('sha256', authSalt).update(req.ip || req.socket?.remoteAddress || 'x').digest('base64');
   const now = Date.now(), entry = authAttempts.get(ip) || { count:0, first:now };
   if (now - entry.first > 10 * 60 * 1000) { entry.count = 0; entry.first = now; }
   entry.count++; authAttempts.set(ip, entry);
@@ -2640,7 +2641,7 @@ function summarizeMap(id, m) {
 // Ficha de un juego +18 para quien todavía no verificó su edad: se ve la tarjeta y la insignia, pero no el contenido.
 function lockedMapSummary(id, m) { const out = summarizeMap(id, m); delete out.htmlContent; out.locked = true; return out; }
 // ── Clasificación por país ──
-// config: preguntas y países (textos en es/en) · geo: país detectado por cabeceras del hosting o por APIs de geolocalización IP
+// config: preguntas y países (textos en es/en) · geo: país detectado por cabeceras del hosting
 // evaluate: calcula la clasificación (o rechaza si es ilegal) para mostrarla antes de subir. Las rutas de subida la vuelven a calcular.
 app.get('/api/classification/config', (req, res) => res.json({ ok:true, ...classification.publicConfig(req.query.kind, req.query.lang) }));
 app.get('/api/classification/geo', async (req, res) => {

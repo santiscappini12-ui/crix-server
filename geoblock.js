@@ -1,8 +1,8 @@
 // Bloqueo por país. Crix no está disponible en los países de COUNTRY_REASONS (cada uno con su razón).
 //   CRIX_BLOCKED_COUNTRIES  si se define, REEMPLAZA la lista: códigos ISO-3166 separados por comas ("" = no bloquea a nadie).
 //                           Los países que no estén en COUNTRY_REASONS se bloquean con un mensaje genérico.
-// El país se detecta con classification.detectCountry: primero las cabeceras del CDN/hosting (cf-ipcountry, etc.) y,
-// si no hay, geolocalización por IP (con caché de 24 h). Si no se puede saber el país, se deja pasar (fail-open).
+// El país se detecta con classification.detectCountry, solo por las cabeceras del CDN/hosting (cf-ipcountry, etc.).
+// Si el hosting no informa el país, se deja pasar (fail-open).
 const classification = require('./classification');
 const notfound = require('./notfound');
 
