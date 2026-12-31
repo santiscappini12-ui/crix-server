@@ -2,6 +2,7 @@
 //   · Navidad    → gorro de Papá Noel: desde que se arma el árbol (8 de diciembre) hasta que terminan los Reyes Magos (6 de enero).
 //   · Año Nuevo  → gorro de fiesta que dice «¡AÑO!»: el 31 de diciembre y el 1 de enero (el año que empieza). El 2 de enero vuelve el de Navidad.
 //   · Pascua     → huevos de Pascua: de Domingo de Ramos a Lunes de Pascua (se calcula solo cada año).
+//   · Halloween  → solicitudes de empleo detrás del logo (lo que más miedo da): del 24 al 31 de octubre.
 // Funciona igual en el navegador (<script src="/crix-season.js">) y en Node (require): el servidor lo usa para los íconos de la PWA.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,6 +14,7 @@
   const NAVIDAD_DESDE = [12, 8];     // 8 de diciembre: se arma el árbol
   const NUEVO_DESDE = [12, 31];      // 31 de diciembre y 1 de enero: ¡AÑO NUEVO!
   const REYES_HASTA = [1, 6];        // 6 de enero (Reyes Magos), inclusive
+  const HALLOWEEN_DESDE = [10, 24];  // del 24 al 31 de octubre
   const PASCUA_ANTES = 7;            // días antes del Domingo de Pascua (Domingo de Ramos)
   const PASCUA_DESPUES = 1;          // días después (Lunes de Pascua)
 
@@ -46,6 +48,7 @@
     if (m === 12 && d >= NUEVO_DESDE[1]) { kind = 'nuevo'; year = y + 1; }
     else if (m === 1 && d === 1) kind = 'nuevo';
     else if ((m === 12 && d >= NAVIDAD_DESDE[1]) || (m === 1 && d <= REYES_HASTA[1])) kind = 'navidad';
+    else if (m === 10 && d >= HALLOWEEN_DESDE[1]) kind = 'halloween';
     else {
       const [em, ed] = easter(y), n = dayNum(y, m, d), e = dayNum(y, em, ed);
       if (n >= e - PASCUA_ANTES && n <= e + PASCUA_DESPUES) kind = 'pascua';
@@ -131,11 +134,30 @@
     return out.join('');
   }
 
-  // Adorno de una temporada (texto SVG) para dibujarlo ENCIMA de la burbuja, en las coordenadas del logo.
+  // Halloween: hojas de «Solicitud de empleo». A diferencia de los otros adornos, van DETRÁS del logo.
+  function jobSheet(x, y, r, k) {
+    const line = (lx, ly, w) => '<rect x="' + lx + '" y="' + ly + '" width="' + w + '" height="7" rx="3" fill="#b9bfd0"/>';
+    return '<g transform="translate(' + x + ' ' + y + ') rotate(' + r + ') scale(' + k + ')">'
+      + '<rect x="-110" y="-145" width="220" height="290" rx="8" fill="#fffdf4" stroke="#8a8fa3" stroke-width="5"/>'
+      + '<g font-family="Arial,sans-serif" font-weight="900" text-anchor="middle" fill="#1f2333" font-size="29"><text x="0" y="-105">SOLICITUD</text><text x="0" y="-72">DE EMPLEO</text></g>'
+      + '<rect x="-90" y="-52" width="54" height="64" fill="none" stroke="#8a8fa3" stroke-width="4"/>'
+      + line(-20, -38, 110) + line(-20, -14, 90) + line(-20, 8, 105)
+      + line(-90, 42, 180) + line(-90, 70, 150) + line(-90, 98, 175) + line(-90, 124, 100)
+      + '</g>';
+  }
+  function jobForms() {
+    return '<g class="csn csn-halloween">'
+      + [[110, 190, -16, 1.15], [420, 250, 11, 1.1], [720, 180, -7, 1.2], [960, 270, 14, 1.05], [1420, 170, 12, 1.15]]
+        .map(p => jobSheet.apply(null, p)).join('')
+      + '</g>';
+  }
+
+  // Adorno de una temporada (texto SVG) para dibujarlo ENCIMA de la burbuja (salvo Halloween: detrás), en las coordenadas del logo.
   function decor(kind, year) {
     if (kind === 'navidad') return santaHat();
     if (kind === 'nuevo') return partyHat(year || new Date().getFullYear());
     if (kind === 'pascua') return eggs();
+    if (kind === 'halloween') return jobForms();
     return '';
   }
 
@@ -154,6 +176,7 @@
     navidad: { t: -230, b: 460, l: 931, r: 1547 },
     nuevo: { t: -330, b: 460, l: 931, r: 1547 },
     pascua: { t: -27, b: 560, l: 931, r: 1547 },
+    halloween: { t: -27, b: 460, l: 931, r: 1547 },
   };
   function iconSvg(kind, year, size, opts) {
     size = size || 512; opts = opts || {};
@@ -161,7 +184,9 @@
     const s = Math.min(0.6018, (opts.safe || 0.76) * 512 / h);
     const cx = (e.l + e.r) / 2, cy = (e.t + e.b) / 2;
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 512 512"><rect width="512" height="512" fill="#2f80ff"/>'
-      + '<g transform="translate(256 256) scale(' + s.toFixed(4) + ') translate(' + (-cx).toFixed(2) + ' ' + (-cy).toFixed(2) + ')">' + BUBBLE + decor(kind, year) + '</g></svg>';
+      + '<g transform="translate(256 256) scale(' + s.toFixed(4) + ') translate(' + (-cx).toFixed(2) + ' ' + (-cy).toFixed(2) + ')">' + (kind === 'halloween'
+        ? jobSheet(985, 120, -15, 1.25) + jobSheet(1465, 135, 14, 1.25) + jobSheet(1000, 360, 9, 1.1) + BUBBLE
+        : BUBBLE + decor(kind, year)) + '</g></svg>';
   }
 
   // ── Lo que sigue solo corre en el navegador ──
@@ -185,16 +210,16 @@
   function paintWordmarks(season) {
     document.querySelectorAll('svg[aria-label="Crix"]').forEach(svg => {
       stripOld(svg);
-      if (svg.closest('.nav-logo')) { svg.style.position = season.kind ? 'relative' : ''; svg.style.top = season.kind === 'pascua' ? '-3px' : season.kind ? '4px' : ''; }
+      if (svg.closest('.nav-logo')) { svg.style.position = season.kind ? 'relative' : ''; svg.style.top = season.kind === 'pascua' ? '-3px' : season.kind && season.kind !== 'halloween' ? '4px' : ''; }
       if (!season.kind) return;
       const w = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       w.setAttribute('class', 'csn-wrap');
       // En la barra de arriba el logo es chico y no hay lugar sobre él: el adorno se achica y el logo baja un poco.
-      const inNav = !!svg.closest('.nav-logo'), k = inNav ? ({ navidad: 0.8, nuevo: 0.62, pascua: 0.85 })[season.kind] : 1;
-      const [ax, ay] = season.kind === 'pascua' ? [1125, 380] : [1130, 40];
+      const inNav = !!svg.closest('.nav-logo'), k = inNav ? ({ navidad: 0.8, nuevo: 0.62, pascua: 0.85, halloween: 0.9 })[season.kind] : 1;
+      const [ax, ay] = season.kind === 'halloween' ? [760, 215] : season.kind === 'pascua' ? [1125, 380] : [1130, 40];
       w.innerHTML = k === 1 ? decor(season.kind, season.year)
         : '<g transform="translate(' + ax + ' ' + ay + ') scale(' + k + ') translate(' + -ax + ' ' + -ay + ')">' + decor(season.kind, season.year) + '</g>';
-      svg.appendChild(w);
+      if (season.kind === 'halloween') svg.prepend(w); else svg.appendChild(w);
     });
   }
   // Animaciones (GIF): un SVG transparente encima de la imagen.
@@ -204,9 +229,16 @@
       if (!g) return;
       svg.setAttribute('viewBox', gifViewBox(g));
       svg.innerHTML = season.kind ? decor(season.kind, season.year) : '';
+      behind(svg, season.kind);
       // los huevos cuelgan por debajo de la burbuja: en la pantalla de carga no tienen que pisar el texto
       if (svg.dataset.gif === 'loading' && svg.parentElement) svg.parentElement.style.marginBottom = season.kind === 'pascua' ? '12%' : '';
     });
+  }
+  // En Halloween la capa del GIF queda detrás de la imagen en vez de encima.
+  function behind(ov, kind) {
+    const on = kind === 'halloween';
+    ov.style.zIndex = on ? '-1' : '';
+    if (ov.parentElement) ov.parentElement.style.isolation = on ? 'isolate' : '';
   }
   // Envuelve una <img> (GIF) para que lleve el adorno encima. Devuelve el contenedor (o la propia imagen si hoy no hay temporada).
   function wrapGif(img, which, css) {
@@ -219,6 +251,7 @@
     ov.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none';
     img.style.width = '100%';
     box.append(img, ov);
+    behind(ov, current.kind);
     const g = GIFS[which]; ov.setAttribute('viewBox', gifViewBox(g));
     ov.innerHTML = current.kind ? decor(current.kind, current.year) : '';
     return box;
