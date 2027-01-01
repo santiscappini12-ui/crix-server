@@ -29,6 +29,13 @@ Una app de Crix ya no tiene que ser un solo HTML: puede ser un árbol de archivo
 
 **Límites** (variables de entorno): `CRIX_MAX_APPFILE_MB` (25 por archivo), `CRIX_MAX_APP_MB` (100 por app), `CRIX_MAX_APP_FILES` (1000 archivos). `CRIX_APP_SECRET` fija el secreto de los sellos (si falta, se genera y se guarda en la base). Pruebas: `npm run test:appfiles`.
 
+## Modelos con huesos y StarterCharacter
+
+- **Importar 3D** con un archivo que trae huesos lo deja en el Mundo como un Model normal (pieza `Rig`, con su propio esqueleto). Si el esqueleto parece humanoide, el Model ya trae un **Cuerpo**.
+- Sus animaciones aparecen en el **🎞 Animador** como «Modelo · Clip» (pistas por hueso) y se usan con `game.animate(id)`.
+- Para que sea el personaje de los jugadores: el Model tiene que tener un **Cuerpo**, llamarse **StarterCharacter** y estar en **StarterPlayer** (o ScriptsJugador). La propiedad **Accesorios de cada jugador** del Model muestra u oculta los accesorios.
+- En las propiedades del Model se elige qué animación va en Quieto, Caminar, Correr, Saltar y Caer. En «Automática» se usa la que se llame así (idle, walk, run, jump, fall o en español). Un humanoide sin walk ni run usa el movimiento normal del avatar.
+
 ## Modo realista dentro del juego
 
 Dentro de los juegos 3D (no en los menús ni en el editor de avatar) Crix se ve más realista, sin cambiar personajes ni accesorios:

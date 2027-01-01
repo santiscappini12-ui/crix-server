@@ -298,7 +298,7 @@
     for (const g of [av.face && av.face.group, av.hair && av.hair.group].filter(Boolean)) if (g.visible) { g.visible = false; r.hidden.push(g); }
   }
   function clear(av) { if (av) { av.rigCfg = null; detach(av); } }
-  global.CrixRig = { analyze, ensure, forget, apply, clear, attach, detach, rehide, sync, clipLength, autoMap, classify, cache: CACHE };
+  global.CrixRig = { cloneSkinned, analyze, ensure, forget, apply, clear, attach, detach, rehide, sync, clipLength, autoMap, classify, cache: CACHE };
 })(window);
 
 

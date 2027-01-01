@@ -211,6 +211,21 @@
   const accId = v => String(v || '').replace(/[^\w.-]/g, '').slice(0, 40);
   // Orden recibida (de un script o de un cliente) → diferencia validada, en el formato que entiende applyState.
   //   cmd: { op, ... }.  ops: anim, stop, bone, pose, reset, resetBone, face, faceAnim, boneAnim, look, addAcc, removeAcc, hold, move (solo NPC)
+  // nodeAnim = { hueso: { canal: valor | [v, w, rd, add] } } para los modelos con su propio esqueleto (piezas «Rig»).
+  function sanitizeNodeAnim(values) {
+    if (!values || typeof values !== 'object') return null;
+    const out = {}; let any = false;
+    for (const name of Object.keys(values).slice(0, 400)) {
+      const src = values[name]; if (!src || typeof src !== 'object' || name === '__proto__') continue;
+      const c = {};
+      for (const ch of ['rx', 'ry', 'rz', 'x', 'y', 'z', 'sx', 'sy', 'sz']) {
+        const v = src[ch];
+        if (Number.isFinite(v)) c[ch] = v; else if (Array.isArray(v) && v.length === 4 && v.every(Number.isFinite)) c[ch] = v.slice();
+      }
+      if (Object.keys(c).length) { out[name.slice(0, 80)] = c; any = true; }
+    }
+    return any ? out : null;
+  }
   function sanitizeCommand(cmd) {
     if (!cmd || typeof cmd !== 'object') return null; const op = String(cmd.op || '');
     switch (op) {
@@ -225,6 +240,7 @@
       case 'addAcc': { const id = accId(cmd.id), a = sanitizeAccessory(cmd.bone, cmd.spec); return id && a ? { acc: { [id]: a } } : null; }
       case 'removeAcc': { const id = accId(cmd.id); return id ? { acc: { [id]: null } } : null; }
       case 'boneAnim': { if (cmd.values === null) return { boneAnim: null }; const v = sanitizeBoneAnim(cmd.values); return v ? { boneAnim: v } : null; }
+      case 'nodeAnim': { if (cmd.values === null) return { nodeAnim: null }; const v = sanitizeNodeAnim(cmd.values); return v ? { nodeAnim: v } : null; }
       case 'faceAnim': { if (cmd.values === null) return { faceAnim: null }; const v = sanitizeFaceAnim(cmd.values); return v ? { faceAnim: v } : null; }
       case 'hold': return { hold: !!cmd.value };
       case 'anims': { if (cmd.slots === false) return { anims: false }; if (cmd.slots === null) return { anims: null }; const a = sanitizeAnims(cmd.slots); return a ? { anims: a } : null; }
@@ -1031,7 +1047,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     S.landT = Math.max(0, S.landT - dt * 4.2); S.lastGround = onGround; S.lastVy = vy;
     let loco = 'idle';
     if (av.animOff) loco = 'idle'; else if (!onGround) loco = vy > 0.02 ? 'jump' : 'fall'; else if (speed > 0.6) loco = 'move';
-    S.loco = loco;
+    S.loco = loco; S.speed = speed;
     const run = clamp((speed - 6) / 12, 0, 1.5);                              // 0 = caminar, ~0.65 = velocidad normal, 1+ = sprint
     if (loco === 'move') S.phase += dt * clamp(6 + speed * 0.75, 8, 24) * (ctx.reverse ? -1 : 1);
 
@@ -1114,6 +1130,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     av.bones.Hips.position.y += S._y;
     updateFace(av, dt, faceHint, talk, ctx);
     if (av.rig && global.CrixRig) global.CrixRig.sync(av, dt);
+    if (av.ext) av.ext(av, dt);   // personaje con su propio esqueleto (crix-model3d.js)
   }
 
   function updateFace(av, dt, hint, talk, ctx) {
@@ -1301,7 +1318,7 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     e.out.forEach(x => x.obj.parent && x.obj.parent.remove(x.obj)); e.mats.forEach(m => m.dispose()); delete av.equipped[key];
   }
   let adultScene = false;   // true solo mientras se juega un juego +18
-  const showAcc = (av, e) => e.out.forEach(x => { x.obj.visible = !e.adult || adultScene || !!av.allowAdult; });
+  const showAcc = (av, e) => e.out.forEach(x => { x.obj.visible = !av.hideAccessories && (!e.adult || adultScene || !!av.allowAdult); });
   function setAdultScene(on) { adultScene = !!on; for (const av of LIVE) for (const e of Object.values(av.equipped || {})) showAcc(av, e); }
   function mountEquipped(av, key, built) {
     removeEquipped(av, key); av.equipped = av.equipped || {};

@@ -183,7 +183,7 @@
   }
   function doUnion(mode) {
     if (!CSG) return toast('Falta crix-csg.js');
-    const parts = allParts().filter(e => !e.data.avatarMesh && !e.data.isNPC && e.data.type !== 'Spawn');
+    const parts = allParts().filter(e => !e.data.avatarMesh && !e.data.isNPC && e.data.type !== 'Spawn' && e.data.type !== 'Rig');
     if (parts.length < 2) return toast('Elegí 2 o más piezas (Shift + clic izquierdo)');
     const items = parts.map((e, i) => ({ e, negate: mode === 'subtract' ? i > 0 : !!e.data.negate }));
     let res; try { res = CSG.combine(items.map(it => ({ polys: CSG.polysFromMesh(THREE, it.e.mesh), negate: it.negate }))); } catch (err) { return toast('⬡ No se pudo unir: ' + (err && err.message || err)); }

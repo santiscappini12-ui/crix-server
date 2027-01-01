@@ -54,7 +54,7 @@ function finite(value, fallback = 0, min = -10000, max = 10000) {
 function normalizePart(id, source = {}) {
   const position = source.position || {};
   const size = source.size || {};
-  const types = ['Block','Sphere','Cylinder','Wedge','Andamio','Spawn','ImportedMesh'];
+  const types = ['Block','Sphere','Cylinder','Wedge','Andamio','Spawn','ImportedMesh','Rig'];
   const materials = ['SmoothPlastic','Plastic','Brick','Wood','WoodPlanks','Metal','DiamondPlate','Neon','Glass','Ice','Grass','Sand','Concrete','Rock','Marble','Cobblestone','Fabric'];
   const srcType=CrixNames.canonPartType(source.type), type=types.includes(srcType)?srcType:'Block';
   const color = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(source.color || '')) ? String(source.color) : '#5b8def';
@@ -87,6 +87,7 @@ function normalizePart(id, source = {}) {
     for (const [k,v] of Object.entries(source.attributes).slice(0,32)) if (/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k) && ['string','number','boolean'].includes(typeof v)) attrs[k] = typeof v === 'string' ? v.slice(0,200) : v;
     part.attributes = attrs;
   }
+  if(type==='Rig'&&/^rg_[a-z0-9]{3,40}$/.test(String(source.rigId||'')))part.rigId=String(source.rigId);
   if(type==='ImportedMesh'&&typeof source.meshData==='string'&&source.meshData.length<=2*1024*1024)part.meshData=source.meshData;
   if(type==='ImportedMesh'&&typeof source.meshUV==='string'&&source.meshUV.length<=2*1024*1024)part.meshUV=source.meshUV;
   if(Array.isArray(source.decals))part.decals=(Array.isArray(source.decals)?source.decals.filter(x=>x&&/^tx_[a-z0-9]{3,40}$/.test(String(x.textureId))&&['front','back','left','right','top','bottom'].includes(x.face)).slice(0,6).map(x=>({textureId:String(x.textureId),face:x.face})):undefined);
@@ -396,6 +397,11 @@ const ISOLATE_EXTRAS = String.raw`
     function __animResolve(h, target, kind) {
       const key = kind + ':' + target; if (h.cache.has(key)) return h.cache.get(key);
       if (kind === 'bone') { const bid = h.avatar !== null ? 'a:' + h.avatar + '|' + target : null; h.cache.set(key, bid); return bid; }   // hueso del avatar de un jugador/NPC: requiere opts.avatar
+      if (kind === 'node') {   // hueso de un modelo con huesos: el destino es su pieza Rig, «p:<pieza>»
+        let pid = h.targets && h.targets[target] !== undefined ? String(h.targets[target]) : h.model && (h.model.parts || {})[target];
+        if (!pid) { const p = __getPart(String(target)); pid = p ? p.id : null; }
+        const nid = pid ? 'p:' + pid : null; h.cache.set(key, nid); return nid;
+      }
       if (kind === 'face') {   // la cara va por el canal de avatares: «a:<jugador|NPC>» o «p:<pieza Head del Model>»
         let fid = null;
         if (h.avatar !== null) fid = 'a:' + h.avatar;
@@ -417,7 +423,7 @@ const ISOLATE_EXTRAS = String.raw`
     // Mezcla TODAS las animaciones vivas a la vez: por cada pieza/unión/canal gana la capa de mayor prioridad (como en Roblox, pero
     // por pieza: una animación de «Action» sobre el brazo no toca las piernas, que siguen con la de «Movement»). A igual prioridad
     // manda la animación que empezó después. Las poses base se capturan al empezar a animar una pieza y se sueltan al dejar de animarla.
-    const __animBase = new Map(), __faceSent = new Map(), __boneSent = new Map();
+    const __animBase = new Map(), __faceSent = new Map(), __boneSent = new Map(), __nodeSent = new Map();
     let __animClock = 0;
     // Caras y huesos de avatares: se mandan los valores YA resueltos por prioridades como [v, w, rd, add] por canal (op faceAnim / boneAnim).
     // Solo si cambian (máx. ~15/s por destino, y un refresco cada 0,5 s por si el cliente recreó la pieza). Cuando nadie los anima, se manda
@@ -427,7 +433,7 @@ const ISOLATE_EXTRAS = String.raw`
       const cv = e => [r3(e.v), r3(e.w), r3(e.rd), r3(e.add)];
       for (const [key, o] of groups) {
         const values = {};
-        for (const c in o) { if (op === 'boneAnim') { values[c] = {}; for (const ch in o[c]) values[c][ch] = cv(o[c][ch]); } else values[c] = cv(o[c]); }
+        for (const c in o) { if (op === 'nodeAnim') { values[c] = {}; for (const ch in o[c]) { const a = cv(o[c][ch]); values[c][ch] = a[1] === 1 && !a[2] && !a[3] ? a[0] : a; } } else if (op === 'boneAnim') { values[c] = {}; for (const ch in o[c]) values[c][ch] = cv(o[c][ch]); } else values[c] = cv(o[c]); }
         const sig = JSON.stringify(values), last = sent.get(key);
         if (last && ((last.sig === sig && __animClock - last.at < 0.5) || (last.sig !== sig && __animClock - last.at < 0.066))) continue;
         sent.set(key, { sig, at: __animClock });
@@ -449,13 +455,14 @@ const ISOLATE_EXTRAS = String.raw`
         }
       }
       CrixAnim.resolve(acc);
-      const parts = new Map(), joints = new Map(), faces = new Map(), bones = new Map();
+      const parts = new Map(), joints = new Map(), faces = new Map(), bones = new Map(), nodes = new Map();
       for (const k in acc) {
         const e = acc[k];
         if (e.kind === 'bone') { const i = e.target.lastIndexOf('|'), av = e.target.slice(0, i), bone = e.target.slice(i + 1); let o = bones.get(av); if (!o) bones.set(av, o = {}); (o[bone] = o[bone] || {})[e.ch] = e; continue; }
+        if (e.kind === 'node') { const i = e.ch.indexOf('\u0002'), bone = e.ch.slice(0, i); let o = nodes.get(e.target); if (!o) nodes.set(e.target, o = {}); (o[bone] = o[bone] || {})[e.ch.slice(i + 1)] = e; continue; }
         const m = e.kind === 'joint' ? joints : e.kind === 'face' ? faces : parts; let o = m.get(e.target); if (!o) m.set(e.target, o = {}); o[e.ch] = e;
       }
-      __animSend('faceAnim', faces, __faceSent); __animSend('boneAnim', bones, __boneSent);
+      __animSend('faceAnim', faces, __faceSent); __animSend('boneAnim', bones, __boneSent); __animSend('nodeAnim', nodes, __nodeSent);
       for (const id of Array.from(__animBase.keys())) if (!parts.has(id)) __animBase.delete(id);   // ya nadie la anima: queda en su última pose
       for (const [id, o] of parts) {
         let base = __animBase.get(id); if (!base) { const p = __getPart(id) || {}; base = {}; for (const c of __ANIM_PART) base[c] = Number(p[c]) || 0; __animBase.set(id, base); }
@@ -478,7 +485,7 @@ const ISOLATE_EXTRAS = String.raw`
     }
     function __advanceAnims(dt) {
       __animClock += dt;
-      if (!__animPlayers.length) { if (__animBase.size) __animBase.clear(); if (__faceSent.size) __animSend('faceAnim', new Map(), __faceSent); if (__boneSent.size) __animSend('boneAnim', new Map(), __boneSent); return; }
+      if (!__animPlayers.length) { if (__animBase.size) __animBase.clear(); if (__faceSent.size) __animSend('faceAnim', new Map(), __faceSent); if (__boneSent.size) __animSend('boneAnim', new Map(), __boneSent); if (__nodeSent.size) __animSend('nodeAnim', new Map(), __nodeSent); return; }
       const fired = [], finished = [];
       for (const h of __animPlayers.slice()) {
         if (h.dead || !h.player.playing) continue;   // una animación en pausa sigue mandando con su pose, pero no avanza

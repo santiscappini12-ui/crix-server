@@ -467,7 +467,7 @@ function log(t,d) { console.log(`[${new Date().toLocaleTimeString()}] ${t}:`, d)
 function normalizeRoomPart(id, source = {}) {
   const pos=source.position||{}, size=source.size||{};
   const number=(value,fallback=0,min=-1e9,max=1e9)=>{const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;};
-  const types=['Block','Sphere','Cylinder','Wedge','Andamio','Spawn','ImportedMesh'];
+  const types=['Block','Sphere','Cylinder','Wedge','Andamio','Spawn','ImportedMesh','Rig'];
   const materials=['SmoothPlastic','Plastic','Brick','Wood','WoodPlanks','Metal','DiamondPlate','Neon','Glass','Ice','Grass','Sand','Concrete','Rock','Marble','Cobblestone','Fabric'];
   const srcType=CrixNames.canonPartType(source.type), type=types.includes(srcType)?srcType:'Block';
   const part={
@@ -494,6 +494,7 @@ function normalizeRoomPart(id, source = {}) {
     const attrs={};for(const [k,v] of Object.entries(source.attributes).slice(0,32)){if(/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k)&&['string','number','boolean'].includes(typeof v))attrs[k]=typeof v==='string'?v.slice(0,200):v;}
     part.attributes=attrs;
   }
+  if(type==='Rig'&&/^rg_[a-z0-9]{3,40}$/.test(String(source.rigId||'')))part.rigId=String(source.rigId);
   if(type==='ImportedMesh'&&typeof source.meshData==='string')part.meshData=source.meshData;
   if(type==='ImportedMesh'&&typeof source.meshUV==='string')part.meshUV=source.meshUV;
   if(Array.isArray(source.decals))part.decals=(Array.isArray(source.decals)?source.decals.filter(x=>x&&/^tx_[a-z0-9]{3,40}$/.test(String(x.textureId))&&['front','back','left','right','top','bottom'].includes(x.face)).slice(0,6).map(x=>({textureId:String(x.textureId),face:x.face})):undefined);
@@ -625,6 +626,7 @@ function handleScriptRunnerMessage(message) {
     }
     const channel=gameChannel(room.mapId,room.instanceId);
     for(const key of keys.slice(0,64)){
+      if(diff.nodeAnim!==undefined){if(key[0]==='p')io.to(channel).emit('avatar_cmd',{target:key,diff,ts:Date.now()});continue;}   // poses de modelos: no se guardan (se reenvían cada 0,5 s)
       if(diff.move&&!(key[0]==='n'&&key[1]===':'))continue;   // mover solo vale para NPC (los jugadores se mueven con teleportPlayer)
       const state=room.avatars[key]||(room.avatars[key]={});CrixAvatar.mergeState(state,diff);
       if(JSON.stringify(state).length>24000){delete room.avatars[key];continue;}
@@ -1477,7 +1479,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-import3d.js','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crix-app-avatar.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-import3d.js','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crix-app-avatar.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-model3d.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/que-es-crix.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.

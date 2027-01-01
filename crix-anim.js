@@ -41,9 +41,9 @@
   const FACE_STEP = ['emotion', 'talk', 'tear', 'teeth'];                       // canales on/off o de índice: claves escalonadas
   const BONE_CHANNELS = ['rx', 'ry', 'rz', 'x', 'y', 'z', 'sx', 'sy', 'sz'];    // huesos del avatar (rotación en radianes, posición = desplazamiento)
   const faceSub = v => Object.prototype.hasOwnProperty.call(FACE_SUBS, v) ? v : 'Mouth';
-  const channelsOf = (kind, sub) => kind === 'face' ? FACE_SUBS[faceSub(sub)] : kind === 'bone' ? BONE_CHANNELS : CHANNELS;
+  const channelsOf = (kind, sub) => kind === 'face' ? FACE_SUBS[faceSub(sub)] : kind === 'bone' || kind === 'node' ? BONE_CHANNELS : CHANNELS;
   // Nombre del canal dentro del acumulador: los de la cara llevan el elemento delante («EyeL.close») para que cada uno tenga su propia prioridad.
-  const chKey = (tr, c) => tr.kind === 'face' ? tr.sub + '.' + c : c;
+  const chKey = (tr, c) => tr.kind === 'face' ? tr.sub + '.' + c : tr.kind === 'node' ? tr.sub + '\u0002' + c : c;
   const PRIORITIES = { Core: 0, Idle: 1, Movement: 2, Action: 3, Action2: 4, Action3: 5, Action4: 6 };
   const DEFAULT_PRIORITY = PRIORITIES.Action;
   const PRIORITY_NAMES = Object.keys(PRIORITIES);
@@ -117,9 +117,10 @@
   }
   const sanitizeEvents = ev => (Array.isArray(ev) ? ev : []).filter(e => e && Number.isFinite(Number(e.t))).map(e => { const o = { t: Math.max(0, Number(e.t)), name: sid(e.name, 'Evento') }; if (e.data !== undefined) o.data = e.data; return o; }).sort((a, b) => a.t - b.t);
   function sanitizeTrack(src) {
-    const kind = src && (src.kind === 'joint' || src.kind === 'face' || src.kind === 'bone') ? src.kind : 'part';
+    const kind = src && (src.kind === 'joint' || src.kind === 'face' || src.kind === 'bone' || src.kind === 'node') ? src.kind : 'part';
     const t = { target: sid(src && src.target, ''), kind, rel: kind === 'face' ? false : !!(src && src.rel), channels: {} };
     if (kind === 'face') t.sub = faceSub(src && src.sub);
+    if (kind === 'node') t.sub = sid(src && src.sub, '');   // hueso de un modelo con su propio esqueleto
     const ch = src && src.channels && typeof src.channels === 'object' ? src.channels : {};
     for (const c of channelsOf(kind, t.sub)) { const keys = sanitizeKeys(ch[c]); if (keys.length) t.channels[c] = keys; }
     return t;

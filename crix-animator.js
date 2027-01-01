@@ -40,8 +40,10 @@
   function rebuild() { if (!AN.cur) { AN.player = null; return; } AN.player = A.createPlayer(AN.cur, { library: lib() }); AN.player.seek(AN.t); }
   function applyValues(values) {
     const parts = {}, joints = {}, faces = {};
+    applyNodes(values);
     for (const k in values) {
       const e = values[k];
+      if (e.kind === 'node') continue;
       if (e.kind === 'bone') continue;   // los huesos del avatar solo se ven en el juego (la vista previa del editor no tiene avatar)
       if (e.kind === 'face') { (faces[e.target] = faces[e.target] || {})[e.ch] = [e.v, e.w, e.rd, e.add]; continue; }
       if (e.kind === 'joint') { const id = jointId(e.target); (joints[id] = joints[id] || {})[e.ch] = e; continue; }
@@ -59,10 +61,26 @@
     for (const name in faces) { const en = partEntry(name), av = en && en.mesh && en.mesh.userData.rigFace; if (!av || !window.CrixAvatar) continue; CrixAvatar.applyState(av, { faceAnim: faces[name] }); AN.faceDriven.add(av); now.add(av); }
     for (const av of Array.from(AN.faceDriven)) if (!now.has(av)) { try { CrixAvatar.applyState(av, { faceAnim: null }); } catch (_) { /* cara ya destruida */ } AN.faceDriven.delete(av); }
   }
+  // Huesos de los modelos con esqueleto propio.
+  const nodeDriven = new Set();
+  function applyNodes(values) {
+    if (!window.CrixModel3D) return;
+    const grouped = CrixModel3D.groupNodes(values), now = new Set();
+    for (const name in grouped) { const en = partEntry(name); if (en && en.mesh) { CrixModel3D.poseMesh(en.mesh, grouped[name]); now.add(en.mesh); nodeDriven.add(en.mesh); } }
+    for (const mesh of Array.from(nodeDriven)) if (!now.has(mesh)) { CrixModel3D.poseMesh(mesh, null); nodeDriven.delete(mesh); }
+  }
+  const rigParts = () => stParts.filter(e => e.data.type === 'Rig');
+  const nodeNames = en => { const m = en && en.mesh && en.mesh.userData.model3d; return m && m.inst ? [...m.inst.nodes.keys()] : []; };
+  // Animaciones que llegan con un modelo importado.
+  function add(list) {
+    const added = list.map(a => A.sanitize(a)); if (!added.length) return;
+    AN.list.push(...added); AN.cur = added[0]; AN.layer = 0; AN.track = -1; AN.sel = null; AN.t = 0; window.CrixAnimLib = AN.list; save();
+    if ($('cxan') && $('cxan').classList.contains('open')) { rebuild(); render(); }
+  }
   function scrub(t) { AN.t = Math.max(0, t); if (!AN.player) rebuild(); if (!AN.player) return; AN.player.seek(AN.t); AN.player.playing = false; applyValues(AN.player.sample()); updatePlayhead(); }
   function play() { if (!AN.cur) return; rebuild(); AN.player.seek(AN.t >= AN.player.length ? 0 : AN.t); AN.player.playing = true; AN.playing = true; AN.last = performance.now(); cancelAnimationFrame(AN.raf); AN.raf = requestAnimationFrame(loop); renderBar(); }
   function pause() { AN.playing = false; cancelAnimationFrame(AN.raf); if (AN.player) AN.player.playing = false; renderBar(); }
-  function stop() { pause(); AN.t = 0; applyFaces({}); if (window.CrixExt && CrixExt.animPoseEnd) CrixExt.animPoseEnd(); AN.base.clear(); updatePlayhead(); }
+  function stop() { pause(); AN.t = 0; applyNodes({}); applyFaces({}); if (window.CrixExt && CrixExt.animPoseEnd) CrixExt.animPoseEnd(); AN.base.clear(); updatePlayhead(); }
   function loop(now) {
     if (!AN.playing) return; const dt = Math.min(0.1, (now - AN.last) / 1000); AN.last = now;
     const r = AN.player.update(dt); AN.t = AN.player.time; applyValues(r.values); updatePlayhead();
@@ -86,7 +104,16 @@
   function dupAnim() { if (!AN.cur) return; const c = A.sanitize(JSON.parse(JSON.stringify(AN.cur))); c.id = newId(); c.name += ' copia'; AN.list.push(c); AN.cur = c; rebuild(); save(); render(); }
   function delAnim() { if (!AN.cur || !confirm('¿Borrar «' + AN.cur.name + '»?')) return; stop(); AN.list = AN.list.filter(a => a !== AN.cur); AN.cur = AN.list[0] || null; AN.sel = null; rebuild(); save(); render(); }
   function addLayer() { AN.cur.layers.push({ name: 'Capa ' + (AN.cur.layers.length + 1), priority: AN.cur.layers.length ? AN.cur.layers[AN.cur.layers.length - 1].priority : A.DEFAULT_PRIORITY, tracks: [], clips: [], events: [] }); AN.layer = AN.cur.layers.length - 1; touch(); }
+  function addNodeTrack() {
+    const rigs = rigParts(); if (!rigs.length) { toast('Importá un modelo con huesos (Importar 3D)'); return; }
+    const part = rigs.length === 1 ? rigs[0].data.name : prompt('Modelo:\n' + rigs.map(e => e.data.name).join(', '), rigs[0].data.name);
+    const en = rigs.find(e => e.data.name === part); if (!en) return;
+    const names = nodeNames(en); if (!names.length) { toast('El modelo todavía se está cargando'); return; }
+    const bone = prompt('Hueso de «' + part + '» a animar:\n' + names.slice(0, 80).join(', ') + (names.length > 80 ? '…' : ''), names[0]); if (!bone || !names.includes(bone)) return;
+    layerOf().tracks.push({ target: part, kind: 'node', sub: bone, rel: false, channels: {} }); AN.track = layerOf().tracks.length - 1; touch();
+  }
   function addTrack(kind) {
+    if (kind === 'node') return addNodeTrack();
     const names = targetNames()[kind]; const free = kind === 'face' || kind === 'bone';   // cara/hueso también valen para avatares de jugadores y NPC (no hace falta que estén en el mapa)
     if (!names.length && !free) { toast(kind === 'joint' ? 'No hay uniones: elegí un Model arriba' : 'No hay objetos'); return; }
     const pick = prompt((kind === 'joint' ? 'Unión' : kind === 'face' ? 'Pieza Head o avatar de la cara' : kind === 'bone' ? 'Hueso del avatar' : 'Objeto') + ' a animar:\n' + names.slice(0, 60).join(', ') + (names.length > 60 ? '…' : ''), names[0] || (kind === 'face' ? 'Head' : '')); if (!pick) return;
@@ -95,7 +122,7 @@
   }
   function addChannel(trIdx, ch) {
     const l = layerOf(), tr = l.tracks[trIdx]; if (!tr || tr.channels[ch]) return;
-    let v = 0; if (tr.kind === 'face') v = A.FACE_DEFAULTS[ch] || 0; else if (tr.kind === 'part') { const e = partEntry(tr.target); if (e && !tr.rel) v = Number(e.data[ch]) || (ch.startsWith('s') ? 1 : 0); } else if (ch.startsWith('s')) v = 1;
+    let v = 0; if (tr.kind === 'node') { const en = partEntry(tr.target), m = en && en.mesh.userData.model3d, n = m && m.inst && m.inst.nodes.get(tr.sub); if (n) v = ch[0] === 'r' ? n.e[ch[1]] : ch.length === 1 ? n.p[ch] : n.s[ch[1]]; } else if (tr.kind === 'face') v = A.FACE_DEFAULTS[ch] || 0; else if (tr.kind === 'part') { const e = partEntry(tr.target); if (e && !tr.rel) v = Number(e.data[ch]) || (ch.startsWith('s') ? 1 : 0); } else if (ch.startsWith('s')) v = 1;
     addKeyAt(AN.layer, trIdx, ch, snap(AN.t), v); touch();
   }
   function recordPose() {
@@ -158,8 +185,8 @@
         + l.events.map((e, i) => `<div class="ev ${AN.sel && AN.sel.k === 'lev' && AN.sel.l === li && AN.sel.i === i ? 's' : ''}" data-ev="lev:${li}:${i}" style="left:${X(e.t)}px">${esc(e.name)}</div>`).join('')
         + l.clips.map((c, i) => `<div class="clip ${AN.sel && AN.sel.k === 'clip' && AN.sel.l === li && AN.sel.i === i ? 's' : ''}" data-clip="${li}:${i}" style="left:${X(c.start)}px;width:${Math.max(24, X((c.length || ((AN.list.find(s => s.id === c.symbol) ? A.animLength(AN.list.find(s => s.id === c.symbol), lib()) : 1) / Math.abs(c.speed || 1)))))}px">◆ ${esc((AN.list.find(s => s.id === c.symbol) || {}).name || c.symbol)}</div>`).join('') + '</div></div>';
       l.tracks.forEach((tr, ti) => {
-        h += `<div class="row ${li === AN.layer && ti === AN.track ? 'sel' : ''}"><div class="lab" data-track="${li}:${ti}">${tr.kind === 'joint' ? '🔗' : tr.kind === 'face' ? '😀' : tr.kind === 'bone' ? '🦴' : '🧊'} ${esc(tr.target)}${tr.kind === 'face' ? ' · ' + esc(tr.sub) : ''}${tr.rel ? ' <small>rel</small>' : ''}</div><div class="lane" style="width:${lw()}px"></div></div>`;
-        for (const ch of Object.keys(tr.channels)) {
+        h += `<div class="row ${li === AN.layer && ti === AN.track ? 'sel' : ''}"><div class="lab" data-track="${li}:${ti}">${tr.kind === 'joint' ? '🔗' : tr.kind === 'face' ? '😀' : tr.kind === 'bone' || tr.kind === 'node' ? '🦴' : '🧊'} ${esc(tr.target)}${tr.kind === 'face' || tr.kind === 'node' ? ' · ' + esc(tr.sub) : ''}${tr.rel ? ' <small>rel</small>' : ''}</div><div class="lane" style="width:${lw()}px"></div></div>`;
+        for (const ch of Object.keys(tr.kind === 'node' && !(li === AN.layer && ti === AN.track) ? {} : tr.channels)) {
           h += `<div class="row"><div class="lab" style="padding-left:24px">${ch}</div><div class="lane" data-chlane="${li}:${ti}:${ch}" style="width:${lw()}px">` + tr.channels[ch].map((k, i) => `<div class="k ${AN.sel && AN.sel.k === 'key' && AN.sel.l === li && AN.sel.tr === ti && AN.sel.ch === ch && AN.sel.i === i ? 's' : ''}" data-key="${li}:${ti}:${ch}:${i}" style="left:${X(k.t)}px" title="${ch === 'emotion' ? esc(A.FACE_EMOTIONS[Math.max(0, Math.min(A.FACE_EMOTIONS.length - 1, Math.round(k.v)))]) : toUi(ch, k.v)} · ${k.ease}"></div>`).join('') + '</div></div>';
         }
       });
@@ -178,9 +205,9 @@
       <label>Peso <input class="small" type="number" step="0.1" data-lf="weight" value="${l.weight}"></label><label>Velocidad <input class="small" type="number" step="0.1" data-lf="speed" value="${l.speed}"></label>
       <label>Modo <select data-lf="mode"><option value="override" ${l.mode === 'override' ? 'selected' : ''}>Reemplaza</option><option value="additive" ${l.mode === 'additive' ? 'selected' : ''}>Suma</option></select></label>
       <label><input type="checkbox" data-lf="enabled" ${l.enabled ? 'checked' : ''}>Activa</label>
-      <div style="display:flex;gap:4px;flex-wrap:wrap"><button data-a="addlayer">＋ Capa</button><button data-a="dellayer">🗑 Capa</button><button data-a="addtrack:part">＋ Objeto</button><button data-a="addtrack:joint">＋ Unión</button><button data-a="addtrack:face" title="Un elemento de la cara: boca, cada ojo, cada ceja o expresión">＋ Cara</button><button data-a="addtrack:bone" title="Un hueso del avatar de un jugador o NPC">＋ Hueso</button><button data-a="addclip">＋ Símbolo</button><button data-a="addaev">＋ Evento anim.</button><button data-a="addlev">＋ Evento capa</button></div>`;
+      <div style="display:flex;gap:4px;flex-wrap:wrap"><button data-a="addlayer">＋ Capa</button><button data-a="dellayer">🗑 Capa</button><button data-a="addtrack:part">＋ Objeto</button><button data-a="addtrack:joint">＋ Unión</button><button data-a="addtrack:face" title="Un elemento de la cara: boca, cada ojo, cada ceja o expresión">＋ Cara</button><button data-a="addtrack:bone" title="Un hueso del avatar de un jugador o NPC">＋ Hueso</button><button data-a="addtrack:node" title="Un hueso de un modelo importado con huesos">＋ Hueso de modelo</button><button data-a="addclip">＋ Símbolo</button><button data-a="addaev">＋ Evento anim.</button><button data-a="addlev">＋ Evento capa</button></div>`;
       const tr = l.tracks[AN.track];
-      if (tr) h += `<h4>Pista «${esc(tr.target)}${tr.kind === 'face' ? ' · ' + esc(tr.sub) : ''}»</h4>${tr.kind === 'face' ? '' : `<label><input type="checkbox" data-tf="rel" ${tr.rel ? 'checked' : ''}>Relativa a la pose inicial</label>`}<label>Agregar canal <select data-a="addch"><option value="">…</option>${A.channelsOf(tr.kind, tr.sub).filter(c => !tr.channels[c] && (tr.kind === 'face' || tr.kind === 'bone' ? true : tr.kind === 'part' ? c !== 'angle' : !c.startsWith('s') && c !== 'transparent')).map(c => `<option>${c}</option>`).join('')}</select></label><button data-a="deltrack">🗑 Pista</button>`;
+      if (tr) h += `<h4>Pista «${esc(tr.target)}${tr.kind === 'face' || tr.kind === 'node' ? ' · ' + esc(tr.sub) : ''}»</h4>${tr.kind === 'face' ? '' : `<label><input type="checkbox" data-tf="rel" ${tr.rel ? 'checked' : ''}>Relativa a la pose inicial</label>`}<label>Agregar canal <select data-a="addch"><option value="">…</option>${A.channelsOf(tr.kind, tr.sub).filter(c => !tr.channels[c] && (tr.kind === 'face' || tr.kind === 'bone' || tr.kind === 'node' ? true : tr.kind === 'part' ? c !== 'angle' : !c.startsWith('s') && c !== 'transparent')).map(c => `<option>${c}</option>`).join('')}</select></label><button data-a="deltrack">🗑 Pista</button>`;
     }
     const o = selObj(), s = AN.sel;
     if (o && s.k === 'key') h += `<h4>Fotograma clave</h4><label>Tiempo (s) <input class="small" type="number" step="0.01" data-of="t" value="${o.t}"></label><label>Valor ${ROT.includes(s.ch) ? '(°)' : ''} ${s.ch === 'emotion' ? `<select data-of="v">${A.FACE_EMOTIONS.map((n, i) => `<option value="${i}" ${i === Math.round(o.v) ? 'selected' : ''}>${n}</option>`).join('')}</select>` : `<input class="small" type="number" step="0.1" data-of="v" value="${toUi(s.ch, o.v)}">`}</label>
@@ -260,6 +287,6 @@
     const b = document.createElement('button'); b.className = 'st-btn'; b.id = 'cx-anim-btn'; b.innerHTML = '🎞 Animador'; b.title = 'Animaciones con capas, fotogramas clave, eventos y símbolos'; b.onclick = open; ref.after(b);
   }
   function init() { hooks(); let n = 0; const t = setInterval(() => { addButton(); if ($('cx-anim-btn') || ++n > 40) clearInterval(t); }, 250); }
-  window.CrixAnimator = { open, list: () => AN.list };
+  window.CrixAnimator = { open, add, list: () => AN.list };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

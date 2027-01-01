@@ -69,7 +69,7 @@
 
   const INSTANCE_PROPS = {
     Folder: [nameProp],
-    Model: [nameProp, { k: 'primaryPart', label: 'PrimaryPart', t: 'part', group: 'Model', hint: 'Pieza de referencia del modelo' }],
+    Model: [nameProp, { k: 'primaryPart', label: 'PrimaryPart', t: 'part', group: 'Model', hint: 'Pieza de referencia del modelo' }, { k: 'showAccessories', label: 'Accesorios de cada jugador', t: 'bool', def: true, group: 'StarterCharacter', hint: 'Si es StarterCharacter: cada jugador lleva puestos sus accesorios sobre este personaje' }, { k: 'facing', label: 'Giro (°)', t: 'num', min: -180, max: 360, step: 90, def: 0, group: 'StarterCharacter', hint: 'Si el personaje camina de costado o de espaldas' }, ...['animIdle', 'animWalk', 'animRun', 'animJump', 'animFall'].map(k => ({ k, t: 'str', max: 80, hidden: true }))],
     Cuerpo: [nameProp, { k: 'displayName', label: 'DisplayName', t: 'str', max: 40, group: 'Cuerpo' }, { k: 'health', label: 'Health', t: 'num', min: 0, step: 1, def: 100, group: 'Cuerpo' }, { k: 'maxHealth', label: 'MaxHealth', t: 'num', min: 0, step: 1, def: 100, group: 'Cuerpo' }, { k: 'walkSpeed', label: 'WalkSpeed', t: 'num', min: 0, step: 1, def: 16, group: 'Cuerpo' }, { k: 'jumpPower', label: 'JumpPower', t: 'num', min: 0, step: 1, def: 50, group: 'Cuerpo' }, { k: 'hipHeight', label: 'HipHeight', t: 'num', min: 0, step: 0.1, def: 2, group: 'Cuerpo' }],
     Attachment: [nameProp, { k: 'x', label: 'Position X', t: 'num', step: 0.25, def: 0, group: 'Attachment' }, { k: 'y', label: 'Position Y', t: 'num', step: 0.25, def: 0, group: 'Attachment' }, { k: 'z', label: 'Position Z', t: 'num', step: 0.25, def: 0, group: 'Attachment' }],
     PointLight: lightProps(false),
@@ -251,19 +251,26 @@
   const isRigFacePiece = d => !!d && !!d.parent && !d.avatarMesh && (d.name === 'EyeL' || d.name === 'EyeR' || d.name === 'Teeth') && String(d.color).toLowerCase() === '#1b1f2a';
   // ── Almacenes (no se ven ni chocan en la partida) y StarterCharacter hecho con piezas ──
   const HIDDEN_SERVICES = ['AlmacenCompartido', 'AlmacenServidor'];
+  // StarterPlayer (o ScriptsJugador) guarda el personaje: sus objetos tampoco están en el mundo. Los scripts de ahí sí se ejecutan.
+  const STARTER_SERVICES = ['StarterPlayer', 'ScriptsJugador'];
   function serviceOf(item, instances) {           // almacén que contiene al objeto (directo o dentro de Folders/Models), o ''
+    const isScript = !!item && item.code !== undefined;
     const byId = new Map((instances || []).map(i => [i.id, i])), seen = new Set();
-    for (let p = item && item.parent; p && !seen.has(p); p = byId.get(p) && byId.get(p).parent) { if (HIDDEN_SERVICES.includes(p)) return p; seen.add(p); }
+    for (let p = item && item.parent; p && !seen.has(p); p = byId.get(p) && byId.get(p).parent) { if (HIDDEN_SERVICES.includes(p) || (!isScript && STARTER_SERVICES.includes(p))) return p; seen.add(p); }
     return '';
   }
   function inside(item, groupId, byId) { const seen = new Set(); for (let p = item && item.parent; p && !seen.has(p); p = byId.get(p) && byId.get(p).parent) { if (p === groupId) return true; seen.add(p); } return false; }
   // Un Model llamado StarterCharacter (o PersonajeInicial) que tenga un Cuerpo. No se exige ninguna pieza concreta.
-  function starterModel(instances) {
-    const list = instances || [];
-    return list.find(m => m.class === 'Model' && /^(starter ?character|personaje ?inicial)$/i.test(String(m.name || '').trim()) && list.some(c => (c.class === 'Cuerpo' || c.class === 'Humanoid') && c.parent === m.id)) || null;
+  function starterModel(instances, parts) {
+    const list = instances || [], byId = new Map(list.map(i => [i.id, i]));
+    const inStarter = m => STARTER_SERVICES.includes(serviceOf({ parent: m.parent }, list));
+    // Un modelo con huesos (pieza Rig) en el Mundo es un modelo más: solo pasa a ser el personaje al meterlo en StarterPlayer.
+    const rigInWorld = m => !inStarter(m) && (parts || []).some(p => p && p.type === 'Rig' && inside(p, m.id, byId));
+    const ordered = list.filter(m => m.class === 'Model').sort((a, b) => inStarter(b) - inStarter(a));
+    return ordered.find(m => !rigInWorld(m) && /^(starter ?character|personaje ?inicial)$/i.test(String(m.name || '').trim()) && list.some(c => (c.class === 'Cuerpo' || c.class === 'Humanoid') && c.parent === m.id)) || null;
   }
   function splitWorld(parts, instances) {
-    const list = instances || [], byId = new Map(list.map(i => [i.id, i])), model = starterModel(list), world = [], stored = [], starter = [];
+    const list = instances || [], byId = new Map(list.map(i => [i.id, i])), model = starterModel(list, parts), world = [], stored = [], starter = [];
     for (const p of parts || []) {
       if (!p) continue;
       const service = serviceOf(p, list);
@@ -276,5 +283,5 @@
     return { world, stored, starter, model };
   }
 
-  return { HIDDEN_SERVICES, serviceOf, starterModel, splitWorld, isRigFacePiece, rigSpec, playerModelInfo, playerJointCommand, migrateLegacyNpcs, buildModelsInfo, MATERIALS, SHAPES, PART_PROPS, JOINT_PROPS, INSTANCE_PROPS, EMITTER_PRESETS, CATALOG, ICONS, isJoint, instanceDefaults, sanitizeInstance, buildHumanoidRig, humanoidAttributes };
+  return { HIDDEN_SERVICES, STARTER_SERVICES, serviceOf, starterModel, splitWorld, isRigFacePiece, rigSpec, playerModelInfo, playerJointCommand, migrateLegacyNpcs, buildModelsInfo, MATERIALS, SHAPES, PART_PROPS, JOINT_PROPS, INSTANCE_PROPS, EMITTER_PRESETS, CATALOG, ICONS, isJoint, instanceDefaults, sanitizeInstance, buildHumanoidRig, humanoidAttributes };
 });
