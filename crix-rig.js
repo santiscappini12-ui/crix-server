@@ -121,13 +121,14 @@
     let e = CACHE[id];
     if (!e) {
       e = CACHE[id] = { state: 'loading', data: null, cbs: [], url };
-      fetchBuf(url).then(parseBuffer).then(g => { e.data = prepare(g, cfg); e.state = 'ready'; }).catch(err => { console.warn('[CrixRig] no se pudo cargar el modelo', id, err); e.state = 'failed'; })
+      fetchBuf(url).then(parseBuffer).then(g => { e.data = prepare(g, cfg); e.state = 'ready'; }).catch(err => { console.warn('[CrixRig] no se pudo cargar el modelo', id, err); e.state = 'failed'; report('No se pudo cargar el modelo 3D: ' + (err && err.message || err)); delete CACHE[id]; })
         .then(() => { for (const f of e.cbs.splice(0)) { try { f(e.state === 'ready' ? e.data : null); } catch (_) { /* ajeno */ } } });
     }
     if (cb) { if (e.state === 'loading') e.cbs.push(cb); else cb(e.state === 'ready' ? e.data : null); }
     return e;
   }
   function forget(id) { delete CACHE[id]; }
+  function report(msg) { try { if (typeof global.showToast === 'function') global.showToast(msg); } catch (_) { /* sin interfaz */ } }
 
   // ───────────────────────── instancia por avatar ─────────────────────────
   // Copia de un modelo con piel (SkeletonUtils.clone)
@@ -286,7 +287,9 @@
     ensure(cfg.rigId + '|' + (cfg.v || ''), cfg.url, cfg, data => {
       if (av.disposed || av.rigCfg !== cfg) return;
       if (!data) { if (done) done(false); return; }
-      const ok = attach(av, Object.assign({}, data, { cfg: cfg, mapping: Object.assign({}, data.mapping, cfg.map || {}) }));
+      let ok = false;
+      try { ok = attach(av, Object.assign({}, data, { cfg: cfg, mapping: Object.assign({}, data.mapping, cfg.map || {}) })); }
+      catch (err) { console.warn('[CrixRig] no se pudo armar el modelo', cfg.rigId, err); report('No se pudo armar el modelo 3D: ' + (err && err.message || err)); }
       if (done) done(ok);
     });
   }

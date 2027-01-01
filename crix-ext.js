@@ -372,7 +372,8 @@
     wrap('stuDelete', (orig, a, t) => { const e = typeof selPart !== 'undefined' && selPart; const id = e && e.data.id; const r = orig.apply(t, a); if (id) { S.joints = S.joints.filter(j => j.part0 !== id && j.part1 !== id); S.instances = S.instances.filter(i => i.parent !== id); rebuildEditorFx(); refreshExplorer(); } return r; });
     wrap('makeMesh', (orig, a, t) => { const m = orig.apply(t, a); try { applyLook(m, a[0] || {}); } catch (_) { /* material sin specular */ } return m; });
     wrap('stuTest', (orig, a, t) => { if (S.preview) stopPreview(true); const d = J.diagnose(S.joints, partsDict()); d.forEach(x => log('warn', 'Uniones', x)); return orig.apply(t, a); });
-    window.spawnNpc = function () { spawnRig('Personaje'); };
+    const spawnWithAvatar = window.spawnNpc;
+    window.spawnNpc = function (id, player) { if (player && typeof spawnWithAvatar === 'function') return spawnWithAvatar(id, player); spawnRig('Personaje'); };
     window.openNpcPanel = function () {
       const grid = document.getElementById('npc-grid'); if (!grid) return;
       grid.innerHTML = '<div class="npc-card" onclick="spawnNpc()" style="grid-column:1/-1"><div class="npc-icon">🧍</div><div class="npc-name">Personaje</div><div class="npc-type">Model · piezas del avatar · Articulacion · Cuerpo</div></div>';

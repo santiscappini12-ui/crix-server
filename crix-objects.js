@@ -231,10 +231,12 @@
   // Determinista: los ids salen del id viejo, así editor, cliente y servidor generan lo mismo.
   function migrateLegacyNpcs(map) {
     const src = map && Array.isArray(map.parts) ? map.parts : [];
-    if (!src.some(p => p && p.isNPC)) return { parts: src, joints: (map && map.joints) || [], instances: (map && map.instances) || [], converted: 0 };
+    // Los NPC con modelo importado (rigId) o con el avatar de un jugador (keepLook) se dejan como están: convertirlos borraba su aspecto.
+    const legacy = p => !!(p && p.isNPC && !p.rigId && !p.keepLook);
+    if (!src.some(legacy)) return { parts: src, joints: (map && map.joints) || [], instances: (map && map.instances) || [], converted: 0 };
     const parts = [], joints = [], instances = []; let converted = 0;
     for (const p of src) {
-      if (!p || !p.isNPC) { parts.push(p); continue; }
+      if (!legacy(p)) { parts.push(p); continue; }
       converted++;
       const rig = buildHumanoidRig({ id: String(p.id || 'npc' + converted).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), name: p.name || 'NPC', x: num(p.x), y: num(p.y) + 2, z: num(p.z), ry: num(p.ry), anchored: p.anchored === true });
       const hp = Math.max(0, num(p.maxHp, num(p.hp, 100)));
