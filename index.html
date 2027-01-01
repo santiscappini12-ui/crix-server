@@ -2282,13 +2282,58 @@ async function openGameCode(mapId) {
   try { if (DB.get('token')) url += '?k=' + encodeURIComponent((await apiRequest('/api/map/' + encodeURIComponent(mapId) + '/code-ticket', { method: 'POST' })).k); } catch (e) { if (e.payload?.code === 'AGE_REQUIRED') { if (w) w.close(); return; } }
   if (w) w.location.href = url; else location.href = url;
 }
+// fetch no avisa cuánto se subió: para la barra de publicación se usa XMLHttpRequest (misma forma de respuesta).
+function _xhrUpload(url, init, onUpload) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(); xhr.open(init.method, url);
+    for (const [k, v] of Object.entries(init.headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = e => { if (e.lengthComputable && e.total) onUpload(e.loaded / e.total); };
+    xhr.upload.onload = () => onUpload(1);
+    xhr.onload = () => resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, json: async () => JSON.parse(xhr.responseText) });
+    xhr.onerror = xhr.onabort = () => reject(new Error('Sin conexión con el servidor'));
+    xhr.send(init.body);
+  });
+}
+// ── Barra de publicación ──
+const PUB_UPLOAD = {};   // id del juego → a quién avisar cuánto se subió
+function pubProgress(title) {
+  document.getElementById('pub-prog')?.remove();
+  const box = document.createElement('div'); box.id = 'pub-prog'; box.setAttribute('role', 'status');
+  box.style.cssText = 'position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(360px,92vw);z-index:100000;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:13px';
+  box.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;margin-bottom:8px"><span></span><b></b></div><div role="progressbar" aria-valuemin="0" aria-valuemax="100" style="height:10px;border-radius:6px;background:var(--bg3);overflow:hidden"><div style="height:100%;width:0;background:#2f80ff;transition:width .25s"></div></div>';
+  document.body.appendChild(box);
+  const label = box.querySelector('span'), num = box.querySelector('b'), track = box.querySelector('[role="progressbar"]'), fill = track.firstChild;
+  let pct = 0;
+  const set = (value, text) => { pct = Math.max(pct, Math.min(100, Math.round(value))); fill.style.width = pct + '%'; num.textContent = pct + ' %'; track.setAttribute('aria-valuenow', pct); if (text) label.textContent = text; };
+  set(0, title);
+  return {
+    set,
+    done(text) { set(100, text); fill.style.background = '#22c55e'; setTimeout(() => box.remove(), 2500); },
+    fail(text) { label.textContent = text; fill.style.background = '#ef4444'; setTimeout(() => box.remove(), 6000); },
+  };
+}
+// Texturas que todavía no están en el servidor: se suben de a 4 antes de dar el juego por publicado.
+async function pubPushTextures(mapId, bar) {
+  if (mapId !== stMapId) return;
+  const pending = () => { const m = getMaps()[mapId]; return Object.entries(stTexData).filter(([id]) => !(m && m.textureIds || []).includes(id)); };
+  const total = pending().length;
+  for (let list = pending(), done = 0; list.length; list = pending()) {
+    const batch = list.slice(0, 4), base = 90 + 9 * done / total, step = 9 * batch.length / total;
+    bar.set(base, 'Subiendo texturas (' + done + ' de ' + total + ')…');
+    const r = await apiRequest('/api/maps/' + encodeURIComponent(mapId) + '/textures', { method: 'POST', body: { textures: Object.fromEntries(batch) }, onUpload: f => bar.set(base + step * f) });
+    const cur = getMaps(); if (cur[mapId]) { cur[mapId].textureIds = r.textureIds; DB.set('maps', cur); }
+    if (batch.some(([id]) => !r.textureIds.includes(id))) throw new Error('el servidor no aceptó una textura');
+    done += batch.length;
+  }
+}
+async function pubStep(bar, value, text) { bar.set(value, text); await new Promise(r => setTimeout(r, 40)); }
 async function apiRequest(url, options = {}) {
   const headers = { ...(options.headers || {}) };
   const token = options.token !== undefined ? options.token : DB.get('token');
   if (token) headers.Authorization = 'Bearer ' + token;
   const init = { method: options.method || 'GET', headers };
   if (options.body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(options.body); }
-  const response = await fetch(url, init);
+  const response = options.onUpload ? await _xhrUpload(url, init, options.onUpload) : await fetch(url, init);
   let data = {};
   try { data = await response.json(); } catch {}
   if (response.status === 451 || data.code === 'REGION_BLOCKED') { try { crixShowRegionBlocked(data); } catch (_) {} }
@@ -2766,7 +2811,7 @@ async function uploadMapWithRetry(id) {
     const map = getMaps()[id];   // siempre la versión más reciente
     if (!map || map.partial || !teamCanEdit(map) || pendingMapDeletes().includes(id)) { UNSYNCED_MAPS.delete(id); return { ok:true, skipped:true }; }
     try {
-      const r = await apiRequest('/api/maps', { method:'POST', body: force ? { ...map, force:true } : map });
+      const r = await apiRequest('/api/maps', { method:'POST', body: force ? { ...map, force:true } : map, onUpload: PUB_UPLOAD[id] });
       if (r && r.rev) { const ms = getMaps(); if (ms[id]) { ms[id].rev = r.rev; DB.set('maps', ms); } }   // la revisión nueva la fija el servidor
       if (r && r.voiceBlocked) { const ms = getMaps(); if (ms[id] && ms[id].voiceChat) { ms[id].voiceChat = false; DB.set('maps', ms); } }   // el servidor apagó la voz (juego «Para niños»): la copia local lo refleja
       UNSYNCED_MAPS.delete(id); return { ok:true, id, voiceBlocked:(r && r.voiceBlocked) || undefined };
@@ -5236,11 +5281,14 @@ function floatsToB64(list) {
 }
 async function importObjModel(event) {
   const input = event.target, files = Array.from(input.files || []); input.value = ''; if (!files.length) return;
+  const bar = pubProgress('Importando el modelo…');
   try {
+    await pubStep(bar, 5, 'Leyendo el modelo…');
     const { scene, name } = await CrixImport3D.load(files), groups = new Map(), v = new THREE.Vector3(), t = new THREE.Vector2();
     // Con huesos: no se puede convertir en piezas sueltas (se perdería el esqueleto); se sube como modelo articulado y se coloca.
     let rigged = false; scene.traverse(o => { if (o.isSkinnedMesh || o.isBone) rigged = true; });
-    if (rigged && window.CrixModel3D) { showToast('🦴 Importando modelo con huesos…'); await CrixModel3D.importRig(files); return; }
+    if (rigged && window.CrixModel3D) { showToast('🦴 Importando modelo con huesos…'); await CrixModel3D.importRig(files, bar); return; }
+    await pubStep(bar, 40, 'Preparando las piezas…');
     const mins = [Infinity, Infinity, Infinity], maxs = [-Infinity, -Infinity, -Infinity];
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
@@ -5263,6 +5311,7 @@ async function importObjModel(event) {
     const extent = Math.max(...maxs.map((m, a) => m - mins[a]));
     if (!groups.size || !(extent > 0)) throw new Error('El modelo no contiene caras');
     const base = name.replace(/\.[^.]+$/, '').slice(0, 70) || 'Modelo 3D';
+    await pubStep(bar, 70, 'Creando el modelo…');
     recordStudioHistory(); let entry, num = 0;
     for (const gr of groups.values()) {
       if (gr.pos.length < 9) continue;
@@ -5273,7 +5322,8 @@ async function importObjModel(event) {
       entry = addPartMesh(data);
     }
     refreshExplorer(); selectPart(entry); updateStStatus(); showToast('🧩 Modelo 3D importado (' + num + ' pieza' + (num === 1 ? '' : 's') + ')');
-  } catch (err) { showToast(err.message || 'No se pudo importar el modelo'); }
+    bar.done('¡Modelo importado!');
+  } catch (err) { bar.fail('No se pudo importar'); showToast(err.message || 'No se pudo importar el modelo'); }
 }
 function stuAdd(type) {
   const scriptTypes = ['Script','ScriptCliente','Modulo'];
@@ -5546,10 +5596,18 @@ async function confirmPublish() {
   // Ícono del acceso directo: el que eligió el creador; si no eligió ninguno, la miniatura recortada cuadrada.
   if (pubIconData) m.icon = pubIconData;
   else if (!m.icon && !m.hasIcon && m.thumb && ![1, 3].includes(m.thumbLevel)) { const auto = await squareIconFromDataUrl(m.thumb); if (auto) m.icon = auto; }
-  setMaps(maps); closeModal('mo-publish');
-  if (!ME || !DB.get('token')) { showToast('⚠️ Iniciá sesión para que el juego se publique para todos'); return; }
-  showToast('⏳ Subiendo al servidor…');
-  const r = await (MAP_UPLOADS[pubMapId] || queueMapUpload(pubMapId));
+  closeModal('mo-publish');
+  if (!ME || !DB.get('token')) { setMaps(maps); showToast('⚠️ Iniciá sesión para que el juego se publique para todos'); return; }
+  const id = pubMapId, bar = pubProgress('Preparando la publicación…');
+  PUB_UPLOAD[id] = f => bar.set(5 + 80 * f, f < 1 ? 'Publicando…' : 'El servidor está guardando…');
+  let r;
+  try {
+    setMaps(maps); bar.set(5, 'Publicando…');
+    r = await (MAP_UPLOADS[id] || queueMapUpload(id));
+    if (r && r.ok) { bar.set(90); await pubPushTextures(r.id || id, bar); }
+  } catch (err) { r = { ok:false, err:(err && err.message) || 'sin conexión' }; }
+  delete PUB_UPLOAD[id];
+  if (r && r.ok) bar.done('¡Publicación completa!'); else bar.fail('No se pudo publicar');
   if (r && r.ok && r.voiceBlocked) showToast('🎙️ Se guardó, pero el chat de voz NO se activó: los juegos «Para niños» no pueden tenerlo.', 6000);
   else if (r && r.ok) showToast(!isOwnerPub ? '🚀 Cambios publicados y guardados en el proyecto del equipo' : (privacy === 'public' ? '🚀 ¡Publicado para todos!' : '✅ Guardado en el servidor'));
   else showToast('⚠️ No se pudo publicar: ' + ((r && r.err) || 'sin conexión') + '. Se reintenta solo.');

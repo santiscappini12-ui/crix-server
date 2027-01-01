@@ -353,7 +353,9 @@
     let f;
     if (!ME || !DB.get('token')) { toast('Iniciá sesión para importar modelos'); return; }
     RUI.busy = true; RUI.msg = 'Leyendo el modelo…'; refresh();
+    const bar = pubProgress('Importando el modelo…');
     try {
+      await pubStep(bar, 5, 'Leyendo el modelo…');
       f = await CrixImport3D.toGLB(files);
       const info = await CrixRig.analyze(await f.arrayBuffer());
       if (!info.ok) throw new Error(info.err || 'El modelo no tiene un esqueleto humanoide reconocible');
@@ -361,13 +363,14 @@
       const rid = 'rg_' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
       stuSave(); const maps = getMaps(); await apiRequest('/api/maps', { method: 'POST', body: maps[stMapId] });   // el juego tiene que existir en el servidor
       const name = f.name.replace(/\.glb$/i, '').slice(0, 60) || 'Personaje';
-      const r = await putRig(stMapId, rid, f, name, p => { RUI.msg = 'Subiendo ' + p + ' %'; const el = document.getElementById('rig-status'); if (el) el.textContent = RUI.msg; });
+      const r = await putRig(stMapId, rid, f, name, p => { bar.set(35 + p * 0.55, p < 100 ? 'Subiendo el modelo…' : 'El servidor lo está guardando…'); RUI.msg = 'Subiendo ' + p + ' %'; const el = document.getElementById('rig-status'); if (el) el.textContent = RUI.msg; });
       const cur = getMaps(); if (cur[stMapId]) { cur[stMapId].rigs = r.rigs; DB.set('maps', cur); }
       RUI.info[rid] = info;
       if (!place) stSettings.starterCharacter = Object.assign({ force: true, yaw: 0 }, stSettings.starterCharacter || {}, { rigId: rid });
       RUI.msg = '✔ ' + name + ': ' + Object.keys(info.mapping).length + '/25 huesos reconocidos' + (info.clips.length ? ' · ' + info.clips.length + ' animación(es)' : '');
       if (place) { window.crxRigPlace(rid); stuSave(true); } else toast('Modelo importado. Guardá con 💾 para aplicarlo al juego.');
-    } catch (e) { RUI.msg = '✖ ' + e.message; toast(e.message); }
+      bar.done('¡Modelo importado!');
+    } catch (e) { bar.fail('No se pudo importar'); RUI.msg = '✖ ' + e.message; toast(e.message); }
     RUI.busy = false; if (!place) refresh();
   };
   // Botón «Sumar animaciones»: agrega archivos de animación a un modelo que ya está subido.
@@ -375,13 +378,16 @@
     const files = Array.from(input.files || []); input.value = '';
     const meta = (mapRec().rigs || {})[rid]; if (!files.length || !meta || RUI.busy) return;
     if (!ME || !DB.get('token')) { toast('Iniciá sesión para sumar animaciones'); return; }
-    RUI.busy = true; toast('Sumando animaciones…');
+    RUI.busy = true;
+    const bar = pubProgress('Sumando animaciones…');
     try {
       const res = await fetch('/api/maps/' + encodeURIComponent(stMapId) + '/rigs/' + encodeURIComponent(rid), { headers: { Authorization: 'Bearer ' + DB.get('token') }, cache: 'no-store' });
       if (!res.ok) throw new Error('No se pudo bajar el modelo (HTTP ' + res.status + ')');
+      bar.set(20);
       const name = meta.name || 'Personaje', out = await CrixImport3D.addAnimations(await res.arrayBuffer(), files, name);
       const info = await CrixRig.analyze(await out.file.arrayBuffer());
-      const r = await putRig(stMapId, rid, out.file, name);
+      await pubStep(bar, 50, 'Subiendo el modelo…');
+      const r = await putRig(stMapId, rid, out.file, name, p => bar.set(50 + p * 0.45));
       const cur = getMaps(); if (cur[stMapId]) { cur[stMapId].rigs = r.rigs; DB.set('maps', cur); }
       RUI.info[rid] = info;
       // las nuevas que se reconocen por nombre se asignan solas y se actualizan los modelos ya colocados
@@ -395,7 +401,8 @@
       if (selPart && selPart.data.rigId === rid) selectPart(selPart);
       stuSave(true);
       toast('✔ Sumadas: ' + out.added.join(', ') + (out.skipped.length ? ' · No coinciden: ' + out.skipped.join(', ') : ''));
-    } catch (e) { toast(e.message || 'No se pudieron sumar las animaciones'); }
+      bar.done('¡Animaciones sumadas!');
+    } catch (e) { bar.fail('No se pudieron sumar'); toast(e.message || 'No se pudieron sumar las animaciones'); }
     RUI.busy = false;
   };
   const addBtn = rid => '<div class="prop-row"><label class="btn btn-g" style="width:100%;font-size:11px;cursor:pointer;text-align:center">➕ Sumar animaciones<input type="file" multiple accept="' + CrixImport3D.ACCEPT + '" style="display:none" onchange="crxRigAddAnims(this,\'' + E(rid) + '\')"></label></div>';

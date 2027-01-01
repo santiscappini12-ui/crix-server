@@ -187,16 +187,18 @@
   }
 
   // ── Importar: sube el archivo y lo deja en el Mundo como un Model normal ──
-  function putRig(mapId, rid, file, name) {
-    return fetch('/api/maps/' + encodeURIComponent(mapId) + '/rigs/' + encodeURIComponent(rid) + '?name=' + encodeURIComponent(name),
-      { method: 'PUT', headers: { Authorization: 'Bearer ' + DB.get('token'), 'Content-Type': 'model/gltf-binary' }, body: file })
+  function putRig(mapId, rid, file, name, onUpload) {
+    return _xhrUpload('/api/maps/' + encodeURIComponent(mapId) + '/rigs/' + encodeURIComponent(rid) + '?name=' + encodeURIComponent(name),
+      { method: 'PUT', headers: { Authorization: 'Bearer ' + DB.get('token'), 'Content-Type': 'model/gltf-binary' }, body: file }, onUpload)
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.err || ('Error ' + r.status)); return j; });
   }
   const uniqueName = (base, taken) => { let n = base, k = 2; while (taken.has(n)) n = base + ' ' + k++; return n; };
-  async function importRig(files) {
-    if (!stMapId) return;
-    if (!ME || !DB.get('token')) { toast('Iniciá sesión para importar modelos con huesos'); return; }
+  async function importRig(files, bar) {
+    bar = bar || pubProgress('Importando el modelo…');
+    if (!stMapId) return bar.fail('No hay un juego abierto');
+    if (!ME || !DB.get('token')) { bar.fail('No se pudo importar'); toast('Iniciá sesión para importar modelos con huesos'); return; }
     try {
+      await pubStep(bar, 10, 'Leyendo los huesos…');
       const file = await CrixImport3D.toGLB(files), buf = await file.arrayBuffer();
       const gltf = await new Promise((ok, ko) => new THREE.GLTFLoader().parse(buf.slice(0), '', ok, ko));
       const bones = []; gltf.scene.traverse(o => { if (o.isBone) bones.push({ name: o.name, obj: o, depth: 0, pos: new V3().setFromMatrixPosition(o.matrixWorld) }); });
@@ -209,10 +211,12 @@
       if (humanoid && (size.y < 2.5 || size.y > 8)) k = 3.05 / Math.max(size.y, 1e-6); else if (max < 1 || max > 40) k = 5 / Math.max(max, 1e-6);
       const dim = v => round(Math.max(0.1, v * k), 3);
 
+      await pubStep(bar, 25, 'Guardando el juego…');
       stuSave(true); await apiRequest('/api/maps', { method: 'POST', body: getMaps()[stMapId] });   // el juego tiene que existir en el servidor
       const rid = 'rg_' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
       const base = file.name.replace(/\.glb$/i, '').slice(0, 50) || 'Modelo';
-      const r = await putRig(stMapId, rid, file, base);
+      await pubStep(bar, 35, 'Subiendo el modelo…');
+      const r = await putRig(stMapId, rid, file, base, f => bar.set(35 + 50 * f, f < 1 ? 'Subiendo el modelo…' : 'El servidor lo está guardando…'));
       const maps = getMaps(); if (maps[stMapId]) { maps[stMapId].rigs = r.rigs; DB.set('maps', maps); }
 
       const name = uniqueName(base, new Set([...stParts.map(p => p.data.name), ...CrixExt.state.instances.map(i => i.name)]));
@@ -224,12 +228,14 @@
       add('Model', modelId, name, '', { primaryPart: partId });
       if (humanoid) add('Cuerpo', 'i' + uid, 'Cuerpo', modelId, { displayName: name });
 
+      await pubStep(bar, 90, 'Preparando las animaciones…');
       const anim = clipsToAnims(gltf.scene, gltf.animations, name, name);
       if (anim.anims.length && global.CrixAnimator) CrixAnimator.add(anim.anims);
       CrixExt.state.open.add(modelId); selectPart(entry); updateStStatus(); stuSave(true);
       toast('🦴 ' + name + ': ' + bones.length + ' huesos' + (anim.anims.length ? ' · ' + anim.anims.length + ' animación(es) en el 🎞 Animador' : ' · sin animaciones') +
         (anim.skipped.length ? ' · no entraron por tamaño: ' + anim.skipped.join(', ') : ''));
-    } catch (e) { toast(e.message || 'No se pudo importar el modelo'); }
+      bar.done('¡Modelo importado!');
+    } catch (e) { bar.fail('No se pudo importar'); toast(e.message || 'No se pudo importar el modelo'); }
   }
 
   // ── Personaje de los jugadores hecho con un modelo con huesos ──
