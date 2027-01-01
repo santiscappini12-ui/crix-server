@@ -1127,8 +1127,8 @@ const CrixLoading = (() => {
     <button class="st-btn" onclick="openToolbox()">🧰 Toolbox</button>
     <button class="st-btn" onclick="openGuiEditor()" title="Crear interfaces: botones, textos, barras">🖼 GUI</button>
     <button class="st-btn" onclick="openGameSettings()" title="Velocidad, salto, vida, jugadores máximos…">⚙ Juego</button>
-    <button class="st-btn" onclick="document.getElementById('hub-model-file').click()">🧩 Importar OBJ</button>
-    <input type="file" id="hub-model-file" accept=".obj,text/plain" style="display:none" onchange="importObjModel(event)">
+    <button class="st-btn" onclick="document.getElementById('hub-model-file').click()">🧩 Importar 3D</button>
+    <input type="file" id="hub-model-file" multiple accept=".glb,.gltf,.fbx,.obj,.dae,.stl,.ply,.3ds,.3mf,.bin,.mtl,.png,.jpg,.jpeg,.webp,.tga" style="display:none" onchange="importObjModel(event)">
     <div class="st-sep"></div>
     <span style="font-size:9px;color:var(--text3);font-weight:700;padding:0 3px">SNAP</span>
     <select class="inp hub-snap" id="hub-snap" aria-label="Ajuste a cuadrícula" onchange="stSnap=Number(this.value)"><option value="0">Libre</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="1" selected>1 unidad</option><option value="2">2 unidades</option><option value="4">4 unidades</option></select>
@@ -1499,6 +1499,7 @@ const CrixLoading = (() => {
 <script src="/crix-post.js"></script>
 <script src="/crix-engine.js"></script>
 <script src="/GLTFLoader.js"></script>
+<script src="/crix-import3d.js"></script>
 <script src="/crix-avatar.js"></script>
 <script src="/crix-rig.js"></script>
 <script src="/crix-names.js"></script>
@@ -4429,10 +4430,10 @@ async function accAddImage(input) {
   } catch (e) { showToast('No se pudo cargar la imagen: ' + ((e && e.message) || 'archivo inválido')); }
 }
 async function accImportModel(input) {
-  const f = input.files && input.files[0]; input.value = ''; if (!f) return;
-  if (!/\.glb$/i.test(f.name)) { showToast('Importá un archivo .glb (modelo 3D con todo incluido)'); return; }
-  if (f.size > ACC_MODEL_MAX_BYTES) { showToast('El modelo supera 1,5 MB'); return; }
+  const files = Array.from(input.files || []); input.value = ''; if (!files.length) return;
   try {
+    const f = await CrixImport3D.toGLB(files);
+    if (f.size > ACC_MODEL_MAX_BYTES) { showToast('El modelo supera 1,5 MB'); return; }
     const buf = await f.arrayBuffer(), obj = await CrixAvatar.parseGlb(buf.slice(0));
     if (obj.userData.tris > ACC_MODEL_MAX_TRIS) { showToast('El modelo tiene demasiados polígonos (máximo ' + ACC_MODEL_MAX_TRIS.toLocaleString('es') + ')'); return; }
     const d = avEd.draft; d.modelObj = obj; d.modelB64 = abToB64(buf); d.modelName = f.name;
@@ -4449,7 +4450,7 @@ function accCreatorHTML() {
     + '<div><b>Piezas</b> <span class="set-note" style="font-weight:400">Armalo con formas o importá un modelo .glb</span></div>'
     + '<div style="display:flex;flex-wrap:wrap;gap:4px">' + d.parts.map((q, i) => `<button class="btn ${i === d.sel ? 'btn-p' : 'btn-g'}" style="${accBtn}" onclick="accSel(${i})">${i + 1} · ${ACC_SHAPE_NAMES[q.shape] || q.shape}</button>`).join('') + '</div>'
     + '<div style="display:flex;flex-wrap:wrap;gap:4px">' + ['box', 'sphere', 'cylinder', 'cone', 'capsule'].map(s => `<button class="btn btn-g" style="${accBtn}" onclick="accAddShape('${s}')">＋ ${ACC_SHAPE_NAMES[s]}</button>`).join('')
-    + `<label class="btn btn-g" style="${accBtn};cursor:pointer">📂 Importar .glb<input type="file" accept=".glb,model/gltf-binary" style="display:none" onchange="accImportModel(this)"></label></div>`;
+    + `<label class="btn btn-g" style="${accBtn};cursor:pointer">📂 Importar modelo 3D<input type="file" multiple accept="${CrixImport3D.ACCEPT}" style="display:none" onchange="accImportModel(this)"></label></div>`;
   h += `<div style="display:flex;gap:4px;align-items:center;font-size:12px">Imagen en <select class="inp" style="flex:1;font-size:12px;padding:4px" onchange="avEd.draft.spot=this.value">${Object.entries(ACC_SPOTS).map(([k, v]) => `<option value="${k}"${(d.spot || 'ombligo') === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select><label class="btn btn-g" style="${accBtn};cursor:pointer">🖼️ Cargar<input type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="accAddImage(this)"></label></div>`;
   if (d.modelName) h += `<div class="set-note" style="margin:0">Modelo: ${esc(d.modelName)}</div>`;
   if (p) {
@@ -5082,7 +5083,7 @@ function loadMyMap() { if (!stMapId) { const mine = Object.values(getMaps()).fin
   setTimeout(applyLighting, 100);
 }
 function clearSt() { stParts.forEach(p => p.mesh && stScene.remove(p.mesh)); stParts = []; if (selOutline) { stScene.remove(selOutline); selOutline = null; } clearGizmo(); selPart = null; }
-function makeMesh(d) { let geo; if (window.CrixObjects && CrixObjects.isRigFacePiece && CrixObjects.isRigFacePiece(d)) d = Object.assign({}, d, { transparent: 1 }); const sx = d.sx||4, sy = d.sy||1, sz = d.sz||4; if (d.avatarMesh && window.CrixAvatar && CrixAvatar.modelBoneGeometry && (geo = CrixAvatar.modelBoneGeometry(d.avatarMesh))) { /* pieza real del avatar del jugador */ } else if (d.type === 'ImportedMesh' && d.meshData) { const binary=atob(d.meshData),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const positions=new Float32Array(bytes.buffer);geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.computeVertexNormals();geo.computeBoundingSphere(); } else if (d.type === 'Sphere') geo = new THREE.SphereGeometry(Math.min(sx,sy,sz)/2, 18, 14); else if (d.type === 'Cylinder') geo = new THREE.CylinderGeometry(sx/2, sx/2, sy, 18); else if (d.type === 'Wedge') { geo = new THREE.BufferGeometry(); const w=sx/2,h=sy,de=sz/2; const v = new Float32Array([-w,0,-de, w,0,-de, w,0,de, -w,0,de, -w,h,de, w,h,de]); const idx = new Uint16Array([0,1,2,0,2,3, 3,2,5,3,5,4, 0,3,4, 1,5,2, 0,4,1,1,4,5]); geo.setAttribute('position', new THREE.BufferAttribute(v,3)); geo.setIndex(new THREE.BufferAttribute(idx,1)); geo = geo.toNonIndexed(); geo.computeVertexNormals(); } else if (d.type === 'Andamio') geo = new THREE.BoxGeometry(sx*0.25, sy, sz*0.25); else geo = new THREE.BoxGeometry(sx, sy, sz); applyPartUVs(geo, d, sx, sy, sz); const mat = buildPartMaterial(d); const mesh = new THREE.Mesh(geo, mat); mesh.position.set(d.x||0, d.y||0, d.z||0); mesh.rotation.set(d.rx||0, d.ry||0, d.rz||0); if(d.type==='ImportedMesh')mesh.scale.set((d.sx||4)/4,(d.sy||4)/4,(d.sz||4)/4); setShadowFlags(mesh); if (d.avatarMesh === 'Head' && window.CrixAvatar && CrixAvatar.attachRigFace && geo === CrixAvatar.modelBoneGeometry('Head')) { try { CrixAvatar.attachRigFace(mesh, d.look); const _pk = 'p:' + d.id, _pl = _avatarPending[_pk]; if (_pl && mesh.userData.rigFace) { _pl.forEach(x => CrixAvatar.applyState(mesh.userData.rigFace, x)); delete _avatarPending[_pk]; } } catch (e) { console.warn('[Cara NPC]', e); } } return mesh; }
+function makeMesh(d) { let geo; if (window.CrixObjects && CrixObjects.isRigFacePiece && CrixObjects.isRigFacePiece(d)) d = Object.assign({}, d, { transparent: 1 }); const sx = d.sx||4, sy = d.sy||1, sz = d.sz||4; if (d.avatarMesh && window.CrixAvatar && CrixAvatar.modelBoneGeometry && (geo = CrixAvatar.modelBoneGeometry(d.avatarMesh))) { /* pieza real del avatar del jugador */ } else if (d.type === 'ImportedMesh' && d.meshData) { const binary=atob(d.meshData),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);const positions=new Float32Array(bytes.buffer);geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));if(d.meshUV){const u=atob(d.meshUV),ub=new Uint8Array(u.length);for(let i=0;i<u.length;i++)ub[i]=u.charCodeAt(i);geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(ub.buffer),2));}geo.computeVertexNormals();geo.computeBoundingSphere(); } else if (d.type === 'Sphere') geo = new THREE.SphereGeometry(Math.min(sx,sy,sz)/2, 18, 14); else if (d.type === 'Cylinder') geo = new THREE.CylinderGeometry(sx/2, sx/2, sy, 18); else if (d.type === 'Wedge') { geo = new THREE.BufferGeometry(); const w=sx/2,h=sy,de=sz/2; const v = new Float32Array([-w,0,-de, w,0,-de, w,0,de, -w,0,de, -w,h,de, w,h,de]); const idx = new Uint16Array([0,1,2,0,2,3, 3,2,5,3,5,4, 0,3,4, 1,5,2, 0,4,1,1,4,5]); geo.setAttribute('position', new THREE.BufferAttribute(v,3)); geo.setIndex(new THREE.BufferAttribute(idx,1)); geo = geo.toNonIndexed(); geo.computeVertexNormals(); } else if (d.type === 'Andamio') geo = new THREE.BoxGeometry(sx*0.25, sy, sz*0.25); else geo = new THREE.BoxGeometry(sx, sy, sz); applyPartUVs(geo, d, sx, sy, sz); const mat = buildPartMaterial(d); const mesh = new THREE.Mesh(geo, mat); mesh.position.set(d.x||0, d.y||0, d.z||0); mesh.rotation.set(d.rx||0, d.ry||0, d.rz||0); if(d.type==='ImportedMesh')mesh.scale.set((d.sx||4)/4,(d.sy||4)/4,(d.sz||4)/4); setShadowFlags(mesh); if (d.avatarMesh === 'Head' && window.CrixAvatar && CrixAvatar.attachRigFace && geo === CrixAvatar.modelBoneGeometry('Head')) { try { CrixAvatar.attachRigFace(mesh, d.look); const _pk = 'p:' + d.id, _pl = _avatarPending[_pk]; if (_pl && mesh.userData.rigFace) { _pl.forEach(x => CrixAvatar.applyState(mesh.userData.rigFace, x)); delete _avatarPending[_pk]; } } catch (e) { console.warn('[Cara NPC]', e); } } syncDecals(mesh, d); return mesh; }
 const NPC_LOOKS = { dummy:{ hair:'short' }, zombie:{ skin:'#8fb57a', hair:'none', face:'angry', pants:'#3d4a3a' }, robot:{ style:'stick', hair:'none', face:'neutral', eyes:'#2fd4ff' }, merchant:{ hair:'long', hairColor:'#8a5a2b', face:'happy' }, guard:{ hair:'cap', face:'neutral' }, cat:{ hair:'bun', face:'smug', scale:0.8 } };
 function makeHumanoidRig(d, studio) {
   const root = new THREE.Group(), look = Object.assign({}, d.look || {}); if (d.skinColor && !look.skin) look.skin = d.skinColor;
@@ -5092,7 +5093,63 @@ function makeHumanoidRig(d, studio) {
   root.traverse(child => { child.userData.studioRoot = root; if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } }); return root;
 }
 function addPartMesh(d) { if(d.anchored===undefined)d.anchored=true; if(d.canCollide===undefined)d.canCollide=true; const mesh=d.isNPC?makeHumanoidRig(d,true):makeMesh(d); stScene.add(mesh); const entry = {data:d, mesh}; stParts.push(entry); return entry; }
-async function importObjModel(event) { const input=event.target,file=input.files&&input.files[0];input.value='';if(!file)return;try{const text=await file.text(),vertices=[],positions=[];for(const raw of text.split(/\r?\n/)){const line=raw.trim();if(line.startsWith('v ')){const values=line.slice(2).trim().split(/\s+/).slice(0,3).map(Number);if(values.length===3&&values.every(Number.isFinite))vertices.push(values);}else if(line.startsWith('f ')){const face=line.slice(2).trim().split(/\s+/).map(token=>{const rawIndex=parseInt(token.split('/')[0],10);return rawIndex<0?vertices.length+rawIndex:rawIndex-1;});if(face.length<3||face.some(index=>index<0||index>=vertices.length))continue;for(let i=1;i<face.length-1;i++)for(const index of [face[0],face[i],face[i+1]])positions.push(...vertices[index]);}}if(positions.length<9)throw new Error('El OBJ no contiene caras triangulables');const mins=[Infinity,Infinity,Infinity],maxs=[-Infinity,-Infinity,-Infinity];for(let i=0;i<positions.length;i+=3)for(let axis=0;axis<3;axis++){mins[axis]=Math.min(mins[axis],positions[i+axis]);maxs[axis]=Math.max(maxs[axis],positions[i+axis]);}const center=mins.map((value,axis)=>(value+maxs[axis])/2),extent=Math.max(...maxs.map((value,axis)=>value-mins[axis]));if(!extent)throw new Error('El modelo no tiene tamaño');const normalized=new Float32Array(positions.length);for(let i=0;i<positions.length;i++)normalized[i]=(positions[i]-center[i%3])*4/extent;const bytes=new Uint8Array(normalized.buffer);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));const data={id:'model'+Date.now(),type:'ImportedMesh',name:file.name.replace(/\.obj$/i,'').slice(0,80)||'Modelo OBJ',x:stCamTarget.x,y:stCamTarget.y,z:stCamTarget.z,sx:4,sy:4,sz:4,rx:0,ry:0,rz:0,color:'#d7deed',material:'SmoothPlastic',anchored:true,canCollide:true,transparent:0,meshData:btoa(binary)};recordStudioHistory();const entry=addPartMesh(data);refreshExplorer();selectPart(entry);updateStStatus();showToast('🧩 Modelo OBJ importado. La geometría se guardará con el proyecto.');}catch(err){showToast(err.message||'No se pudo importar el OBJ');} }
+// Textura de un material importado → dataURL (para el sistema de texturas del juego).
+function importTextureUrl(map) {
+  const img = map && map.image; if (!img || !(img.width > 1)) return null;
+  const k = Math.min(1, 2048 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+  const g = c.getContext('2d');
+  if (img.data) {   // TGA: píxeles sueltos
+    const t = document.createElement('canvas'); t.width = img.width; t.height = img.height;
+    t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+    g.drawImage(t, 0, 0, c.width, c.height);
+  } else g.drawImage(img, 0, 0, c.width, c.height);
+  const png = c.toDataURL('image/png');
+  return png.length > 3000000 ? c.toDataURL('image/webp', 0.9) : png;
+}
+function floatsToB64(list) {
+  const bytes = new Uint8Array(new Float32Array(list).buffer); let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+async function importObjModel(event) {
+  const input = event.target, files = Array.from(input.files || []); input.value = ''; if (!files.length) return;
+  try {
+    const { scene, name } = await CrixImport3D.load(files), groups = new Map(), v = new THREE.Vector3(), t = new THREE.Vector2();
+    const mins = [Infinity, Infinity, Infinity], maxs = [-Infinity, -Infinity, -Infinity];
+    scene.updateMatrixWorld(true);
+    scene.traverse(o => {
+      if (!o.isMesh || !o.geometry.attributes.position) return;
+      const p = o.geometry.attributes.position, uv = o.geometry.attributes.uv, ix = o.geometry.index, n = ix ? ix.count : p.count;
+      const mats = [].concat(o.material), ranges = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups : [{ start: 0, count: n, materialIndex: 0 }];
+      for (const r of ranges) {
+        const m = mats[r.materialIndex] || mats[0], map = uv && m.map && m.map.image ? m.map : null;
+        const color = '#' + (m.color ? m.color.getHexString() : 'd7deed'), key = map ? map.uuid : color;
+        if (!groups.has(key)) groups.set(key, { map, color, pos: [], uv: [] });
+        const gr = groups.get(key); if (map && map.matrixAutoUpdate) map.updateMatrix();
+        for (let i = r.start; i < Math.min(n, r.start + r.count); i++) {
+          const k = ix ? ix.getX(i) : i; v.fromBufferAttribute(p, k).applyMatrix4(o.matrixWorld);
+          v.toArray(gr.pos, gr.pos.length);
+          for (let a = 0; a < 3; a++) { const c = v.getComponent(a); mins[a] = Math.min(mins[a], c); maxs[a] = Math.max(maxs[a], c); }
+          if (map) { t.fromBufferAttribute(uv, k).applyMatrix3(map.matrix); gr.uv.push(t.x, map.flipY ? t.y : 1 - t.y); }
+        }
+      }
+    });
+    const extent = Math.max(...maxs.map((m, a) => m - mins[a]));
+    if (!groups.size || !(extent > 0)) throw new Error('El modelo no contiene caras');
+    const base = name.replace(/\.[^.]+$/, '').slice(0, 70) || 'Modelo 3D';
+    recordStudioHistory(); let entry, num = 0;
+    for (const gr of groups.values()) {
+      if (gr.pos.length < 9) continue;
+      const url = importTextureUrl(gr.map);
+      const data = { id: 'model' + Date.now() + '_' + (++num), type: 'ImportedMesh', name: groups.size > 1 ? base + ' ' + num : base, x: stCamTarget.x, y: stCamTarget.y, z: stCamTarget.z, sx: 4, sy: 4, sz: 4, rx: 0, ry: 0, rz: 0, color: gr.color, material: 'SmoothPlastic', anchored: true, canCollide: true, transparent: 0,
+        meshData: floatsToB64(gr.pos.map((c, i) => (c - (mins[i % 3] + maxs[i % 3]) / 2) * 4 / extent)) };
+      if (url) { data.meshUV = floatsToB64(gr.uv); data.textureId = stuAddTextureFromDataUrl(url, data.name); }
+      entry = addPartMesh(data);
+    }
+    refreshExplorer(); selectPart(entry); updateStStatus(); showToast('🧩 Modelo 3D importado (' + num + ' pieza' + (num === 1 ? '' : 's') + ')');
+  } catch (err) { showToast(err.message || 'No se pudo importar el modelo'); }
+}
 function stuAdd(type) {
   const scriptTypes = ['Script','ScriptCliente','Modulo'];
   if (scriptTypes.includes(type)) {
@@ -5865,7 +5922,7 @@ function runScript(scriptOverride, partsOverride) {
 const SCRIPT_TICK_MS=50, SCRIPT_TIMEOUT_MS=2500, SCRIPT_MAX_COUNT=Infinity, SCRIPT_MAX_PARTS=Infinity;
 let runtimeScripts=new Map(), runtimeObjects=new Map(), runtimeWorkspaceBase=[], runtimeTickHandle=null, runtimePhysicsHandle=null, currentGameSession=0, netServerScriptsActive=false, networkRuntimePartIds=new Set();
 function normalizeGamePart(id,source={}) { const pos=source.position||{},size=source.size||{},num=(v,d,min=-10000,max=10000)=>{let n=Number(v);if(!Number.isFinite(n))n=d;return Math.max(min,Math.min(max,n));},type=['Block','Sphere','Cylinder','Wedge','Andamio','ImportedMesh'].includes(CrixNames.canonPartType(source.type))?CrixNames.canonPartType(source.type):'Block',color=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(source.color||''))?source.color:'#2f80ff',materials=Object.keys(MATERIAL_DEFS);
-  return {id:String(id),name:String(source.name||'Pieza').slice(0,80),type,x:num(source.x??pos.x??pos.X,0),y:num(source.y??pos.y??pos.Y,0),z:num(source.z??pos.z??pos.Z,0),sx:num(source.sx??size.x??size.X,4,0.1,1000),sy:num(source.sy??size.y??size.Y,4,0.1,1000),sz:num(source.sz??size.z??size.Z,4,0.1,1000),rx:num(source.rx,0,-1000,1000),ry:num(source.ry,0,-1000,1000),rz:num(source.rz,0,-1000,1000),color,material:materials.includes(source.material)?source.material:'SmoothPlastic',anchored:source.anchored!==false,canCollide:source.canCollide!==false,transparent:num(source.transparent,0,0,1),behavior:['none','kill','bounce','checkpoint','speed','coin','heal','teleport','win'].includes(source.behavior)?source.behavior:'none',behaviorValue:num(source.behaviorValue,0,-1000,1000),target:String(source.target||'').slice(0,80),noTex:source.noTex===true,textureId:/^tx_[a-z0-9]{3,40}$/.test(String(source.textureId||''))?String(source.textureId):'',texScale:num(source.texScale,4,0.25,64),texTint:source.texTint===true,meshData:source.type==='ImportedMesh'?source.meshData:undefined,avatarMesh:(typeof source.avatarMesh==='string'&&/^[A-Za-z]{2,20}$/.test(source.avatarMesh))?source.avatarMesh:undefined,parent:source.parent?String(source.parent).slice(0,120):undefined,attributes:(source.attributes&&typeof source.attributes==='object'&&!Array.isArray(source.attributes))?source.attributes:undefined,reflectance:source.reflectance===undefined?undefined:num(source.reflectance,0,0,1),density:source.density===undefined?undefined:num(source.density,0.7,0.01,100),castShadow:source.castShadow===undefined?undefined:source.castShadow!==false,canTouch:source.canTouch===undefined?undefined:source.canTouch!==false,canQuery:source.canQuery===undefined?undefined:source.canQuery!==false,massless:source.massless===true?true:undefined,locked:source.locked===true?true:undefined,collisionGroup:source.collisionGroup?String(source.collisionGroup).slice(0,40):undefined};
+  return {id:String(id),name:String(source.name||'Pieza').slice(0,80),type,x:num(source.x??pos.x??pos.X,0),y:num(source.y??pos.y??pos.Y,0),z:num(source.z??pos.z??pos.Z,0),sx:num(source.sx??size.x??size.X,4,0.1,1000),sy:num(source.sy??size.y??size.Y,4,0.1,1000),sz:num(source.sz??size.z??size.Z,4,0.1,1000),rx:num(source.rx,0,-1000,1000),ry:num(source.ry,0,-1000,1000),rz:num(source.rz,0,-1000,1000),color,material:materials.includes(source.material)?source.material:'SmoothPlastic',anchored:source.anchored!==false,canCollide:source.canCollide!==false,transparent:num(source.transparent,0,0,1),behavior:['none','kill','bounce','checkpoint','speed','coin','heal','teleport','win'].includes(source.behavior)?source.behavior:'none',behaviorValue:num(source.behaviorValue,0,-1000,1000),target:String(source.target||'').slice(0,80),noTex:source.noTex===true,textureId:/^tx_[a-z0-9]{3,40}$/.test(String(source.textureId||''))?String(source.textureId):'',texScale:num(source.texScale,4,0.25,64),texTint:source.texTint===true,meshData:source.type==='ImportedMesh'?source.meshData:undefined,meshUV:source.type==='ImportedMesh'?source.meshUV:undefined,decals:(Array.isArray(source.decals)?source.decals.filter(x=>x&&/^tx_[a-z0-9]{3,40}$/.test(String(x.textureId))&&['front','back','left','right','top','bottom'].includes(x.face)).slice(0,6).map(x=>({textureId:String(x.textureId),face:x.face})):undefined),avatarMesh:(typeof source.avatarMesh==='string'&&/^[A-Za-z]{2,20}$/.test(source.avatarMesh))?source.avatarMesh:undefined,parent:source.parent?String(source.parent).slice(0,120):undefined,attributes:(source.attributes&&typeof source.attributes==='object'&&!Array.isArray(source.attributes))?source.attributes:undefined,reflectance:source.reflectance===undefined?undefined:num(source.reflectance,0,0,1),density:source.density===undefined?undefined:num(source.density,0.7,0.01,100),castShadow:source.castShadow===undefined?undefined:source.castShadow!==false,canTouch:source.canTouch===undefined?undefined:source.canTouch!==false,canQuery:source.canQuery===undefined?undefined:source.canQuery!==false,massless:source.massless===true?true:undefined,locked:source.locked===true?true:undefined,collisionGroup:source.collisionGroup?String(source.collisionGroup).slice(0,40):undefined};
 }
 function _runtimeObjectSummary(object) { const d=object.data; return {id:String(object.id),name:d.name,type:d.type,x:d.x,y:d.y,z:d.z,sx:d.sx,sy:d.sy,sz:d.sz,color:d.color,anchored:d.anchored,canCollide:d.canCollide,material:d.material,rx:d.rx||0,ry:d.ry||0,rz:d.rz||0,parent:d.parent||'',attributes:d.attributes||{}}; }
 function _scriptWorkspaceSnapshot() { return [...runtimeWorkspaceBase,...Array.from(runtimeObjects.values(),_runtimeObjectSummary)]; }
@@ -11080,7 +11137,51 @@ function proceduralNormal(kind) {
   if (_procNormal[kind] !== undefined) return _procNormal[kind];
   return (_procNormal[kind] = heightToNormalTexture(patternCanvas(kind), 256, 2.2));
 }
+// ── Decals: una imagen estirada sobre UNA cara. Son aparte de la textura (que se repite en toda la pieza). ──
+const DECAL_FACES = { front: 'Frente', back: 'Atrás', left: 'Izquierda', right: 'Derecha', top: 'Arriba', bottom: 'Abajo' };
+function syncDecals(mesh, d) {
+  for (const o of mesh.children.filter(c => c.userData.isDecal)) { mesh.remove(o); o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+  const list = d.decals || []; if (!list.length || !mesh.geometry) return;
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const b = mesh.geometry.boundingBox, s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), H = Math.PI / 2;
+  list.forEach((dc, i) => {
+    const tex = texLib[dc.textureId]; if (!tex || !tex.ready) return;
+    const e = 0.01 + i * 0.002;
+    const [w, h, pos, rot] = {
+      front: [s.x, s.y, [c.x, c.y, b.max.z + e], [0, 0, 0]], back: [s.x, s.y, [c.x, c.y, b.min.z - e], [0, Math.PI, 0]],
+      right: [s.z, s.y, [b.max.x + e, c.y, c.z], [0, H, 0]], left: [s.z, s.y, [b.min.x - e, c.y, c.z], [0, -H, 0]],
+      top: [s.x, s.z, [c.x, b.max.y + e, c.z], [-H, 0, 0]], bottom: [s.x, s.z, [c.x, b.min.y - e, c.z], [H, 0, 0]],
+    }[dc.face];
+    const t = new THREE.Texture(tex.img); if (window.CrixGFX) CrixGFX.tex(t); t.needsUpdate = true;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearFilter;
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+    p.position.set(...pos); p.rotation.set(...rot); p.userData.isDecal = true; p.raycast = () => {};
+    mesh.add(p);
+  });
+}
+async function stuAddDecal(input) {
+  const file = input.files && input.files[0]; input.value = ''; if (!file || !selPart) return;
+  const entry = selPart, face = document.getElementById('decal-face').value;
+  try {
+    const { url } = await downscaleImageFile(file, 1024), id = stuAddTextureFromDataUrl(url, file.name.replace(/\.[^.]+$/, ''));
+    recordStudioHistory();
+    entry.data.decals = (entry.data.decals || []).filter(x => x.face !== face).concat({ textureId: id, face });
+    await texLib[id].promise; syncDecals(entry.mesh, entry.data); if (selPart === entry) renderProps(entry);
+  } catch (e) { showToast(e.message || 'No se pudo agregar el decal'); }
+}
+function stuRemoveDecal(face) {
+  if (!selPart) return; recordStudioHistory();
+  selPart.data.decals = (selPart.data.decals || []).filter(x => x.face !== face);
+  syncDecals(selPart.mesh, selPart.data); renderProps(selPart);
+}
+function decalSectionHtml(d) {
+  let h = '<div class="ap-sec"><div class="ap-hd">Decals <b>' + (d.decals || []).length + '</b></div>';
+  for (const x of d.decals || []) h += '<div class="tex-cur"><img src="' + stTexSrc(x.textureId) + '" alt=""><div class="nm">' + DECAL_FACES[x.face] + '</div><button type="button" class="st-btn red" onclick="stuRemoveDecal(\'' + x.face + '\')" title="Quitar decal">✕</button></div>';
+  h += '<select class="prop-inp" id="decal-face">' + Object.entries(DECAL_FACES).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select>';
+  return h + '<label class="tex-add">＋ Poner decal<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" onchange="stuAddDecal(this)"></label><div class="tex-note">Una imagen sobre una sola cara, sin repetirse. El PNG transparente se respeta.</div></div>';
+}
 function applyPartUVs(geo, d, sx, sy, sz) {
+  if (d.type === 'ImportedMesh' && d.meshUV && geo.attributes.uv) return;   // UV propias del modelo importado
   const T = Math.max(0.25, Math.min(64, Number((d.textureId || d.noTex) ? d.texScale : 4) || 4)), uv = geo.attributes && geo.attributes.uv;
   if (!uv || d.type === 'Wedge' || d.type === 'ImportedMesh') {
     const pos = geo.attributes.position, nrm = geo.attributes.normal; if (!pos) return;
@@ -11165,7 +11266,7 @@ function updatePartAppearance(entry) {
   if (old && old.dispose) { if (old.userData && old.userData.customTex) old.userData.customTex.dispose(); old.dispose(); }
 }
 function refreshTexturedMeshes(id) {
-  const upd = e => { if (e && e.data && e.data.textureId === id) updatePartAppearance(e); };
+  const upd = e => { if (!e || !e.data) return; if (e.data.textureId === id) updatePartAppearance(e); if (e.mesh && (e.data.decals || []).some(x => x.textureId === id)) syncDecals(e.mesh, e.data); };
   if (typeof stParts !== 'undefined') stParts.forEach(upd);
   if (typeof runtimeObjects !== 'undefined') for (const o of runtimeObjects.values()) upd(o);
 }
@@ -11347,10 +11448,11 @@ function appearanceFields(d) {
   const cur = d.textureId && ids.includes(d.textureId) ? d.textureId : '';
   h += '<div class="ap-sec"><div class="ap-hd">Textura <b>' + (cur ? nameOf(cur) : 'Ninguna') + '</b></div>';
   if (cur) h += '<div class="tex-cur"><img src="' + esc(stTexSrc(cur)) + '" alt=""><div class="nm">' + esc(nameOf(cur)) + '</div><button type="button" class="st-btn red" onclick="stuClearTexture()" title="Quitar textura">✕</button></div>' +
-    '<div class="prop-row" style="padding:0 0 8px"><div class="prop-lbl">Tamaño de cada repetición (unidades)</div><input class="prop-inp" type="number" min="0.25" max="64" step="0.5" value="' + (d.texScale || 4) + '" onchange="stuTexScale(this.value)"></div>' +
+    (d.meshUV ? '<div class="tex-note" style="margin:0 0 8px">Esta textura sigue el mapa UV del modelo: no se repite por tamaño.</div>' : '<div class="prop-row" style="padding:0 0 8px"><div class="prop-lbl">Tamaño de cada repetición (unidades)</div><input class="prop-inp" type="number" min="0.25" max="64" step="0.5" value="' + (d.texScale || 4) + '" onchange="stuTexScale(this.value)"></div>') +
     '<div class="tgl-row" style="padding:0 0 8px" onclick="stuTexTint()"><div class="tgl ' + (d.texTint ? 'on' : '') + '" id="tgl-texTint"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Teñir con el color</span></div>';
   if (ids.length) h += '<div class="tex-grid">' + ids.map(id => '<button type="button" class="tex-th' + (id === cur ? ' sel' : '') + '" style="background-image:url(\'' + esc(stTexSrc(id)) + '\')" onclick="stuApplyTexture(\'' + id + '\')" title="' + esc(nameOf(id)) + '"></button>').join('') + '</div>';
-  h += '<label class="tex-add">＋ Importar imagen<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" onchange="stuImportTexture(event)"></label><div class="tex-note">PNG, JPG, WEBP o GIF. Se ajusta a 512 px y se repite sobre la pieza. Máx. 16 por juego.</div></div>';
+  h += '<label class="tex-add">＋ Importar imagen<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" onchange="stuImportTexture(event)"></label><div class="tex-note">PNG, JPG, WEBP o GIF. ' + (d.meshUV ? 'Se coloca según el mapa UV del modelo.' : 'Se repite sobre la pieza.') + '</div></div>';
+  h += decalSectionHtml(d);
   return h;
 }
 
@@ -11509,7 +11611,7 @@ function aiContext() {
   try { const ov = aiEl('code-overlay'); if (ov && ov.classList.contains('open')) saveActiveScript(); } catch {}
   const m = (getMaps() || {})[stMapId] || {}, r2 = n => Math.round((Number(n) || 0) * 100) / 100, L = [];
   const short = v => { if (v === null || v === undefined || v === '') return undefined; if (typeof v === 'number') return r2(v); if (typeof v === 'string') return v.length > 160 ? '(texto largo de ' + v.length + ' caracteres)' : v; if (typeof v === 'object') { let t = ''; try { t = JSON.stringify(v); } catch {} return t.length > 300 ? '(datos grandes)' : v; } return v; };
-  const SKIP = new Set(['meshData', 'modelObj', 'textureData', 'thumb', 'data', 'buffer']), DEF = { anchored: true, canCollide: true, transparent: 0, rx: 0, ry: 0, rz: 0, material: 'SmoothPlastic', behavior: 'none' };
+  const SKIP = new Set(['meshData', 'meshUV', 'modelObj', 'textureData', 'thumb', 'data', 'buffer']), DEF = { anchored: true, canCollide: true, transparent: 0, rx: 0, ry: 0, rz: 0, material: 'SmoothPlastic', behavior: 'none' };
   const partLine = e => {
     const d = e.data, o = {};
     for (const k of Object.keys(d)) { if (SKIP.has(k)) continue; if (k in DEF && d[k] === DEF[k]) continue; const v = short(d[k]); if (v !== undefined) o[k] = v; }
@@ -12461,7 +12563,7 @@ const ROWS = [
   ["Crear interfaces: botones, textos, barras", "Create interfaces: buttons, texts, bars", "Criar interfaces: botões, textos, barras", "Créer des interfaces : boutons, textes, barres", "Oberflächen erstellen: Schaltflächen, Texte, Balken", "Crea interfacce: pulsanti, testi, barre"],
   ["Velocidad, salto, vida, jugadores máximos…", "Speed, jump, health, max players…", "Velocidade, pulo, vida, máximo de jogadores…", "Vitesse, saut, vie, joueurs max…", "Geschwindigkeit, Sprung, Leben, max. Spieler…", "Velocità, salto, vita, giocatori massimi…"],
   ["⚙ Juego", "⚙ Game", "⚙ Jogo", "⚙ Jeu", "⚙ Spiel", "⚙ Gioco"],
-  ["🧩 Importar OBJ", "🧩 Import OBJ", "🧩 Importar OBJ", "🧩 Importer OBJ", "🧩 OBJ importieren", "🧩 Importa OBJ"],
+  ["🧩 Importar 3D", "🧩 Import 3D", "🧩 Importar 3D", "🧩 Importer 3D", "🧩 3D importieren", "🧩 Importa 3D"],
   ["Ajuste a cuadrícula", "Snap to grid", "Ajuste à grade", "Alignement sur la grille", "Am Raster ausrichten", "Allinea alla griglia"],
   ["Libre", "Free", "Livre", "Libre", "Frei", "Libero"],
   ["+ Módulo", "+ Module", "+ Módulo", "+ Module", "+ Modul", "+ Modulo"],

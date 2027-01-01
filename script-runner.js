@@ -88,6 +88,8 @@ function normalizePart(id, source = {}) {
     part.attributes = attrs;
   }
   if(type==='ImportedMesh'&&typeof source.meshData==='string'&&source.meshData.length<=2*1024*1024)part.meshData=source.meshData;
+  if(type==='ImportedMesh'&&typeof source.meshUV==='string'&&source.meshUV.length<=2*1024*1024)part.meshUV=source.meshUV;
+  if(Array.isArray(source.decals))part.decals=(Array.isArray(source.decals)?source.decals.filter(x=>x&&/^tx_[a-z0-9]{3,40}$/.test(String(x.textureId))&&['front','back','left','right','top','bottom'].includes(x.face)).slice(0,6).map(x=>({textureId:String(x.textureId),face:x.face})):undefined);
   if(typeof source.avatarMesh==='string'&&/^[A-Za-z]{2,20}$/.test(source.avatarMesh))part.avatarMesh=source.avatarMesh;
   return part;
 }

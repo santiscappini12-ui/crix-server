@@ -495,6 +495,8 @@ function normalizeRoomPart(id, source = {}) {
     part.attributes=attrs;
   }
   if(type==='ImportedMesh'&&typeof source.meshData==='string')part.meshData=source.meshData;
+  if(type==='ImportedMesh'&&typeof source.meshUV==='string')part.meshUV=source.meshUV;
+  if(Array.isArray(source.decals))part.decals=(Array.isArray(source.decals)?source.decals.filter(x=>x&&/^tx_[a-z0-9]{3,40}$/.test(String(x.textureId))&&['front','back','left','right','top','bottom'].includes(x.face)).slice(0,6).map(x=>({textureId:String(x.textureId),face:x.face})):undefined);
   if(typeof source.avatarMesh==='string'&&/^[A-Za-z]{2,20}$/.test(source.avatarMesh))part.avatarMesh=source.avatarMesh;
   return part;
 }
@@ -1471,7 +1473,7 @@ app.use((req, res, next) => {
 });
 // Solo se publican los archivos del cliente. Antes se servía el directorio completo
 // (server.js, package.json, script-runner.js...).
-const PUBLIC_FILES = ['/index.html','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crix-app-avatar.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
+const PUBLIC_FILES = ['/index.html','/crix-import3d.js','/crix-spaces-ui.js','/crix-chat-extras.js','/crix-app-sdk.js','/crix-app-avatar.js','/crikets-ui.js','/crix-rules-v2.js','/crix-rigid.js','/crix-predict.js','/crix-steps.js','/service-worker.js','/manifest.webmanifest','/crix-icon.svg','/favicon.svg','/crix-season.js','/favicon-48.png','/crix-loading.gif','/crix-splash.gif','/crix-sent.gif','/crix-avatar.js','/crix-avatar.glb','/GLTFLoader.js','/crix-rig.js','/crix-names.js','/crix-joints.js','/crix-objects.js','/crix-anim.js','/crix-animator.js','/crix-csg.js','/crix-edit.js','/crix-console.js','/death-scream.mp3','/crix-offline.js','/crix-fx.js','/crix-gfx.js','/crix-post.js','/crix-engine.js','/crix-ext.js','/crix-native.js','/crix-report.js','/crix-voice-core.js','/crix-voice.js','/crix-forum.js','/crix-rules.js','/crix-parental.js',
   '/discover-banner.jpg','/que-es-crix.jpg','/crix-notfound.png','/crix-times-logo.png','/icons/icon-192.png','/icons/icon-512.png','/icons/icon-maskable-512.png','/icons/apple-touch-icon.png','/icons/badge-72.png',
   '/google2fdf198aa054809a.html'];   // verificación de Google Search Console
 // index.html y los .js pesan unos 2 MB sin comprimir y no se guardan en caché: se comprimen UNA vez (hasta que cambien) y se mandan así.

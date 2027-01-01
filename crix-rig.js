@@ -346,11 +346,12 @@
   const refresh = () => { try { openGameSettings(); } catch (_) { /* panel cerrado */ } };
 
   window.crxRigImport = async function (input) {
-    const f = input.files && input.files[0]; input.value = ''; if (!f || !stMapId) return;
-    if (!/\.glb$/i.test(f.name)) { toast('Importá un archivo .glb (modelo 3D con huesos, todo incluido)'); return; }
+    const files = Array.from(input.files || []); input.value = ''; if (!files.length || !stMapId) return;
+    let f;
     if (!ME || !DB.get('token')) { toast('Iniciá sesión para importar modelos'); return; }
     RUI.busy = true; RUI.msg = 'Leyendo el modelo…'; refresh();
     try {
+      f = await CrixImport3D.toGLB(files);
       const info = await CrixRig.analyze(await f.arrayBuffer());
       if (!info.ok) throw new Error(info.err || 'El modelo no tiene un esqueleto humanoide reconocible');
       const rid = 'rg_' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
@@ -448,7 +449,7 @@
     if (cur && !info) loadInfo(cur.rigId).then(() => { if (document.getElementById('rig-box')) refresh(); });
     const hd = t => '<div style="padding:5px 12px;margin-top:6px;font-size:9px;font-weight:700;letter-spacing:2px;color:var(--yellow);background:var(--bg3);border-top:1px solid var(--border);border-bottom:1px solid var(--border)">' + t + '</div>';
     let h = hd('🧍 PERSONAJE INICIAL (StarterCharacter)') + '<div id="rig-box">';
-    h += '<div class="prop-row"><label class="btn btn-g" style="width:100%;font-size:11px;cursor:pointer;text-align:center' + (RUI.busy ? ';opacity:.6;pointer-events:none' : '') + '">📂 Importar modelo con huesos (.glb)<input type="file" accept=".glb,model/gltf-binary" style="display:none" onchange="crxRigImport(this)"></label></div>';
+    h += '<div class="prop-row"><label class="btn btn-g" style="width:100%;font-size:11px;cursor:pointer;text-align:center' + (RUI.busy ? ';opacity:.6;pointer-events:none' : '') + '">📂 Importar modelo 3D con huesos<input type="file" multiple accept="' + CrixImport3D.ACCEPT + '" style="display:none" onchange="crxRigImport(this)"></label></div>';
     h += '<div id="rig-status" style="padding:0 12px 4px;font-size:10px;color:var(--text3)">' + E(RUI.msg) + '</div>';
     const ids = Object.keys(rigs);
     if (ids.length) {

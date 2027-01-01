@@ -14,7 +14,7 @@ const hashes = [...html.matchAll(/^<script>([\s\S]*?)<\/script>/gm)]
   .map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
 
 const PAGE_CSP = [
-  "script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js https://accounts.google.com/gsi/client blob: 'wasm-unsafe-eval' " + hashes.join(' '),
+  "script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/ https://cdn.jsdelivr.net/npm/fflate@0.6.9/umd/index.js https://accounts.google.com/gsi/client blob: 'wasm-unsafe-eval' " + hashes.join(' '),
   "script-src-attr 'unsafe-inline'",   // los botones con onclick="…" de la interfaz
   "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'",
 ].join('; ');
