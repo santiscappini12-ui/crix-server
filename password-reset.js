@@ -52,6 +52,7 @@ module.exports = function passwordReset(app, d) {
 
       const DB = d.getDB();
       user.pw = d.hashPassword(pw);
+      if (req.body.v === 2 && /^crx2\./.test(pw)) user.pwV = 2; else delete user.pwV;
       delete rec.hash;   // un solo uso (se conserva el historial para el tope diario)
       for (const [k, s] of Object.entries(DB.sessions)) if (s.userId === user.id) delete DB.sessions[k];
       for (const [k, t] of Object.entries(DB.appealTokens || {})) if (t.userId === user.id) delete DB.appealTokens[k];

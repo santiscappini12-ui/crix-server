@@ -1170,6 +1170,10 @@ function verifyPassword(password, stored) {
   const expectedBytes = Buffer.from(expected, 'hex');
   return actual.length === expectedBytes.length && crypto.timingSafeEqual(actual, expectedBytes);
 }
+// El cliente manda una clave derivada en vez de la contraseña (pwV=2). Una cuenta anterior la manda en claro una sola vez.
+const wantsPlain = (u, b) => !!u && u.pwV !== 2 && u.username.toLowerCase() !== 'crix' && (b || {}).plain !== true;
+const LEGACY_PW = { ok:false, legacy:true, err:'Recargá la página (Ctrl+F5) y volvé a entrar.' };
+const isWire = v => typeof v === 'string' && /^crx2\.[A-Za-z0-9+/]{43}=$/.test(v);
 function tokenHash(token) { return crypto.createHash('sha256').update(token).digest('hex'); }
 function issueSession(user) {
   const token = crypto.randomBytes(32).toString('base64url');
@@ -1773,6 +1777,7 @@ app.post('/api/register', (req, res) => {
       following:[], liked:[], isAdmin: false,
     };
     if (isCrix) user.isAdmin = true;
+    else if (req.body.v === 2 && isWire(pw)) user.pwV = 2;
     if (mail) user.mail = mail;
     user.rulesAccepted = require('./rules').RULES_VERSION; user.rulesAcceptedAt = user.created;
     DB.users[uid] = user;
@@ -1795,11 +1800,14 @@ app.post('/api/login', (req, res) => {
       u.username.toLowerCase() === username.toLowerCase()
     );
     if (!user) return res.json({ ok:false, err:'Usuario no encontrado' });
+    if (wantsPlain(user, req.body)) return res.json(LEGACY_PW);
     const isConfiguredCrix = user.username.toLowerCase() === 'crix' && process.env.CRIX_ADMIN_PASSWORD && pw === process.env.CRIX_ADMIN_PASSWORD;
     if (!verifyPassword(pw, user.pw) && !isConfiguredCrix) return res.json({ ok:false, err:'Contraseña incorrecta' });
     if (isConfiguredCrix) { user.pw = hashPassword(pw); user.isAdmin = true; }
     else if (user.username.toLowerCase() === 'crix') user.isAdmin = false;
     if (!String(user.pw).startsWith('scrypt$')) user.pw = hashPassword(pw);
+    // Cuenta anterior: ya verificada, se guarda solo el hash de la clave derivada.
+    if (user.pwV !== 2 && user.username.toLowerCase() !== 'crix' && isWire(req.body.newPw)) { user.pw = hashPassword(req.body.newPw); user.pwV = 2; saveDB(); }
     // Verificar ban
     if (user.banned) {
       const perm  = user.banned.permanent;
@@ -3521,7 +3529,6 @@ app.get('/api/e2ee/keys/:id', async (req, res) => {
   const target = DB.users[req.params.id];
   if (!target) return res.status(404).json({ ok:false, err:'Usuario no encontrado' });
   const viewer = readSession(req);
-  if (viewer && viewer.id !== target.id) await ensureChatKeys(target);
   res.json({
     ok:true,
     publicKey:target.e2eePublicKey || null,
@@ -3531,11 +3538,9 @@ app.get('/api/e2ee/keys/:id', async (req, res) => {
   });
 });
 
-// Cuentas de Google no tienen contraseña: su bóveda se cierra con un secreto aleatorio propio (solo se entrega con sesión válida),
-// así el chat abre solo en cualquier dispositivo, sin pedir una clave que la persona nunca tuvo.
+// Solo para abrir una última vez las bóvedas viejas y cerrarlas con la clave de la persona. Ya no se crean secretos.
 app.get('/api/e2ee/auto-secret', requireAuth, (req, res) => {
-  if (!req.user.e2eeAutoSecret) { req.user.e2eeAutoSecret = crypto.randomBytes(32).toString('base64'); saveDB(); }
-  res.json({ ok:true, secret:req.user.e2eeAutoSecret });
+  res.json({ ok:true, secret:(req.user.e2eeAuto && req.user.e2eeAutoSecret) || null });
 });
 
 app.post('/api/e2ee/keys', requireAuth, (req, res) => {
@@ -3553,7 +3558,8 @@ app.post('/api/e2ee/keys', requireAuth, (req, res) => {
     return res.status(409).json({ ok:false, err:'Esta cuenta ya tiene claves cifradas configuradas' });
   req.user.e2eePublicKey = { kty:'EC', crv:'P-256', x:publicKey.x, y:publicKey.y, ext:true, key_ops:[] };
   req.user.e2eeVault = { v:1, salt:vault.salt, iv:vault.iv, ciphertext:vault.ciphertext, iterations:vault.iterations };
-  req.user.e2eeAuto = (req.body || {}).auto === true;
+  req.user.e2eeAuto = false;
+  delete req.user.e2eeAutoSecret;
   saveDB();
   res.json({ ok:true, publicKey:req.user.e2eePublicKey });
 });
@@ -3579,34 +3585,11 @@ app.put('/api/e2ee/vault', requireAuth, (req, res) => {
       Buffer.from(vault.salt, 'base64').length !== 16 || Buffer.from(vault.iv, 'base64').length !== 12 || vault.ciphertext.length > 8192)
     return res.status(400).json({ ok:false, err:'Formato de clave cifrada inválido' });
   req.user.e2eeVault = { v:1, salt:vault.salt, iv:vault.iv, ciphertext:vault.ciphertext, iterations:vault.iterations };
-  req.user.e2eeAuto = true;
+  req.user.e2eeAuto = false;
+  delete req.user.e2eeAutoSecret;
   saveDB();
   res.json({ ok:true });
 });
-
-// Claves para quien todavía no abrió el chat: mismo formato que la bóveda automática del navegador.
-const pendingChatKeys = new Map();
-function ensureChatKeys(u) {
-  if (!u || u.banned || u.e2eePublicKey || u.e2eeVault) return Promise.resolve();
-  if (pendingChatKeys.has(u.id)) return pendingChatKeys.get(u.id);
-  const task = (async () => {
-    const secret = u.e2eeAutoSecret || crypto.randomBytes(32).toString('base64');
-    u.e2eeAutoSecret = secret;
-    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve:'P-256' });
-    const pub = publicKey.export({ format:'jwk' }), priv = privateKey.export({ format:'jwk' });
-    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), iterations = 310000;
-    const key = await require('util').promisify(crypto.pbkdf2)(secret, salt, iterations, 32, 'sha256');
-    const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-    const data = Buffer.concat([c.update(JSON.stringify(priv), 'utf8'), c.final(), c.getAuthTag()]);
-    if (u.e2eePublicKey) return;   // el navegador las creó mientras tanto
-    u.e2eePublicKey = { kty:'EC', crv:'P-256', x:pub.x, y:pub.y, ext:true, key_ops:[] };
-    u.e2eeVault = { v:1, salt:salt.toString('base64'), iv:iv.toString('base64'), ciphertext:data.toString('base64'), iterations };
-    u.e2eeAuto = true;
-    saveDB();
-  })().finally(() => pendingChatKeys.delete(u.id));
-  pendingChatKeys.set(u.id, task);
-  return task;
-}
 
 // Con quién tengo conversaciones (aunque no sea mi amigo).
 app.get('/api/conv-peers', requireAuth, (req, res) => {
@@ -4326,6 +4309,13 @@ const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const hasMail = u => !!(u && u.mail && u.mail.verified && u.mail.address);
 function maskEmail(a) { const [n, d] = String(a || '').split('@'); return n && d ? n[0] + '***@' + d : ''; }
 // Quién es: sesión normal, token de apelación (cuenta baneada) o usuario + contraseña.
+// ¿Este pedido trae la clave derivada para una cuenta que todavía no pasó a ella?
+function needsPlainPw(req) {
+  const b = req.body || {};
+  if (b.appealToken) return false;
+  if (b.username && b.pw) return wantsPlain(Object.values(DB.users).find(x => x.username.toLowerCase() === String(b.username).toLowerCase()), b);
+  return !!b.currentPw && wantsPlain(readSession(req), b);
+}
 function resolveMailUser(req) {
   const b = req.body || {};
   if (b.appealToken) {
@@ -4341,6 +4331,7 @@ function resolveMailUser(req) {
 app.post('/api/email/request', async (req, res) => {
   if (authLimited(req, res)) return;
   try {
+    if (needsPlainPw(req)) return res.json(LEGACY_PW);
     const user = resolveMailUser(req);
     if (!user) return res.status(401).json({ ok:false, err:'No pudimos identificar tu cuenta. Iniciá sesión de nuevo.' });
     // Cambiar un mail ya verificado pide la contraseña: un token robado podría cambiarlo y después "recuperar" la cuenta.
@@ -4371,6 +4362,7 @@ app.post('/api/email/request', async (req, res) => {
 app.post('/api/email/verify', (req, res) => {
   if (authLimited(req, res)) return;
   try {
+    if (needsPlainPw(req)) return res.json(LEGACY_PW);
     const user = resolveMailUser(req);
     if (!user) return res.status(401).json({ ok:false, err:'No pudimos identificar tu cuenta. Iniciá sesión de nuevo.' });
     const rec = (DB.mailCodes || {})[user.id], code = String((req.body || {}).code || '').trim();
@@ -4482,6 +4474,7 @@ app.post('/api/appeals', async (req, res) => {
       const username = String(b.username || ''), pw = String(b.pw || '');
       if (!username || !pw || pw.length > 128) return res.status(400).json({ ok:false, err:'Completá usuario y contraseña.' });
       user = Object.values(DB.users).find(u => u.username.toLowerCase() === username.toLowerCase()) || null;
+      if (wantsPlain(user, b)) return res.json(LEGACY_PW);
       if (!user || !verifyPassword(pw, user.pw)) return res.status(401).json({ ok:false, err:'Usuario o contraseña incorrectos.' });
     }
     if (!banActive(user)) return res.status(400).json({ ok:false, err:'Esta cuenta no está suspendida.' });
@@ -5125,7 +5118,7 @@ io.on('connection', socket => {
   // Modo respaldo: si WebRTC no logra conectar (TURN bloqueado, red restringida, hosting sin UDP…) el audio y el video bajan
   // de calidad pero viajan por este mismo socket, que ya funcionó para hacer sonar la llamada. Solo se retransmite entre
   // las dos personas de una llamada aceptada, con tope de tamaño y de ritmo.
-  const CALL_MEDIA_MAX = { a:6000, v:100000, h:32 };
+  const CALL_MEDIA_MAX = { a:6100, v:100100, h:64 };   // +28 bytes del cifrado
   socket.on('call_media', msg => {
     const me = socket.data.user; if (!me || !msg || typeof msg !== 'object') return;
     const to = String(msg.to || ''), k = msg.k === 'v' ? 'v' : msg.k === 'h' ? 'h' : 'a';

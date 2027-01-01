@@ -1235,10 +1235,11 @@ const CrixLoading = (() => {
 </div>
 <div class="mo-overlay" id="mo-chat-key">
   <div class="mo-box" style="max-width:420px">
-    <h3>🔐 Desbloquear chat E2EE</h3>
-    <p style="color:var(--text2);font-size:12px;line-height:1.6">Tu chat se guardó con la contraseña de tu cuenta. Ingresala una sola vez para actualizarlo: después se abre solo, sin pedirla más.</p>
-    <input class="inp" id="chat-key-password" type="password" autocomplete="current-password" placeholder="Contraseña de tu cuenta" onkeydown="if(event.key==='Enter')submitChatKeyPassword()">
-    <div class="mo-btns"><button class="btn btn-g" onclick="cancelChatKeyPassword()">Cancelar</button><button class="btn btn-p" onclick="submitChatKeyPassword()">Desbloquear</button></div>
+    <h3 id="chat-key-title">🔐 Clave de cifrado</h3>
+    <p id="chat-key-text" style="color:var(--text2);font-size:12px;line-height:1.6"></p>
+    <input class="inp" id="chat-key-password" type="password" maxlength="128" placeholder="Clave de cifrado" onkeydown="if(event.key==='Enter')submitChatKeyPassword()">
+    <input class="inp" id="chat-key-repeat" type="password" maxlength="128" autocomplete="new-password" placeholder="Repetí la clave" style="margin-top:8px" onkeydown="if(event.key==='Enter')submitChatKeyPassword()">
+    <div class="mo-btns"><button class="btn btn-g" id="chat-key-forgot" onclick="forgotChatKeyPassword()">Olvidé mi clave</button><button class="btn btn-g" onclick="cancelChatKeyPassword()">Ahora no</button><button class="btn btn-p" onclick="submitChatKeyPassword()">Aceptar</button></div>
   </div>
 </div>
 <!-- ═══ GAME ═══ -->
@@ -2859,9 +2860,31 @@ const CHAT_ENCODER = new TextEncoder();
 function chatBytesToB64(bytes) { let binary=''; const data=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes); for(let i=0;i<data.length;i+=0x8000)binary+=String.fromCharCode(...data.subarray(i,i+0x8000)); return btoa(binary); }
 function chatB64ToBytes(value) { const binary=atob(value); const bytes=new Uint8Array(binary.length); for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i); return bytes; }
 function setChatKeyStatus(ready) { const el=document.getElementById('chat-e2ee-status'); if(el){el.textContent=ready?'🔐':'🔒';el.title=ready?'Chat E2EE desbloqueado':'Desbloquear chat cifrado';} }
-function requestChatKeyPassword() { return new Promise(resolve=>{ CHAT_KEY_RESOLVE=resolve; const input=document.getElementById('chat-key-password'); if(input)input.value=''; openModal('mo-chat-key'); setTimeout(()=>input?.focus(),50); }); }
-function submitChatKeyPassword() { const value=document.getElementById('chat-key-password')?.value||''; if(!value)return; closeModal('mo-chat-key'); if(CHAT_KEY_RESOLVE){const resolve=CHAT_KEY_RESOLVE;CHAT_KEY_RESOLVE=null;resolve(value);} }
-function cancelChatKeyPassword() { closeModal('mo-chat-key'); if(CHAT_KEY_RESOLVE){const resolve=CHAT_KEY_RESOLVE;CHAT_KEY_RESOLVE=null;resolve(null);} }
+// Clave de cifrado de las cuentas de Google: la inventa la persona, no se envía ni se guarda en el servidor.
+let CHAT_KEY_CREATING = false, CHAT_KEY_SKIPPED = false;
+function requestChatKeyPassword(creating) {
+  return new Promise(resolve => {
+    CHAT_KEY_RESOLVE = resolve; CHAT_KEY_CREATING = creating;
+    const $ = id => document.getElementById(id);
+    $('chat-key-title').textContent = creating ? '🔐 Inventá tu clave de cifrado' : '🔐 Escribí tu clave de cifrado';
+    $('chat-key-text').textContent = creating
+      ? 'Protege tus chats y llamadas. No es la de Google y Crix no la conoce: si la olvidás, perdés el historial. Mínimo 8 caracteres.'
+      : 'La clave que inventaste para tus chats en Crix.';
+    $('chat-key-password').value = ''; $('chat-key-repeat').value = '';
+    $('chat-key-repeat').style.display = creating ? '' : 'none'; $('chat-key-forgot').style.display = creating ? 'none' : '';
+    openModal('mo-chat-key'); setTimeout(() => $('chat-key-password').focus(), 50);
+  });
+}
+function endChatKeyPrompt(value) { closeModal('mo-chat-key'); const resolve = CHAT_KEY_RESOLVE; CHAT_KEY_RESOLVE = null; if (resolve) resolve(value); }
+function submitChatKeyPassword() {
+  const value = document.getElementById('chat-key-password').value;
+  if (!value) return;
+  if (CHAT_KEY_CREATING && value.length < 8) return showToast('Usá al menos 8 caracteres.');
+  if (CHAT_KEY_CREATING && value !== document.getElementById('chat-key-repeat').value) return showToast('Las claves no coinciden.');
+  endChatKeyPrompt(value);
+}
+function cancelChatKeyPassword() { endChatKeyPrompt(null); }
+function forgotChatKeyPassword() { if (confirm('Se crea una clave nueva y los mensajes anteriores no se van a poder leer. ¿Seguir?')) endChatKeyPrompt({ reset:true }); }
 async function deriveChatVaultKey(password,salt,iterations=CHAT_KDF_ITERATIONS) {
   const material=await crypto.subtle.importKey('raw',CHAT_ENCODER.encode(password),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
@@ -2878,47 +2901,110 @@ async function chatUnwrapVault(vault,pass) {
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:chatB64ToBytes(vault.iv)},key,chatB64ToBytes(vault.ciphertext));
   return JSON.parse(new TextDecoder().decode(plain));
 }
-// Nadie escribe ninguna clave: la bóveda se cierra con un secreto propio de la cuenta que el servidor entrega solo con la sesión.
-// Solo las bóvedas viejas (cerradas con la contraseña) piden esa contraseña UNA vez, para pasarlas al sistema automático.
+// Cuentas con contraseña: la bóveda se cierra en este dispositivo con la contraseña y el servidor no guarda ningún secreto que la abra.
+// Se desbloquea al iniciar sesión; después queda en este dispositivo como CryptoKey no exportable hasta cerrar sesión.
+// Cuentas de Google: no tienen contraseña, así que inventan una clave de cifrado que se usa solo en el dispositivo.
+function chatKeyStore(mode, run) {
+  return new Promise((ok, ko) => {
+    const open = indexedDB.open('crix-e2ee', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    open.onerror = () => ko(open.error);
+    open.onsuccess = () => { const db = open.result, tx = db.transaction('keys', mode), rq = run(tx.objectStore('keys'));
+      tx.oncomplete = () => { db.close(); ok(rq && rq.result); }; tx.onerror = tx.onabort = () => { db.close(); ko(tx.error); }; };
+  });
+}
+function forgetChatKeys() { CHAT_KEY_SKIPPED = false; CALL_KEYS.clear(); try { chatKeyStore('readwrite', s => s.clear()).catch(() => {}); } catch (_) { /* sin IndexedDB */ } }
+// Cierra la bóveda y comprueba que se pueda abrir antes de reemplazar la anterior.
+async function chatSealVault(privateJwk, pass) {
+  const vault = await chatWrapVault(privateJwk, pass), check = await chatUnwrapVault(vault, pass);
+  if (check.d !== privateJwk.d) throw new Error('No se pudo verificar la clave del chat.');
+  return vault;
+}
 async function initializeChatEncryption(password='') {
-  if(CHAT_PRIVATE_KEY)return true;
-  if(CHAT_KEY_TASK)return CHAT_KEY_TASK;
+  if(CHAT_PRIVATE_KEY && !password)return true;
+  if(CHAT_KEY_TASK){ if(!password)return CHAT_KEY_TASK; await CHAT_KEY_TASK; }
   CHAT_KEY_TASK=(async()=>{
     if(!ME||ME.guest||!crypto?.subtle){setChatKeyStatus(false);return false;}
-    const auto=(await apiRequest('/api/e2ee/auto-secret')).secret;
-    const readVault=async()=>apiRequest('/api/e2ee/keys/'+encodeURIComponent(ME.id));
-    let result=await readVault(),privateJwk=null;
-    // Cuenta de Google con bóveda vieja (cerrada con una clave que nadie puede dar): se reinician las claves, sin pedir nada.
-    if(result.publicKey&&result.vault&&!result.auto&&!password&&ME.passwordless){
-      await apiRequest('/api/e2ee/reset',{method:'POST'}); result=await readVault();
+    const uid=ME.id, google=!!ME.passwordless;
+    const readVault=async()=>apiRequest('/api/e2ee/keys/'+encodeURIComponent(uid));
+    const autoSecret=async()=>(await apiRequest('/api/e2ee/auto-secret')).secret;
+    let result=await readVault(),privateJwk=null,key=null;
+    let secret=password;
+    if(!password&&result.publicKey&&!(google&&result.auto)){
+      const saved=await chatKeyStore('readonly',s=>s.get(uid)).catch(()=>null);
+      if(saved&&saved.x===result.publicKey.x)key=saved.key;
     }
-    if(!result.publicKey||!result.vault){
+    if(!key&&google&&!secret){
+      if(CHAT_KEY_SKIPPED){setChatKeyStatus(false);return false;}
+      secret=await requestChatKeyPassword(!result.vault||!!result.auto);
+      if(secret&&secret.reset){ await apiRequest('/api/e2ee/reset',{method:'POST'}); result=await readVault(); secret=await requestChatKeyPassword(true); }
+      if(!secret){CHAT_KEY_SKIPPED=true;setChatKeyStatus(false);return false;}
+    }
+    if(!key&&(!result.publicKey||!result.vault)){
+      if(!secret)throw new Error('Cerrá sesión y volvé a entrar para activar tu chat cifrado.');
       const pair=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
       const publicJwk=await crypto.subtle.exportKey('jwk',pair.publicKey);
       privateJwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
-      const vault=await chatWrapVault(privateJwk,auto);
-      try { result=await apiRequest('/api/e2ee/keys',{method:'POST',body:{publicKey:publicJwk,vault,auto:true}}); result.vault=vault; result.auto=true; }
+      const vault=await chatSealVault(privateJwk,secret);
+      try { result=await apiRequest('/api/e2ee/keys',{method:'POST',body:{publicKey:publicJwk,vault,auto:false}}); result.vault=vault; result.auto=false; }
       catch(err) { if(err.status!==409)throw err; result=await readVault(); privateJwk=null; }
       if(!result.publicKey||!result.vault)throw new Error('No se pudieron recuperar las claves de esta cuenta.');
     }
-    if(!privateJwk){
-      if(result.auto) privateJwk=await chatUnwrapVault(result.vault,auto);
-      else {
-        // Bóveda vieja de una cuenta con contraseña: se pasa a automática en silencio cuando se inicia sesión con la contraseña.
-        const pass=password;
-        if(!pass)throw new Error('Cerrá sesión y volvé a entrar para abrir tu chat cifrado.');
-        privateJwk=await chatUnwrapVault(result.vault,pass);
-        await apiRequest('/api/e2ee/vault',{method:'PUT',body:{vault:await chatWrapVault(privateJwk,auto)}});
+    if(!key&&!privateJwk){
+      if(result.auto){
+        // Bóveda vieja (la podía abrir el servidor): al entrar con la contraseña se vuelve a cerrar solo con ella.
+        privateJwk=await chatUnwrapVault(result.vault,await autoSecret());
+        if(secret)await apiRequest('/api/e2ee/vault',{method:'PUT',body:{vault:await chatSealVault(privateJwk,secret),auto:false}});
+      } else {
+        if(!secret)throw new Error('Cerrá sesión y volvé a entrar para abrir tu chat cifrado.');
+        privateJwk=await chatUnwrapVault(result.vault,secret);
       }
     }
-    CHAT_PRIVATE_KEY=await importChatPrivateKey(privateJwk);
+    if(!key)key=await importChatPrivateKey(privateJwk);
+    if(!ME||ME.id!==uid)return false;
+    await chatKeyStore('readwrite',s=>s.put({key,x:result.publicKey.x},uid)).catch(()=>{});
+    CHAT_PRIVATE_KEY=key;
     CHAT_PUBLIC_KEY=result.publicKey;
-    CHAT_PUBLIC_KEYS.set(ME.id,CHAT_PUBLIC_KEY); setChatKeyStatus(true); return true;
-  })().catch(err=>{CHAT_PRIVATE_KEY=null;CHAT_PUBLIC_KEY=null;setChatKeyStatus(false);showToast(err.name==='OperationError'?'Contraseña incorrecta. No se pudo desbloquear el chat.':err.message||'No se pudo preparar el chat cifrado.');return false;})
+    CHAT_PUBLIC_KEYS.set(uid,CHAT_PUBLIC_KEY); setChatKeyStatus(true); return true;
+  })().catch(err=>{CHAT_KEY_SKIPPED=!!ME?.passwordless;CHAT_PRIVATE_KEY=null;CHAT_PUBLIC_KEY=null;setChatKeyStatus(false);showToast(err.name==='OperationError'?'Clave incorrecta. Tocá el candado del chat para reintentar.':err.message||'No se pudo preparar el chat cifrado.');return false;})
     .finally(()=>{CHAT_KEY_TASK=null;});
   return CHAT_KEY_TASK;
 }
-async function unlockChatEncryption() { return initializeChatEncryption(''); }
+// ── Llamadas: señalización (incluye la huella DTLS) y modo respaldo cifrados entre las dos personas ──
+const CALL_KEYS = new Map();
+async function callKey(peerId) {
+  const id = ME.id + '|' + peerId; if (CALL_KEYS.has(id)) return CALL_KEYS.get(id);
+  if (!await initializeChatEncryption()) throw new Error('Desbloqueá el chat cifrado para llamar.');
+  const pub = await getChatPublicKey(peerId); if (!pub) throw new Error('La otra cuenta todavía no activó el cifrado.');
+  const publicKey = await crypto.subtle.importKey('jwk', pub, { name:'ECDH', namedCurve:'P-256' }, false, []);
+  const shared = await crypto.subtle.deriveBits({ name:'ECDH', public:publicKey }, CHAT_PRIVATE_KEY, 256);
+  const base = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name:'HKDF', hash:'SHA-256', salt:CHAT_ENCODER.encode([ME.id, peerId].sort().join('_')), info:CHAT_ENCODER.encode('crix-call-v1') }, base, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+  CALL_KEYS.set(id, key); return key;
+}
+async function callSeal(peerId, label, data) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv, additionalData:CHAT_ENCODER.encode(ME.id + '>' + peerId + ':' + label) }, await callKey(peerId), data));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out;
+}
+async function callOpen(peerId, label, data) {
+  const b = new Uint8Array(data);
+  return crypto.subtle.decrypt({ name:'AES-GCM', iv:b.subarray(0, 12), additionalData:CHAT_ENCODER.encode(peerId + '>' + ME.id + ':' + label) }, await callKey(peerId), b.subarray(12));
+}
+let _callSigOut = Promise.resolve();
+function callEmitSignal(to, kind, value) {
+  _callSigOut = _callSigOut.then(async () => {
+    const sealed = value ? chatBytesToB64(await callSeal(to, kind, CHAT_ENCODER.encode(JSON.stringify(value)))) : null;
+    if (!socket) return;
+    socket.emit('call_signal', kind === 'ice' ? { to, kind, candidate: sealed ? { e:sealed } : null } : { to, kind, sdp:'e1.' + sealed });
+  }).catch(err => { console.warn('[CALL] no se pudo cifrar la señal', err); if (_callState && _callState.peerId === to) callHangup(err.message || 'No se pudo cifrar la llamada'); });
+}
+async function callOpenSignal(from, { kind, sdp, candidate }) {
+  const read = async b64 => JSON.parse(new TextDecoder().decode(await callOpen(from, kind, chatB64ToBytes(b64))));
+  if (kind === 'ice') return { kind, candidate: candidate ? await read(candidate.e) : null };
+  return { kind, sdp: await read(String(sdp).slice(3)) };
+}
+async function unlockChatEncryption() { CHAT_KEY_SKIPPED=false; return initializeChatEncryption(''); }
 async function getChatPublicKey(userId) {
   if(CHAT_PUBLIC_KEYS.has(userId))return CHAT_PUBLIC_KEYS.get(userId);
   const result=await apiRequest('/api/e2ee/keys/'+encodeURIComponent(userId));
@@ -2984,6 +3070,26 @@ function sessionProfile(user, users = {}) {
 }
 function swapForm(to) { document.getElementById('form-login').style.display = to === 'login' ? '' : 'none'; document.getElementById('form-reg').style.display = to === 'reg' ? '' : 'none'; document.getElementById('form-forgot').style.display = to === 'forgot' ? '' : 'none'; document.getElementById('auth-err').style.display = 'none'; }
 function authErr(m) { const e = document.getElementById('auth-err'); e.textContent = m; e.style.display = 'block'; }
+// ── La contraseña no sale de este dispositivo: al servidor va una clave derivada («crx2.…»). La de la bóveda del chat es otra, así que
+// con lo que recibe el servidor no se puede abrir. La cuenta «Crix» (administración por variable de entorno) queda como antes.
+async function crixWirePassword(username, password) {
+  const material = await crypto.subtle.importKey('raw', CHAT_ENCODER.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt:CHAT_ENCODER.encode('crix-auth-v2:' + username.toLowerCase()), iterations:600000 }, material, 256);
+  return 'crx2.' + chatBytesToB64(new Uint8Array(bits));
+}
+const crixPwFlag = (username, set) => { try { const k = 'crix_pwv2:' + username.toLowerCase(); if (set) localStorage.setItem(k, '1'); return !!localStorage.getItem(k); } catch (_) { return false; } };
+// send(valor, extra): primero la clave derivada. Solo una cuenta anterior a este cambio manda la contraseña, una última vez.
+async function crixWithPassword(username, password, send) {
+  if (username.toLowerCase() === 'crix') return send(password, { plain:true });
+  const wire = await crixWirePassword(username, password);
+  try { return await send(wire, { v:2 }); }
+  catch (err) {
+    if (!err.payload?.legacy) throw err;
+    // Protección: si esta cuenta ya usaba la clave derivada, no se entrega la contraseña sin preguntar.
+    if (crixPwFlag(username) && !confirm('El servidor pide tu contraseña sin cifrar aunque esta cuenta ya estaba protegida. ¿Enviarla igual? Si no cambiaste nada, cancelá.')) throw err;
+    return send(password, { plain:true, newPw:wire });
+  }
+}
 async function doForgot() {
   document.getElementById('auth-err').style.display = 'none';
   try {
@@ -2994,7 +3100,10 @@ async function doForgot() {
 async function doReset() {
   document.getElementById('auth-err').style.display = 'none';
   try {
-    await apiRequest('/api/password/reset', { method:'POST', body:{ username:document.getElementById('f-u').value.trim(), code:document.getElementById('f-c').value, pw:document.getElementById('f-p').value }, token:'' });
+    const username = document.getElementById('f-u').value.trim(), pw = document.getElementById('f-p').value;
+    if (pw.length < 8 || pw.length > 128) throw new Error('La contraseña debe tener entre 8 y 128 caracteres.');
+    await apiRequest('/api/password/reset', { method:'POST', body:{ username, code:document.getElementById('f-c').value, pw:await crixWirePassword(username, pw), v:2 }, token:'' });
+    crixPwFlag(username, true);
     ['f-c','f-p'].forEach(id => document.getElementById(id).value = '');
     swapForm('login'); showToast('✅ Contraseña cambiada. Iniciá sesión.');
   } catch (err) { authErr(err.message); }
@@ -3005,7 +3114,8 @@ async function doLogin() {
   const password = document.getElementById('a-p').value;
   if (!username || !password) { authErr('Completá los campos.'); return; }
   try {
-    const result = await apiRequest('/api/login', { method:'POST', body:{ username, pw:password }, token:'' });
+    const result = await crixWithPassword(username, password, (value, extra) => apiRequest('/api/login', { method:'POST', body:{ username, pw:value, ...extra }, token:'' }));
+    if (username.toLowerCase() !== 'crix') crixPwFlag(username, true);
     loginAs(result.user, result.token, null, password);
   } catch (err) {
     if (err.payload?.banned) { showBanScreen(err.payload.banned, { username, appealToken: err.payload.appealToken, mail: err.payload.appealMail }); return; }
@@ -3040,8 +3150,10 @@ async function doRegister() {
   if (!document.getElementById('r-rules').checked) { authErr('Tenés que aceptar las reglas de uso.'); return; }
   try {
     const legacy = _legacyReg && _legacyReg.username.toLowerCase() === username.toLowerCase() ? _legacyReg : null;
-    const result = await apiRequest('/api/register', { method:'POST', body:{ username, pw:password, color:legacy ? legacy.color : randColor(), acceptRules: window.CRIX_RULES_VERSION || 4,
+    const plain = username.toLowerCase() === 'crix';
+    const result = await apiRequest('/api/register', { method:'POST', body:{ username, pw:plain ? password : await crixWirePassword(username, password), v:plain ? 1 : 2, color:legacy ? legacy.color : randColor(), acceptRules: window.CRIX_RULES_VERSION || 4,
       email:document.getElementById('r-m').value.trim(), code:document.getElementById('r-c').value }, token:'' });
+    if (!plain) crixPwFlag(username, true);
     loginAs(result.user, result.token, legacy && legacy.id, password);
   } catch (err) { authErr(err.message); }
 }
@@ -3303,6 +3415,8 @@ async function removeProfileAvatar() {
 function bootApp() {
   try { window.CrixSplash && CrixSplash.ready(); } catch (_) {}
   ensureDefaultMaps();
+  // Google: al entrar se pide crear (o escribir, en un equipo nuevo) la clave de cifrado.
+  if (ME.passwordless && !ME.guest && !ME.banned) setTimeout(() => initializeChatEncryption(), 800);
   // Verificar ban
   if (ME.banned) {
     const now = new Date();
@@ -3395,7 +3509,8 @@ async function sendBanAppeal() {
   }
   btn.disabled = true; btn.textContent = 'Enviando…';
   try {
-    await apiRequest('/api/appeals', { method:'POST', body, token:'' });
+    if (A.token) await apiRequest('/api/appeals', { method:'POST', body, token:'' });
+    else await crixWithPassword(body.username, body.pw, (value, extra) => apiRequest('/api/appeals', { method:'POST', body:{ ...body, pw:value, plain:!!extra.plain }, token:'' }));
     const to = A.mail || (body.contact || '');
     if (window.crixSent) crixSent('Enviado');
     document.getElementById('appeal-box').innerHTML = '<div style="font-weight:700;color:#22c55e">✅ Apelación enviada</div><div style="font-size:13px;color:var(--text2)">El equipo de Crix la va a revisar' + (to ? ' y te responde a ' + esc(to) : '') + '. Si no te contestamos, escribinos a crix.support@gmail.com. Podés mandar otra recién en 24 horas.</div>';
@@ -4541,7 +4656,7 @@ function logout() {
   if (!confirm('\u00bfCerrar sesi\u00f3n?')) return;
   apiRequest('/api/logout', { method:'POST' }).catch(() => {});
   if (socket) { socket.auth = {}; socket.disconnect(); }
-  CHAT_PRIVATE_KEY = null; CHAT_PUBLIC_KEY = null; CHAT_PUBLIC_KEYS.clear(); setChatKeyStatus(false);
+  CHAT_PRIVATE_KEY = null; CHAT_PUBLIC_KEY = null; CHAT_PUBLIC_KEYS.clear(); setChatKeyStatus(false); forgetChatKeys();
   DB.del('session'); DB.del('token'); ME = null; CLOUD_READY = false;
   _pushedFor = null; _syncRetry = 0;
   showAuthScreen(); swapForm('login');
@@ -5060,7 +5175,13 @@ function onGizmoDrag(e) { if(!selPart||!gizmoAxis)return; const wrap=document.ge
     else if(stTool==='scl'){const key='s'+gizmoAxis,dimension=Math.max(0.1,snapStudioValue(selPart.data[key]+delta[axisIndex]*2,stSnap));const ratio=dimension/Math.max(0.1,selPart.data[key]);selPart.data[key]=dimension;selPart.mesh.scale[axisIndex]*=ratio;updateSelectionOutline();} gizmoStart.copy(hitPt);}
   updateGizmoPos();renderProps(selPart); }
 function snapStudioValue(value,step) { return step>0?Math.round(value/step)*step:value; }
-function _stLoop() { requestAnimationFrame(_stLoop); if (!stRenderer) return; const cx = stCamTarget.x + stCamDist*Math.sin(stCamTheta)*Math.cos(stCamPhi); const cy = stCamTarget.y + stCamDist*Math.sin(stCamPhi); const cz = stCamTarget.z + stCamDist*Math.cos(stCamTheta)*Math.cos(stCamPhi); stCamera.position.set(cx, cy, cz); stCamera.lookAt(stCamTarget); if(typeof stepEditorPhysics==='function')stepEditorPhysics(); if(selOutline&&selPart)updateSelectionOutline(); if(stRig)updateLightRigFocus(stRig, stCamTarget); stRenderer.render(stScene, stCamera); }
+// Vista previa en el Studio: los modelos con huesos reproducen sus animaciones sin tener que entrar a probar.
+let _stAnimAt = 0;
+function _stAnimateRigs() {
+  const now = performance.now(), dt = Math.min(0.1, (now - (_stAnimAt || now)) / 1000); _stAnimAt = now;
+  for (const p of stParts) { const av = p.data.isNPC && p.data.rigId && p.mesh && p.mesh.userData.avatar; if (av) try { CrixAvatar.update(av, dt, { speed: 0, onGround: true }); } catch (_) { /* sin vista previa */ } }
+}
+function _stLoop() { requestAnimationFrame(_stLoop); if (!stRenderer) return; const cx = stCamTarget.x + stCamDist*Math.sin(stCamTheta)*Math.cos(stCamPhi); const cy = stCamTarget.y + stCamDist*Math.sin(stCamPhi); const cz = stCamTarget.z + stCamDist*Math.cos(stCamTheta)*Math.cos(stCamPhi); stCamera.position.set(cx, cy, cz); stCamera.lookAt(stCamTarget); if(typeof stepEditorPhysics==='function')stepEditorPhysics(); if(selOutline&&selPart)updateSelectionOutline(); if(stRig)updateLightRigFocus(stRig, stCamTarget); _stAnimateRigs(); stRenderer.render(stScene, stCamera); }
 function studioSnapshot() { const maps = getMaps(), map = maps[stMapId]; if (!map) return ''; return JSON.stringify({ name:map.name||'', parts:stParts.map(p=>({...p.data})), scripts:stScripts.map(s=>({...s})), lighting:{...stLighting} }); }
 function updateHubHistoryButtons() { const undo=document.getElementById('hub-undo'), redo=document.getElementById('hub-redo'); if(undo)undo.disabled=!stUndoStack.length; if(redo)redo.disabled=!stRedoStack.length; }
 function recordStudioHistory() { if(stHistoryApplying||!stMapId)return; const snap=studioSnapshot(); if(!snap||snap.length>12000000||stUndoStack[stUndoStack.length-1]===snap)return; stUndoStack.push(snap);let size=stUndoStack.reduce((sum,item)=>sum+item.length,0);while(stUndoStack.length>20||size>12000000){size-=stUndoStack.shift().length;}stRedoStack=[];updateHubHistoryButtons(); }
@@ -5116,6 +5237,9 @@ async function importObjModel(event) {
   const input = event.target, files = Array.from(input.files || []); input.value = ''; if (!files.length) return;
   try {
     const { scene, name } = await CrixImport3D.load(files), groups = new Map(), v = new THREE.Vector3(), t = new THREE.Vector2();
+    // Con huesos: no se puede convertir en piezas sueltas (se perdería el esqueleto); se sube como modelo articulado y se coloca.
+    let rigged = false; scene.traverse(o => { if (o.isSkinnedMesh || o.isBone) rigged = true; });
+    if (rigged && window.crxRigImport) { showToast('🦴 Importando modelo con huesos…'); await window.crxRigImport({ files, value: '' }, true); return; }
     const mins = [Infinity, Infinity, Infinity], maxs = [-Infinity, -Infinity, -Infinity];
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
@@ -5436,7 +5560,7 @@ function spawnNpcFromPlayer(mine) {
 function spawnNpc(npcId, player) { const npc = NPC_LIB.find(n => n.id === npcId); if (!npc) return; recordStudioHistory();
   // Con un jugador: se copia su avatar tal como está ahora (aspecto, accesorios y color); el NPC no cambia si él cambia el suyo después.
   const pLook = player ? CrixAvatar.profileLook(player.look && typeof player.look === 'object' ? player.look : {}) : null;
-  const d = { id:'npc'+Date.now(), type:'NPC', name:player ? String(player.username || npc.name).slice(0, 80) : npc.name, x:stCamTarget.x+(Math.random()-.5)*10, y:0.5, z:stCamTarget.z+(Math.random()-.5)*10, sx:1, sy:3.05, sz:1, rx:0, ry:0, rz:0, color:(player && player.color) || npc.color, skinColor:(pLook && pLook.skin) || '#ffd9b3', look:pLook ? pLook : Object.assign({}, NPC_LOOKS[npc.id]||{}), anchored:false, canCollide:true, transparent:0, material:'SmoothPlastic', isNPC:true, npcType:npc.type, hp:npc.hp, maxHp:npc.hp, npcIcon:npc.icon }; if (player) d.keepLook = true; const entry = addPartMesh(d); refreshExplorer(); selectPart(entry); closeModal('mo-npc'); showToast(player ? `🤖 NPC con el avatar de ${d.name} agregado` : `🤖 ${npc.name} agregado (igual que un jugador)`); }
+  const d = { id:'npc'+Date.now(), type:'NPC', name:player ? String(player.username || npc.name).slice(0, 80) : npc.name, x:stCamTarget.x+(Math.random()-.5)*10, y:0.5, z:stCamTarget.z+(Math.random()-.5)*10, sx:1, sy:3.05, sz:1, rx:0, ry:0, rz:0, color:(player && player.color) || npc.color, skinColor:(pLook && pLook.skin) || '#ffd9b3', look:pLook ? pLook : Object.assign({}, NPC_LOOKS[npc.id]||{}), anchored:false, canCollide:true, transparent:0, material:'SmoothPlastic', isNPC:true, npcType:npc.type, hp:npc.hp, maxHp:npc.hp, npcIcon:npc.icon }; const entry = addPartMesh(d); refreshExplorer(); selectPart(entry); closeModal('mo-npc'); showToast(player ? `🤖 NPC con el avatar de ${d.name} agregado` : `🤖 ${npc.name} agregado (igual que un jugador)`); }
 const TOOLBOX_ITEMS = [{name:'Castillo',icon:'🏰',cat:'Edificios',type:'Block',color:'#888888',sx:8,sy:12,sz:8},{name:'Árbol',icon:'🌲',cat:'Naturaleza',type:'Cylinder',color:'#228b22',sx:2,sy:8,sz:2},{name:'Roca',icon:'🪨',cat:'Naturaleza',type:'Block',color:'#666655',sx:3,sy:2,sz:3},{name:'Puerta',icon:'🚪',cat:'Edificios',type:'Block',color:'#8B4513',sx:2,sy:4,sz:0.3},{name:'Escalera',icon:'🪜',cat:'Edificios',type:'Wedge',color:'#aaaaaa',sx:2,sy:4,sz:6},{name:'Poste de luz',icon:'💡',cat:'Decoración',type:'Cylinder',color:'#f7c948',sx:0.3,sy:8,sz:0.3},{name:'Barril',icon:'🛢️',cat:'Decoración',type:'Cylinder',color:'#8B4513',sx:1.5,sy:2,sz:1.5},{name:'Fuente',icon:'⛲',cat:'Decoración',type:'Cylinder',color:'#aaaacc',sx:4,sy:0.5,sz:4},{name:'Pared',icon:'🧱',cat:'Edificios',type:'Block',color:'#cc8866',sx:8,sy:4,sz:0.5},{name:'Plataforma Neon',icon:'✨',cat:'Especial',type:'Block',color:'#00ffff',sx:6,sy:0.3,sz:6,material:'Neon'},{name:'Esfera Cristal',icon:'💎',cat:'Especial',type:'Sphere',color:'#88ccff',sx:3,sy:3,sz:3,material:'Glass'},{name:'Columna',icon:'🏛️',cat:'Edificios',type:'Cylinder',color:'#e8e0d0',sx:1.2,sy:8,sz:1.2}];
 let toolboxFilter = 'all';
 function openToolbox() { const cats = ['all', ...new Set(TOOLBOX_ITEMS.map(i => i.cat))]; document.getElementById('toolbox-cats').innerHTML = cats.map(c => `<button class="filter-btn ${toolboxFilter===c?'active':''}" onclick="setToolboxCat('${c}',this)">${c==='all'?'Todos':c}</button>`).join(''); renderToolboxGrid(); openModal('mo-toolbox'); }
@@ -10180,7 +10304,10 @@ const CallPcm = {
 function callFbHealthy(st) { return !!(st && st.viaServer && st.fbLastRx && Date.now() - st.fbLastRx < 15000); }
 function callFbSend(st, k, d) {
   if (!socket || !socket.connected || !st.fb) return;
-  socket.volatile.emit('call_media', { to: st.peerId, k, s: st.fb.seq++, d });
+  const fb = st.fb, s = fb.seq++;
+  fb.out = (fb.out || Promise.resolve()).then(() => callSeal(st.peerId, 'media-' + k, d))
+    .then(sealed => { if (socket && st.fb === fb) socket.volatile.emit('call_media', { to: st.peerId, k, s, d: sealed }); })
+    .catch(err => console.warn('[CALL] respaldo: no se pudo cifrar', err));
 }
 function callFbStart(st, why) {
   if (!st || _callState !== st || st.viaServer || !socket) return;
@@ -10500,7 +10627,7 @@ async function callCreatePeer(st) {
   };
   pc.onicecandidate = e => {
     if (e.candidate && e.candidate.type) st.cand[e.candidate.type] = true;
-    if (_callState === st && socket) socket.emit('call_signal', { to: st.peerId, kind:'ice', candidate: e.candidate ? (e.candidate.toJSON ? e.candidate.toJSON() : e.candidate) : null });
+    if (_callState === st) callEmitSignal(st.peerId, 'ice', e.candidate ? (e.candidate.toJSON ? e.candidate.toJSON() : e.candidate) : null);
   };
   const onState = () => callOnConnState(st);
   pc.onconnectionstatechange = onState; pc.oniceconnectionstatechange = onState;
@@ -10537,7 +10664,7 @@ async function callTryIceRestart(st, now) {
     if (st.role !== 'caller' && !now) { await new Promise(r => setTimeout(r, 2500)); }
     if (_callState !== st || !st.pc || callConnOk(st) || st.pc.signalingState !== 'stable') return;
     const offer = await st.pc.createOffer({ iceRestart:true }); await st.pc.setLocalDescription(offer);
-    if (socket) socket.emit('call_signal', { to: st.peerId, kind:'offer', sdp: offer.sdp });   // si el socket está caído, socket.io lo guarda y lo envía al volver
+    callEmitSignal(st.peerId, 'offer', offer.sdp);   // si el socket está caído, socket.io lo guarda y lo envía al volver
   } catch (err) { console.warn('[CALL] reinicio ICE', err); }
 }
 async function callFlushIce(st) { for (const c of st.pendingIce.splice(0)) { try { await st.pc.addIceCandidate(c); } catch {} } }
@@ -10546,7 +10673,7 @@ async function callFlushIce(st) { for (const c of st.pendingIce.splice(0)) { try
 async function callHandleSignal(st, { kind, sdp, candidate }) {
   const pc = st.pc; if (!pc || _callState !== st) return;
   if (kind === 'offer') {
-    if (st.lastOffer === sdp && st.lastAnswer) { if (socket) socket.emit('call_signal', { to: st.peerId, kind:'answer', sdp: st.lastAnswer }); return; }   // oferta repetida: solo se reenvía la respuesta
+    if (st.lastOffer === sdp && st.lastAnswer) { callEmitSignal(st.peerId, 'answer', st.lastAnswer); return; }   // oferta repetida: solo se reenvía la respuesta
     if (pc.signalingState === 'have-local-offer') {
       if (st.role === 'caller') return;                 // choque de ofertas: gana quien llamó
       try { await pc.setLocalDescription({ type:'rollback' }); } catch {}
@@ -10555,7 +10682,7 @@ async function callHandleSignal(st, { kind, sdp, candidate }) {
     await callFlushIce(st);
     const answer = await pc.createAnswer(); await pc.setLocalDescription(answer);
     st.lastOffer = sdp; st.lastAnswer = answer.sdp;
-    socket.emit('call_signal', { to: st.peerId, kind:'answer', sdp: answer.sdp });
+    callEmitSignal(st.peerId, 'answer', answer.sdp);
   } else if (kind === 'answer') {
     if (pc.signalingState !== 'have-local-offer') return;
     clearTimeout(st.offerTimer);
@@ -10571,7 +10698,7 @@ async function callOnAccepted(st) {
   try {
     const pc = await callCreatePeer(st);
     const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
-    socket.emit('call_signal', { to: st.peerId, kind:'offer', sdp: offer.sdp });
+    callEmitSignal(st.peerId, 'offer', offer.sdp);
     st.offerSdp = offer.sdp; callArmOfferRetry(st, 0);
   } catch (err) { callHangup('No se pudo iniciar la llamada'); }
 }
@@ -10580,7 +10707,7 @@ function callArmOfferRetry(st, n) {
   clearTimeout(st.offerTimer);
   st.offerTimer = setTimeout(() => {
     if (_callState !== st || !st.pc || n >= 3 || st.status === 'active' || st.pc.signalingState !== 'have-local-offer') return;
-    if (socket) socket.emit('call_signal', { to: st.peerId, kind:'offer', sdp: st.offerSdp });
+    callEmitSignal(st.peerId, 'offer', st.offerSdp);
     callArmOfferRetry(st, n + 1);
   }, 4000);
 }
@@ -11007,9 +11134,12 @@ function callInitSignaling() {
   socket.on('call_signal', ({ from, kind, sdp, candidate }) => {
     const st = _callState;
     if (!st || st.peerId !== from) return;
-    if (!st.pc) { if (kind === 'ice' && candidate) st.pendingIce.push(candidate); return; }
-    // Se encadenan para que se apliquen en orden, una por vez.
-    st.sigQ = (st.sigQ || Promise.resolve()).then(() => callHandleSignal(st, { kind, sdp, candidate })).catch(err => {
+    // Se encadenan para que se descifren y apliquen en orden, una por vez.
+    st.sigQ = (st.sigQ || Promise.resolve()).then(async () => {
+      const sig = await callOpenSignal(from, { kind, sdp, candidate });   // una señal sin cifrar o alterada se rechaza
+      if (!st.pc) { if (sig.kind === 'ice' && sig.candidate) st.pendingIce.push(sig.candidate); return; }
+      await callHandleSignal(st, sig);
+    }).catch(err => {
       console.warn('[CALL] señal', kind, err);
       // Un fallo al renegociar una llamada ya activa no la corta: el reinicio de ICE lo vuelve a intentar.
       if (_callState === st && st.status !== 'active') callHangup('Error de conexión en la llamada');
@@ -11024,7 +11154,10 @@ function callInitSignaling() {
     else if (st && st.peerId === from && st.status !== 'ended') callEndedCard(st, 'unavailable');
   });
   // Audio/video de respaldo (por el servidor). Si llega algo y WebRTC todavía no conectó, esta persona también pasa a ese modo.
-  socket.on('call_media', ({ from, k, d }) => {
+  let mediaIn = Promise.resolve();
+  socket.on('call_media', ({ from, k, d: sealed }) => { mediaIn = mediaIn.then(async () => {
+    if (!_callState || _callState.peerId !== from) return;
+    const d = await callOpen(from, 'media-' + k, sealed);
     const st = _callState; if (!st || st.peerId !== from || !['connecting', 'active'].includes(st.status)) return;
     if (!st.viaServer) {
       if (callConnOk(st)) {
@@ -11036,7 +11169,7 @@ function callInitSignaling() {
       if (!st.viaServer) { st.fbForced = false; return; }
     }
     callFbReceive(st, k, d);
-  });
+  }).catch(err => console.warn('[CALL] respaldo: paquete descartado', err)); });
   socket.on('connect', callSyncAfterReconnect);
   socket.on('call_end', ({ from, reason }) => {
     const st = _callState, wasActive = st && st.status === 'active', wasIncoming = st && st.status === 'incoming';

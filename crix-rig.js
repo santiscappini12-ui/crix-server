@@ -59,6 +59,8 @@
       const l = (by[key] || []).slice().sort((a, b) => a.depth - b.depth); if (!l.length) return;
       const left = l.filter(b => b.pos.x < cx - 1e-4), right = l.filter(b => b.pos.x > cx + 1e-4);
       if (left.length) mapping[logicalBase + 'L'] = left[0].name; if (right.length) mapping[logicalBase + 'R'] = right[0].name;
+      // Modelo que mira de costado (los dos lados tienen la misma x): se decide por el nombre. El «left» del modelo es el lado R del avatar.
+      if (!left.length && !right.length) for (const [words, side] of [[['left', 'l'], 'R'], [['right', 'r'], 'L']]) { const b = l.find(x => tokens(x.name).some(t => words.includes(t))); if (b) mapping[logicalBase + side] = b.name; }
     };
     // «Leg» genérico (Mixamo: LeftUpLeg + LeftLeg): si ya hay muslo, es la pantorrilla; si no, el más alto es el muslo y el siguiente la pantorrilla
     if (by.Leg) { if (by.UpperLeg && by.UpperLeg.length) by.LowerLeg = (by.LowerLeg || []).concat(by.Leg); else { const g = by.Leg.slice().sort((a, b) => a.depth - b.depth), half = Math.ceil(g.length / 2); by.UpperLeg = g.slice(0, half); by.LowerLeg = (by.LowerLeg || []).concat(g.slice(half)); } }
@@ -121,14 +123,13 @@
     let e = CACHE[id];
     if (!e) {
       e = CACHE[id] = { state: 'loading', data: null, cbs: [], url };
-      fetchBuf(url).then(parseBuffer).then(g => { e.data = prepare(g, cfg); e.state = 'ready'; }).catch(err => { console.warn('[CrixRig] no se pudo cargar el modelo', id, err); e.state = 'failed'; report('No se pudo cargar el modelo 3D: ' + (err && err.message || err)); delete CACHE[id]; })
+      fetchBuf(url).then(parseBuffer).then(g => { e.data = prepare(g, cfg); e.state = 'ready'; }).catch(err => { console.warn('[CrixRig] no se pudo cargar el modelo', id, err); e.state = 'failed'; })
         .then(() => { for (const f of e.cbs.splice(0)) { try { f(e.state === 'ready' ? e.data : null); } catch (_) { /* ajeno */ } } });
     }
     if (cb) { if (e.state === 'loading') e.cbs.push(cb); else cb(e.state === 'ready' ? e.data : null); }
     return e;
   }
   function forget(id) { delete CACHE[id]; }
-  function report(msg) { try { if (typeof global.showToast === 'function') global.showToast(msg); } catch (_) { /* sin interfaz */ } }
 
   // ───────────────────────── instancia por avatar ─────────────────────────
   // Copia de un modelo con piel (SkeletonUtils.clone)
@@ -286,10 +287,8 @@
     av.rigCfg = cfg; if (cfg.anims) AV.setAnims(av, cfg.anims);
     ensure(cfg.rigId + '|' + (cfg.v || ''), cfg.url, cfg, data => {
       if (av.disposed || av.rigCfg !== cfg) return;
-      if (!data) { if (done) done(false); return; }
-      let ok = false;
-      try { ok = attach(av, Object.assign({}, data, { cfg: cfg, mapping: Object.assign({}, data.mapping, cfg.map || {}) })); }
-      catch (err) { console.warn('[CrixRig] no se pudo armar el modelo', cfg.rigId, err); report('No se pudo armar el modelo 3D: ' + (err && err.message || err)); }
+      if (!data) { forget(cfg.rigId + '|' + (cfg.v || '')); if (typeof showToast === 'function') showToast('No se pudo cargar el modelo con huesos (mirá la consola, F12)'); if (done) done(false); return; }
+      const ok = attach(av, Object.assign({}, data, { cfg: cfg, mapping: Object.assign({}, data.mapping, cfg.map || {}) }));
       if (done) done(ok);
     });
   }
@@ -348,7 +347,8 @@
   }
   const refresh = () => { try { openGameSettings(); } catch (_) { /* panel cerrado */ } };
 
-  window.crxRigImport = async function (input) {
+  // place = true (botón «Importar 3D»): además lo coloca en el workspace y no cambia el personaje inicial.
+  window.crxRigImport = async function (input, place) {
     const files = Array.from(input.files || []); input.value = ''; if (!files.length || !stMapId) return;
     let f;
     if (!ME || !DB.get('token')) { toast('Iniciá sesión para importar modelos'); return; }
@@ -357,18 +357,48 @@
       f = await CrixImport3D.toGLB(files);
       const info = await CrixRig.analyze(await f.arrayBuffer());
       if (!info.ok) throw new Error(info.err || 'El modelo no tiene un esqueleto humanoide reconocible');
+      if (!info.boneCount) throw new Error('Este archivo no trae huesos. Exportalo de nuevo incluyendo el armature y los pesos.');
       const rid = 'rg_' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
       stuSave(); const maps = getMaps(); await apiRequest('/api/maps', { method: 'POST', body: maps[stMapId] });   // el juego tiene que existir en el servidor
       const name = f.name.replace(/\.glb$/i, '').slice(0, 60) || 'Personaje';
       const r = await putRig(stMapId, rid, f, name, p => { RUI.msg = 'Subiendo ' + p + ' %'; const el = document.getElementById('rig-status'); if (el) el.textContent = RUI.msg; });
       const cur = getMaps(); if (cur[stMapId]) { cur[stMapId].rigs = r.rigs; DB.set('maps', cur); }
       RUI.info[rid] = info;
-      stSettings.starterCharacter = Object.assign({ force: true, yaw: 0 }, stSettings.starterCharacter || {}, { rigId: rid });
+      if (!place) stSettings.starterCharacter = Object.assign({ force: true, yaw: 0 }, stSettings.starterCharacter || {}, { rigId: rid });
       RUI.msg = '✔ ' + name + ': ' + Object.keys(info.mapping).length + '/25 huesos reconocidos' + (info.clips.length ? ' · ' + info.clips.length + ' animación(es)' : '');
-      toast('Modelo importado. Guardá con 💾 para aplicarlo al juego.');
+      if (place) { window.crxRigPlace(rid); stuSave(true); } else toast('Modelo importado. Guardá con 💾 para aplicarlo al juego.');
     } catch (e) { RUI.msg = '✖ ' + e.message; toast(e.message); }
-    RUI.busy = false; refresh();
+    RUI.busy = false; if (!place) refresh();
   };
+  // Botón «Sumar animaciones»: agrega archivos de animación a un modelo que ya está subido.
+  window.crxRigAddAnims = async function (input, rid) {
+    const files = Array.from(input.files || []); input.value = '';
+    const meta = (mapRec().rigs || {})[rid]; if (!files.length || !meta || RUI.busy) return;
+    if (!ME || !DB.get('token')) { toast('Iniciá sesión para sumar animaciones'); return; }
+    RUI.busy = true; toast('Sumando animaciones…');
+    try {
+      const res = await fetch('/api/maps/' + encodeURIComponent(stMapId) + '/rigs/' + encodeURIComponent(rid), { headers: { Authorization: 'Bearer ' + DB.get('token') }, cache: 'no-store' });
+      if (!res.ok) throw new Error('No se pudo bajar el modelo (HTTP ' + res.status + ')');
+      const name = meta.name || 'Personaje', out = await CrixImport3D.addAnimations(await res.arrayBuffer(), files, name);
+      const info = await CrixRig.analyze(await out.file.arrayBuffer());
+      const r = await putRig(stMapId, rid, out.file, name);
+      const cur = getMaps(); if (cur[stMapId]) { cur[stMapId].rigs = r.rigs; DB.set('maps', cur); }
+      RUI.info[rid] = info;
+      // las nuevas que se reconocen por nombre se asignan solas y se actualizan los modelos ya colocados
+      const auto = autoAnims(info.clips.filter(c => out.added.includes(c.name)), true);
+      if (stSettings.starterCharacter && stSettings.starterCharacter.rigId === rid && auto) stSettings.animate = Object.assign({}, stSettings.animate, auto);
+      for (const p of stParts) {
+        if (!p.data.isNPC || p.data.rigId !== rid) continue;
+        if (auto) p.data.anims = Object.assign({}, p.data.anims, auto);
+        stScene.remove(p.mesh); p.mesh = makeHumanoidRig(p.data, true); stScene.add(p.mesh);
+      }
+      if (selPart && selPart.data.rigId === rid) selectPart(selPart);
+      stuSave(true);
+      toast('✔ Sumadas: ' + out.added.join(', ') + (out.skipped.length ? ' · No coinciden: ' + out.skipped.join(', ') : ''));
+    } catch (e) { toast(e.message || 'No se pudieron sumar las animaciones'); }
+    RUI.busy = false;
+  };
+  const addBtn = rid => '<div class="prop-row"><label class="btn btn-g" style="width:100%;font-size:11px;cursor:pointer;text-align:center">➕ Sumar animaciones<input type="file" multiple accept="' + CrixImport3D.ACCEPT + '" style="display:none" onchange="crxRigAddAnims(this,\'' + E(rid) + '\')"></label></div>';
   window.crxRigPick = function (rid) {
     const sc = stSettings.starterCharacter || {};
     if (!rid) delete stSettings.starterCharacter; else stSettings.starterCharacter = Object.assign({ force: true, yaw: 0 }, sc, { rigId: rid });
@@ -416,10 +446,20 @@
     return h;
   }
   // Coloca un modelo con huesos suelto en el mapa: un NPC que no pasea («quieto») y que se articula con el Animador, los scripts o clips.
+  // Reparte las animaciones del archivo por estado según su nombre. Si ninguna es de reposo, la primera queda como reposo.
+  function autoAnims(clips, onlyNamed) {
+    const good = (clips || []).filter(c => c.match); if (!good.length) return null;
+    const RE = { idle: /idle|reposo|breath/i, walk: /walk|camin/i, run: /run|sprint|corr/i, jump: /jump|salt/i, fall: /fall|caer|caida/i, sit: /sit|sent/i, crouch: /crouch|agach/i, swim: /swim|nad/i, wave: /wave|salud/i, dance: /danc|bail/i };
+    const out = {};
+    for (const slot in RE) { const c = good.find(x => RE[slot].test(x.name)); if (c) out[slot] = { t: 'clip', n: c.name }; }
+    if (!out.idle && !onlyNamed) out.idle = { t: 'clip', n: good[0].name };
+    return Object.keys(out).length ? out : null;
+  }
   window.crxRigPlace = function (rid) {
     const meta = (mapRec().rigs || {})[rid]; if (!meta || typeof addPartMesh !== 'function') return;
     const d = { id: 'npc' + Date.now(), type: 'NPC', name: String(meta.name || 'Modelo').slice(0, 80), x: stCamTarget.x, y: 0.5, z: stCamTarget.z, sx: 1, sy: 3.05, sz: 1, rx: 0, ry: 0, rz: 0, color: '#cccccc', skinColor: '#ffd9b3', look: {},
       anchored: false, canCollide: true, transparent: 0, material: 'SmoothPlastic', isNPC: true, npcType: 'Modelo', hp: 100, maxHp: 100, npcIcon: '🦴', rigId: rid, rigYaw: 0, still: true };
+    const auto = autoAnims(RUI.info[rid] && RUI.info[rid].clips); if (auto) d.anims = auto;
     const entry = addPartMesh(d); refreshExplorer(); selectPart(entry); toast('🦴 ' + d.name + ' colocado. Podés animarlo con el Animador o con game.animate().');
   };
   window.crxNpcRig = function (rid) {
@@ -442,6 +482,7 @@
       if (info) h += '<div style="padding:2px 12px 6px;font-size:10px;line-height:1.5;color:' + (info.ok === false ? 'var(--red,#f66)' : 'var(--text3)') + '">' + (info.ok === false ? E(info.err) : '🦴 <b>' + Object.keys(info.mapping || {}).length + '/25</b> huesos emparejados') + '</div>';
     }
     h += '<div class="prop-row"><div class="tgl-row" onclick="crxNpcStill()"><div class="tgl ' + (d.still ? 'on' : '') + '"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Quieto (no pasea; se mueve solo con scripts/animaciones)</span></div></div>';
+    if (d.rigId && rigs[d.rigId]) h += addBtn(d.rigId);
     h += animateHtml(d.anims || {}, info, 'n');
     return h;
   }
@@ -460,6 +501,7 @@
         ids.map(id => '<option value="' + E(id) + '"' + (cur && cur.rigId === id ? ' selected' : '') + '>' + E(rigs[id].name || id) + '</option>').join('') + '</select></div>';
       h += '<div class="prop-row"><div style="font-size:10px;color:var(--text3);margin-bottom:4px">Colocar en el mapa como modelo articulado / NPC:</div>' + ids.map(id => '<button class="btn btn-g" style="width:100%;font-size:11px;margin-bottom:3px" onclick="crxRigPlace(\'' + E(id) + '\')">➕ ' + E(rigs[id].name || id) + '</button>').join('') + '</div>';
     }
+    if (cur) h += addBtn(cur.rigId);
     if (cur) {
       h += '<div class="prop-row"><div class="tgl-row" onclick="crxRigForce()"><div class="tgl ' + (cur.force !== false ? 'on' : '') + '"><div class="tgl-k"></div></div><span class="prop-lbl" style="margin:0">Forzar para todos los jugadores</span></div></div>';
       h += '<div class="prop-row"><div class="prop-lbl">Hacia dónde mira el modelo</div><select class="prop-inp" onchange="crxRigYaw(this.value)">' +

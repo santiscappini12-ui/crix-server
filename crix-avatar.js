@@ -399,6 +399,8 @@ MODEL_POS.Teeth = headPoint(0, MOUTH_PITCH); MODEL_ROT.Teeth = headQuat(0, MOUTH
     } else if (MODEL.state === 'failed') {
       av.kind = 'legacy'; av.built = true; av.root.visible = true; layoutBones(av, false); buildFace(av); av.style = null; applyLook(av, av.look);
     }
+    // Si ya tiene un modelo con huesos puesto, el muñeco recién construido no debe taparlo.
+    if (av.rig && global.CrixRig) global.CrixRig.rehide(av);
   }
 
   // ── Cara curvada sobre la esfera ─────────────────────────────────────────────────────────────

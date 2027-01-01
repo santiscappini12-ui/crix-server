@@ -8,7 +8,7 @@ module.exports = ({ app, io, getDB, saveDB, requireAuth, isBlockedPair, notifyPu
   const sockets = id => [...io.sockets.sockets.values()].filter(k => k.data.user?.id === id);
   const notify = (s, data = {}, only = s.members) => only.forEach(u => sockets(u).forEach(k => k.emit('space_update', { id:s.id, ...data })));
   const text = (v, n) => String(v || '').trim().slice(0, n);
-  const view = (s, u) => ({ id:s.id, type:s.type, name:s.name, photo:s.photo, owner:s.owner, admins:s.admins, epoch:s.epoch, stale:s.stale, open:!!s.open, plain:s.plain,
+  const view = (s, u) => ({ id:s.id, type:s.type, name:s.name, photo:s.photo, owner:s.owner, admins:s.admins, epoch:s.epoch, stale:s.stale, open:!!s.open, slug:s.open ? slugOf(s) : undefined, plain:s.plain,
     members:s.members.map(id => ({ id, username:getDB().users[id]?.username || 'Usuario' })),
     rooms:s.rooms.filter(r => sees(s, r, u)), unread:s.rooms.filter(r => sees(s, r, u)).reduce((n, r) => n + (s.msgs[r.id] || []).filter(m => !m.silent && m.from !== u && m.t > (s.read?.[u]?.[r.id] || 0)).length, 0), last:Math.max(0, ...s.rooms.filter(r => sees(s, r, u)).map(r => s.msgs[r.id]?.at(-1)?.t || 0)), keys:Object.fromEntries(Object.entries(s.keys).filter(([, k]) => k[u]).map(([e, k]) => [e, k[u]])) });
   const route = (method, path, fn) => app[method]('/api/spaces' + path, requireAuth, (req, res) => {
@@ -19,22 +19,76 @@ module.exports = ({ app, io, getDB, saveDB, requireAuth, isBlockedPair, notifyPu
   });
   const dropVoice = (s, u) => sockets(u).forEach(k => { if (k.data.sv?.startsWith('sv:' + s.id + ':')) leave(k); });
 
-  // Canales abiertos: cualquiera entra solo, así que el servidor guarda la clave para entregársela.
-  const joinable = (s, u) => s.type === 'channel' && s.open && !s.members.includes(u) && !s.banned?.includes(u) && !isBlockedPair(s.owner, u);
+  // Grupos, servidores y canales públicos: cualquiera entra solo, así que el servidor guarda la clave para entregársela.
+  // Cada uno tiene su dirección: /#unirse=<slug>.
+  const joinable = (s, u) => s.open && !s.members.includes(u) && !s.banned?.includes(u) && !isBlockedPair(s.owner, u);
   const plainKey = k => typeof k === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(k);
-  app.get('/api/spaces/open', requireAuth, (req, res) => res.json({ ok:true, channels:Object.values(all()).filter(s => joinable(s, req.user.id))
-    .map(s => ({ id:s.id, name:s.name, photo:s.photo, count:s.members.length })) }));
+  const slugOf = s => {
+    if (!s.slug) {
+      const base = s.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || s.type;
+      s.slug = base + '-' + crypto.randomBytes(3).toString('hex'); saveDB();
+    }
+    return s.slug;
+  };
+  const card = (s, u) => ({ id:s.id, type:s.type, name:s.name, photo:s.photo, count:s.members.length, slug:slugOf(s), member:s.members.includes(u) });
+  app.get('/api/spaces/open', requireAuth, (req, res) => {
+    const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60), u = req.user.id;
+    const found = Object.values(all()).filter(s => joinable(s, u) && (!q || s.name.toLowerCase().includes(q) || slugOf(s).includes(q)));
+    res.json({ ok:true, channels:found.sort((a, b) => b.members.length - a.members.length).slice(0, 50).map(s => card(s, u)) });
+  });
+  app.get('/api/spaces/public/:slug', requireAuth, (req, res) => {
+    const u = req.user.id, s = Object.values(all()).find(x => x.open && x.slug === req.params.slug);
+    if (!s || (!s.members.includes(u) && !joinable(s, u))) return res.status(404).json({ ok:false, err:'Esa dirección no existe o ya no es pública' });
+    res.json({ ok:true, space:card(s, u) });
+  });
   app.post('/api/spaces/:id/join', requireAuth, (req, res) => {
     const s = all()[req.params.id];
-    if (!s || !joinable(s, req.user.id)) return res.status(403).json({ ok:false, err:'No podés unirte a este canal' });
+    if (!s || !joinable(s, req.user.id)) return res.status(403).json({ ok:false, err:'No podés unirte' });
+    // Sin su clave de cifrado no se podría renovar la clave del chat si después deja de ser público.
+    if (!getDB().users[req.user.id]?.e2eePublicKey) return res.status(409).json({ ok:false, err:'Activá primero tu cifrado (candado del chat)' });
     s.members.push(req.user.id); saveDB(); notify(s); res.json({ ok:true });
   });
+  // ── Invitaciones por enlace. La clave del espacio va cifrada con un secreto que solo está en el enlace (después del #):
+  // el servidor guarda el paquete pero no puede abrirlo. Se anulan cuando alguien sale, porque la clave cambia.
+  const INVITE_DAYS = 7, INVITE_USES = 25;
+  const inviteFor = (req) => {
+    const s = all()[req.params.id], inv = s?.invites?.[req.params.iid];
+    if (!inv || !Object.hasOwn(s.invites, req.params.iid) || inv.expires < Date.now() || inv.uses >= INVITE_USES || s.stale || inv.epoch !== s.epoch) return null;
+    const u = req.user.id;
+    return s.banned?.includes(u) || isBlockedPair(s.owner, u) || isBlockedPair(inv.by, u) ? null : { s, inv };
+  };
+  const BAD_INVITE = { ok:false, err:'La invitación venció o ya no sirve. Pedí una nueva.' };
+  route('post', '/:id/invites', ({ res, me, s, b, fail }) => {
+    if (!admin(s, me)) return fail('Solo administradores pueden invitar');
+    const ok = typeof b.iv === 'string' && b.iv.length < 40 && typeof b.ct === 'string' && b.ct.length < 200;
+    if (!ok || s.stale || b.epoch !== s.epoch) return fail('No se pudo crear la invitación', 409);
+    const id = crypto.randomBytes(12).toString('base64url');
+    s.invites = Object.fromEntries(Object.entries(s.invites || {}).filter(([, v]) => v.expires > Date.now()).slice(-19));
+    s.invites[id] = { by:me, epoch:s.epoch, iv:b.iv, ct:b.ct, uses:0, expires:Date.now() + INVITE_DAYS * 86400000 };
+    saveDB(); res.json({ ok:true, invite:id });
+  });
+  route('delete', '/:id/invites', ({ res, me, s, fail }) => {
+    if (!admin(s, me)) return fail('Solo administradores');
+    delete s.invites; saveDB(); res.json({ ok:true });
+  });
+  app.get('/api/spaces/:id/invites/:iid', requireAuth, (req, res) => {
+    const f = inviteFor(req); if (!f) return res.status(404).json(BAD_INVITE);
+    res.json({ ok:true, name:f.s.name, type:f.s.type, count:f.s.members.length, member:f.s.members.includes(req.user.id), epoch:f.inv.epoch, iv:f.inv.iv, ct:f.inv.ct });
+  });
+  app.post('/api/spaces/:id/invites/:iid', requireAuth, (req, res) => {
+    const f = inviteFor(req), me = req.user.id; if (!f) return res.status(404).json(BAD_INVITE);
+    const { s, inv } = f, key = env((req.body || {}).key, me);
+    if (!key) return res.status(400).json({ ok:false, err:'Falta la clave' });
+    if (!s.members.includes(me)) { s.members.push(me); s.keys[s.epoch][me] = key; inv.uses++; saveDB(); notify(s); }
+    res.json({ ok:true });
+  });
+
   route('post', '/:id/open', ({ res, me, s, b, fail }) => {
-    if (s.type !== 'channel' || !admin(s, me)) return fail('Solo administradores de un canal');
+    if (!admin(s, me)) return fail('Solo administradores');
     if (b.open) {
       const entries = Object.entries(b.plain || {});
       if (!plainKey(b.plain?.[s.epoch]) || !entries.every(([, k]) => plainKey(k))) return fail('Falta la clave', 400);
-      s.open = true; s.plain = Object.fromEntries(entries);
+      s.open = true; s.stale = false; s.plain = Object.fromEntries(entries); slugOf(s);
     } else { s.open = false; delete s.plain; s.stale = true; }
     saveDB(); notify(s); res.json({ ok:true });
   });
@@ -72,7 +126,9 @@ module.exports = ({ app, io, getDB, saveDB, requireAuth, isBlockedPair, notifyPu
     s.members = s.members.filter(x => x !== u); s.admins = s.admins.filter(x => x !== u);
     if (s.owner === u) s.owner = s.admins[0] || s.members[0];
     Object.values(s.keys).forEach(k => delete k[u]); if (!s.open) s.stale = true;
-    if (u !== me) (s.banned ||= []).push(u);   // al que sacan no vuelve a entrar solo dropVoice(s, u);
+    delete s.invites;
+    if (u !== me) (s.banned ||= []).push(u);   // al que sacan no vuelve a entrar solo
+    dropVoice(s, u);
     if (!s.members.length) delete all()[s.id];
     saveDB(); notify(s, {}, [...s.members, u]); res.json({ ok:true });
   });

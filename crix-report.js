@@ -79,9 +79,21 @@
     const current = document.createElement('input'); current.type = 'password'; current.placeholder = 'Tu contraseña actual'; current.autocomplete = 'current-password'; current.style.cssText = field;
     if (noAuth || (ME && (ME.passwordless || !(ME.mail && ME.mail.verified)))) current.style.display = 'none';
     const body = extra => Object.assign({}, ctx.appealToken ? { appealToken:ctx.appealToken } : ctx.username ? { username:ctx.username, pw:ctx.pw } : {}, extra);
+    // Toda contraseña sale como clave derivada (ver crixWithPassword en index.html).
+    async function withPw(url, data) {
+      const key = data.pw !== undefined ? 'pw' : data.currentPw ? 'currentPw' : null;
+      if (!key) return call(url, data, noAuth);
+      try {
+        return await window.crixWithPassword(data.username || ME.username, data[key], async (value, extra) => {
+          const r = await call(url, Object.assign({}, data, { [key]:value, plain:!!extra.plain }), noAuth);
+          if (r.legacy) throw Object.assign(new Error(r.err), { payload:r });
+          return r;
+        });
+      } catch (e) { return e.payload || { ok:false, err:e.message }; }
+    }
     const send = button('Enviar código', 'btn-p', async () => {
       msg.textContent = ''; send.disabled = true;
-      const r = await call('/api/email/request', body(Object.assign({ email:email.value }, noAuth ? {} : { currentPw:current.value })), noAuth);
+      const r = await withPw('/api/email/request', body(Object.assign({ email:email.value }, noAuth ? {} : { currentPw:current.value })));
       send.disabled = false;
       if (!r.ok) { msg.textContent = r.err || 'No se pudo enviar el código'; if (/contraseña actual/.test(r.err || '')) current.style.display = '';
         // Si el mail no se puede mandar (cupo o servicio caído) no se deja a nadie afuera de su cuenta.
@@ -92,7 +104,7 @@
     });
     const verify = button('Verificar', 'btn-p', async () => {
       msg.textContent = ''; verify.disabled = true;
-      const r = await call('/api/email/verify', body({ code:code.value }), noAuth);
+      const r = await withPw('/api/email/verify', body({ code:code.value }));
       verify.disabled = false;
       if (!r.ok) { msg.textContent = r.err || 'No se pudo verificar'; return; }
       if (!noAuth && ME) { ME.mail = r.mail; ME.needsMail = false; try { saveMe(); } catch (_) {} }
