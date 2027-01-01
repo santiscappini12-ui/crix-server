@@ -332,6 +332,8 @@ const ISOLATE_EXTRAS = String.raw`
     game.getPartsInRadius = (center, radius) => { const c = __v3(center), r = Number(radius) || 0; return __getParts().filter(part => Math.hypot(part.x - c.x, part.y - c.y, part.z - c.z) <= r); };
     game.getPlayersInRadius = (center, radius) => { const c = __v3(center), r = Number(radius) || 0; return __getPlayers().filter(p => Math.hypot(p.x - c.x, p.y + 1.5 - c.y, p.z - c.z) <= r); };
     game.clonePart = (id, overrides) => { const part = __getPart(String(id)); if (!part) throw new Error('No existe la pieza ' + id); const copy = Object.assign({}, part, overrides || {}); delete copy.id; return __emit('createPart', { data: copy }); };
+    // Copia al Mundo una pieza, Folder o Model guardado en AlmacenCompartido / AlmacenServidor. offset = {x,y,z}
+    game.cloneFromStorage = (name, offset) => { const list = __getStored(String(name)); if (!list.length) throw new Error('No hay nada llamado ' + name + ' en los almacenes'); const o = offset || {}; return list.map(p => { const copy = Object.assign({}, p, { x: p.x + (Number(o.x) || 0), y: p.y + (Number(o.y) || 0), z: p.z + (Number(o.z) || 0) }); delete copy.id; delete copy.parent; return __emit('createPart', { data: copy }); }); };
     game.destroyAfter = (id, seconds) => task.delay(seconds, () => { try { game.destroyPart(id); } catch (_) {} });
 
     // ── Tweens ──
@@ -717,6 +719,7 @@ function bootstrapSource(modules) {
     const __emit = __crixEmit;
     const __getPlayers = __crixGetPlayers;
     const __getParts = __crixGetParts;
+    const __getStored = __crixGetStored;
     const __log = __crixLog;
     const __getPart = __crixGetPart;
     const __watch = __crixWatch;
@@ -846,7 +849,7 @@ function bootstrapSource(modules) {
       }
     }
     delete globalThis.__crixRaycast; delete globalThis.__crixPlayerCmd; delete globalThis.__crixRemoteOut; delete globalThis.__crixAvatarCmd; delete globalThis.__crixSoundCmd; delete globalThis.__crixGetVelocity; delete globalThis.__crixAsyncStart; delete globalThis.__crixNpcInfo; delete globalThis.__crixNpcMove;
-    delete globalThis.__crixEmit; delete globalThis.__crixGetPlayers; delete globalThis.__crixGetParts; delete globalThis.__crixLog; delete globalThis.__crixGetPart; delete globalThis.__crixWatch;
+    delete globalThis.__crixEmit; delete globalThis.__crixGetPlayers; delete globalThis.__crixGetParts; delete globalThis.__crixGetStored; delete globalThis.__crixLog; delete globalThis.__crixGetPart; delete globalThis.__crixWatch;
   `;
 }
 
@@ -875,6 +878,7 @@ function createRoom(message) {
     if (!part || part.type === 'Spawn' || part.isNPC) continue;
     const id=String(part.id || 'map-part'); room.parts.set(id,normalizePart(id,part));
   }
+  room.stored = Array.isArray(message.stored) ? message.stored : [];
   for (const joint of (Array.isArray(message.joints) ? message.joints : [])) if (joint && joint.id) room.joints.set(String(joint.id), { id:String(joint.id), class:String(joint.class || 'Soldadura') });
   const jail=context.global;
   jail.setSync('global',jail.derefInto());
@@ -883,6 +887,7 @@ function createRoom(message) {
   try { jail.setSync('__crixModelsJson', JSON.stringify(Array.isArray(message.models) ? message.models : [])); } catch (_) { jail.setSync('__crixModelsJson', '[]'); }
   jail.setSync('__crixEmit',new ivm.Callback((command,payload)=>emitSceneCommand(room,String(command),payload),{sync:true}));
   jail.setSync('__crixGetPlayers',new ivm.Callback(()=>room.players,{sync:true}));
+  jail.setSync('__crixGetStored',new ivm.Callback(key=>{const n=String(key);return (room.stored||[]).filter(s=>s.part.name===n||s.part.id===n||s.path.includes(n)).map(s=>s.part);},{sync:true}));
   jail.setSync('__crixGetParts',new ivm.Callback(()=>Array.from(room.parts.values()),{sync:true}));
   jail.setSync('__crixGetPart',new ivm.Callback(key=>{const name=String(key);return room.parts.get(name)||Array.from(room.parts.values()).find(part=>part.name===name)||null;},{sync:true}));
   jail.setSync('__crixWatch',new ivm.Callback(key=>{const name=String(key).slice(0,120);if(room.watchKeys.size>=200||room.watchKeys.has(name))return;room.watchKeys.add(name);send({type:'watch',roomId:room.id,key:name});},{sync:true}));

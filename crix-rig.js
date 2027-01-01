@@ -96,10 +96,9 @@
   // Para el Studio: analiza un archivo antes de subirlo.
   async function analyze(buf) {
     const g = await parseBuffer(buf), bones = collectBones(g.scene);
-    if (!bones.length) return { ok: false, err: 'El modelo no tiene huesos (esqueleto). Exportalo con su armature.' };
     const m = autoMap(bones), nodeNames = new Set(); g.scene.traverse(o => nodeNames.add(o.name));
     const box = new THREE.Box3().setFromObject(g.scene), size = box.getSize(new V3());
-    return { ok: m.core >= 4, err: m.core >= 4 ? null : 'No pude reconocer el esqueleto humanoide (' + m.warnings.join(' ') + ')', boneCount: bones.length, mapping: m.mapping, missing: m.missing, warnings: m.warnings,
+    return { ok: true, err: null, boneCount: bones.length, mapping: m.mapping, missing: m.missing, warnings: m.warnings,
       clips: clipInfo(g.animations, nodeNames), height: +size.y.toFixed(3) };
   }
 
@@ -152,7 +151,9 @@
     for (const n of nodes) { const q = new Q(); n.o.matrixWorld.decompose(mw, q, ws); n.wq.copy(q); n.wpos = mw.clone(); n.wscale = (ws.x + ws.y + ws.z) / 3; }
     const byName = new Map(); nodes.forEach(n => { if (!byName.has(n.o.name)) byName.set(n.o.name, n); });
     const logicalOf = {}; for (const [ln, nn] of Object.entries(data.mapping)) { const nd = byName.get(nn); if (nd) { nd.logical = ln; logicalOf[ln] = nd; } }
-    if (!logicalOf.Hips) return false;
+    // Sin cadera reconocida: se usa el primer hueso (o la raíz del modelo) para que igual se pueda usar como personaje.
+    const noHips = !logicalOf.Hips;
+    if (noHips) { const nd = nodes.find(n => n.o.isBone && !n.logical) || nodes[0]; if (nd.logical) delete logicalOf[nd.logical]; nd.logical = 'Hips'; logicalOf.Hips = nd; }
     // reposo del avatar lógico (en el espacio de la raíz del avatar)
     const lr = {}, lp = {};
     for (const [n, p] of BONE_TREE) {
@@ -169,7 +170,9 @@
       if (feet.length && head) { const fy = Math.min(...feet.map(f => f.wpos.y)), hb = head.wpos.y - fy, bh = box.max.y - box.min.y;
         if (!Number.isFinite(floorY) || bh < hb * 0.9 || bh > hb * 2.2 || floorY > fy) floorY = fy - 0.05 * hb; } else if (!Number.isFinite(floorY)) floorY = hipsN.wpos.y - 1; }
     const hipsH = Math.max(1e-3, hipsN.wpos.y - floorY);
-    const k = (lp.Hips.y / hipsH) * (Number(data.cfg.scale) || 1);
+    const badHips = !box.isEmpty() && (noHips || hipsN.wpos.y - floorY < (box.max.y - box.min.y) * 0.1);
+    if (badHips) floorY = box.min.y;
+    const k = (badHips ? (lp.Head.y * 1.15) / Math.max(1e-3, box.max.y - box.min.y) : lp.Hips.y / hipsH) * (Number(data.cfg.scale) || 1);
     // alineación de reposo: rotación mínima que lleva la dirección hueso→hijo del modelo a la del avatar
     const CHILD = { Hips: 'Spine', Spine: 'Chest', Chest: 'Neck', Neck: 'Head', ShoulderL: 'UpperArmL', ShoulderR: 'UpperArmR', UpperArmL: 'LowerArmL', UpperArmR: 'LowerArmR', LowerArmL: 'HandL', LowerArmR: 'HandR',
       UpperLegL: 'LowerLegL', UpperLegR: 'LowerLegR', LowerLegL: 'FootL', LowerLegR: 'FootR', FootL: 'ToesL', FootR: 'ToesR' };

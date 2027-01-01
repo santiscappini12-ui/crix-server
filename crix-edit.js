@@ -262,30 +262,31 @@
 
   // ── Explorador en árbol (Models y Folders anidados con sus piezas, uniones y objetos) ──
   const GI = { Model: '🗂', Folder: '📁' };
-  function treeHtml(parentId, depth, q) {
+  function treeHtml(parentId, depth, q, service) {
     const pad = 12 + depth * 14; let h = '';
-    const kids = S.instances.filter(i => isGroup(i) && (parentId ? i.parent === parentId : !inst(i.parent) || !isGroup(inst(i.parent))));
-    const mine = stParts.map((e, i) => ({ e, i })).filter(({ e }) => parentId ? e.data.parent === parentId : !isGroup(inst(e.data.parent)));
+    const kids = S.instances.filter(i => isGroup(i) && (parentId ? i.parent === parentId : service ? i.parent === service : !O.serviceOf({ parent: i.parent }, []) && (!inst(i.parent) || !isGroup(inst(i.parent)))));
+    const mine = stParts.map((e, i) => ({ e, i })).filter(({ e }) => parentId ? e.data.parent === parentId : service ? e.data.parent === service : !O.serviceOf({ parent: e.data.parent }, []) && !isGroup(inst(e.data.parent)));
     for (const g of kids) {
       const inner = treeHtml(g.id, depth + 1, q), match = !q || (g.name + ' ' + g.class).toLowerCase().includes(q);
       if (q && !match && !inner) continue;
       const open = S.open.has(g.id) || !!q, sel = E.units.some(u => u.k === 'model' && u.id === g.id) || (S.sel && S.sel.kind === 'inst' && S.sel.id === g.id);
       const n = descParts(g.id).length, idq = enc(g.id);
-      h += `<div class="exp-item ${sel ? 'sel' : ''}" style="padding-left:${pad}px" onclick="CrixEdit.rowClick(event,'inst','${idq}')"><span onclick="event.stopPropagation();CrixExt.toggleModel('${esc(g.id)}')" style="cursor:pointer;display:inline-block;width:14px;font-size:9px">${open ? '▼' : '▶'}</span><span style="font-size:10px">${GI[g.class]}</span><span style="flex:1">${esc(g.name)}</span><span style="font-size:9px;color:var(--text3)">${n || ''}</span><span class="exp-ctx" onclick="event.stopPropagation();CrixEdit.delRow('inst','${idq}')">✕</span></div>`;
+      h += `<div draggable="true" data-dnd="inst:${esc(g.id)}" data-drop="${esc(g.id)}" class="exp-item ${sel ? 'sel' : ''}" style="padding-left:${pad}px" onclick="CrixEdit.rowClick(event,'inst','${idq}')"><span onclick="event.stopPropagation();CrixExt.toggleModel('${esc(g.id)}')" style="cursor:pointer;display:inline-block;width:14px;font-size:9px">${open ? '▼' : '▶'}</span><span style="font-size:10px">${GI[g.class]}</span><span style="flex:1">${esc(g.name)}</span><span style="font-size:9px;color:var(--text3)">${n || ''}</span><span class="exp-ctx" onclick="event.stopPropagation();CrixEdit.delRow('inst','${idq}')">✕</span></div>`;
       if (open) h += inner;
     }
     for (const { e } of mine) {
       if (q && !(e.data.name + ' ' + e.data.type).toLowerCase().includes(q)) continue;
       const sel = E.units.some(u => u.k === 'part' && u.id === e.data.id) || (E.units.length === 0 && selPart === e), idq = enc(e.data.id);
-      h += `<div class="exp-item ${sel ? 'sel' : ''}" style="padding-left:${pad + 14}px" onclick="CrixEdit.rowClick(event,'part','${idq}')"><span style="font-size:10px">${typeIcon(e.data.type)}</span><span style="flex:1">${esc(e.data.name)}</span>${e.data.negate ? '<span title="Negativa: se resta al unir" style="font-size:9px">◐</span>' : ''}${e.data.type === 'Spawn' || e.data.isNPC ? '' : (e.data.anchored !== false ? '<span title="Anclada" style="font-size:9px;opacity:.7">🔒</span>' : '<span title="Suelta: cae con la gravedad" style="font-size:9px">🔓</span>')}<span class="exp-ctx" onclick="event.stopPropagation();CrixEdit.delRow('part','${idq}')">✕</span></div>`;
+      h += `<div draggable="true" data-dnd="part:${esc(e.data.id)}" class="exp-item ${sel ? 'sel' : ''}" style="padding-left:${pad + 14}px" onclick="CrixEdit.rowClick(event,'part','${idq}')"><span style="font-size:10px">${typeIcon(e.data.type)}</span><span style="flex:1">${esc(e.data.name)}</span>${e.data.negate ? '<span title="Negativa: se resta al unir" style="font-size:9px">◐</span>' : ''}${e.data.type === 'Spawn' || e.data.isNPC ? '' : (e.data.anchored !== false ? '<span title="Anclada" style="font-size:9px;opacity:.7">🔒</span>' : '<span title="Suelta: cae con la gravedad" style="font-size:9px">🔓</span>')}<span class="exp-ctx" onclick="event.stopPropagation();CrixEdit.delRow('part','${idq}')">✕</span></div>`;
     }
     if (parentId) {
-      for (const j of S.joints.filter(j => j.parent === parentId)) { if (q && !(j.name + ' ' + j.class).toLowerCase().includes(q)) continue; h += `<div class="exp-item ${S.sel && S.sel.kind === 'joint' && S.sel.id === j.id ? 'sel' : ''}" style="padding-left:${pad + 14}px" onclick="CrixExt.select('joint','${esc(j.id)}')"><span style="font-size:10px">${O.ICONS[j.class] || '🔗'}</span><span style="flex:1">${esc(j.name)}</span><span style="font-size:9px;color:var(--text3)">${j.class}</span></div>`; }
-      for (const c of S.instances.filter(i => i.parent === parentId && !isGroup(i))) { if (q && !(c.name + ' ' + c.class).toLowerCase().includes(q)) continue; h += `<div class="exp-item ${S.sel && S.sel.kind === 'inst' && S.sel.id === c.id ? 'sel' : ''}" style="padding-left:${pad + 14}px" onclick="CrixExt.select('inst','${esc(c.id)}')"><span style="font-size:10px">${O.ICONS[c.class] || '•'}</span><span style="flex:1">${esc(c.name)}</span></div>`; }
+      for (const j of S.joints.filter(j => j.parent === parentId)) { if (q && !(j.name + ' ' + j.class).toLowerCase().includes(q)) continue; h += `<div draggable="true" data-dnd="joint:${esc(j.id)}" class="exp-item ${S.sel && S.sel.kind === 'joint' && S.sel.id === j.id ? 'sel' : ''}" style="padding-left:${pad + 14}px" onclick="CrixExt.select('joint','${esc(j.id)}')"><span style="font-size:10px">${O.ICONS[j.class] || '🔗'}</span><span style="flex:1">${esc(j.name)}</span><span style="font-size:9px;color:var(--text3)">${j.class}</span></div>`; }
+      for (const c of S.instances.filter(i => i.parent === parentId && !isGroup(i))) { if (q && !(c.name + ' ' + c.class).toLowerCase().includes(q)) continue; h += `<div draggable="true" data-dnd="inst:${esc(c.id)}" class="exp-item ${S.sel && S.sel.kind === 'inst' && S.sel.id === c.id ? 'sel' : ''}" style="padding-left:${pad + 14}px" onclick="CrixExt.select('inst','${esc(c.id)}')"><span style="font-size:10px">${O.ICONS[c.class] || '•'}</span><span style="flex:1">${esc(c.name)}</span></div>`; }
     }
+    if (parentId) for (const sc of stScripts.filter(x => x.parent === parentId)) h += `<div draggable="true" data-dnd="script:${esc(sc.id)}" class="exp-item" style="padding-left:${pad + 14}px" onclick="openCodeEditor('${esc(sc.id)}')">📜 <span style="flex:1">${esc(sc.name)}</span></div>`;
     return h;
   }
-  function workspaceTreeHtml(query) { return treeHtml('', 0, (query || '').toLowerCase()); }
+  function workspaceTreeHtml(query, service) { return treeHtml('', service ? 1 : 0, (query || '').toLowerCase(), service); }
   function rowClick(ev, kind, idq) {
     const id = dec(idq), multi = ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey) || E.multi;
     if (kind === 'part') { const u = { k: 'part', id }; if (multi) toggleUnit(u); else setUnits([u]); return; }
@@ -354,5 +355,5 @@
   // Se instala DESPUÉS de CrixExt.init (que registró su DOMContentLoaded antes) para quedar como envoltura más externa.
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else setTimeout(install, 0);
 
-  window.CrixEdit = { act, rowClick, delRow, workspaceTreeHtml, setUnits, toggleNegate, state: E };
+  window.CrixEdit = { instances: () => S.instances, joints: () => S.joints, act, rowClick, delRow, workspaceTreeHtml, setUnits, toggleNegate, state: E };
 })();

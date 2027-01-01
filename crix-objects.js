@@ -247,5 +247,32 @@
 
   // Ojos y dientes de NPC guardados antes (piezas oscuras sueltas): ahora la cara real va sobre la cabeza, así que se dibujan invisibles.
   const isRigFacePiece = d => !!d && !!d.parent && !d.avatarMesh && (d.name === 'EyeL' || d.name === 'EyeR' || d.name === 'Teeth') && String(d.color).toLowerCase() === '#1b1f2a';
-  return { isRigFacePiece, rigSpec, playerModelInfo, playerJointCommand, migrateLegacyNpcs, buildModelsInfo, MATERIALS, SHAPES, PART_PROPS, JOINT_PROPS, INSTANCE_PROPS, EMITTER_PRESETS, CATALOG, ICONS, isJoint, instanceDefaults, sanitizeInstance, buildHumanoidRig, humanoidAttributes };
+  // ── Almacenes (no se ven ni chocan en la partida) y StarterCharacter hecho con piezas ──
+  const HIDDEN_SERVICES = ['AlmacenCompartido', 'AlmacenServidor'];
+  function serviceOf(item, instances) {           // almacén que contiene al objeto (directo o dentro de Folders/Models), o ''
+    const byId = new Map((instances || []).map(i => [i.id, i])), seen = new Set();
+    for (let p = item && item.parent; p && !seen.has(p); p = byId.get(p) && byId.get(p).parent) { if (HIDDEN_SERVICES.includes(p)) return p; seen.add(p); }
+    return '';
+  }
+  function inside(item, groupId, byId) { const seen = new Set(); for (let p = item && item.parent; p && !seen.has(p); p = byId.get(p) && byId.get(p).parent) { if (p === groupId) return true; seen.add(p); } return false; }
+  // Un Model llamado StarterCharacter (o PersonajeInicial) que tenga un Cuerpo. No se exige ninguna pieza concreta.
+  function starterModel(instances) {
+    const list = instances || [];
+    return list.find(m => m.class === 'Model' && /^(starter ?character|personaje ?inicial)$/i.test(String(m.name || '').trim()) && list.some(c => (c.class === 'Cuerpo' || c.class === 'Humanoid') && c.parent === m.id)) || null;
+  }
+  function splitWorld(parts, instances) {
+    const list = instances || [], byId = new Map(list.map(i => [i.id, i])), model = starterModel(list), world = [], stored = [], starter = [];
+    for (const p of parts || []) {
+      if (!p) continue;
+      const service = serviceOf(p, list);
+      if (model && inside(p, model.id, byId)) starter.push(p);
+      else if (service) {
+        const path = []; for (let g = byId.get(p.parent), n = 0; g && n < 32; g = byId.get(g.parent), n++) path.push(g.name);
+        stored.push({ part: p, service, path });
+      } else world.push(p);
+    }
+    return { world, stored, starter, model };
+  }
+
+  return { HIDDEN_SERVICES, serviceOf, starterModel, splitWorld, isRigFacePiece, rigSpec, playerModelInfo, playerJointCommand, migrateLegacyNpcs, buildModelsInfo, MATERIALS, SHAPES, PART_PROPS, JOINT_PROPS, INSTANCE_PROPS, EMITTER_PRESETS, CATALOG, ICONS, isJoint, instanceDefaults, sanitizeInstance, buildHumanoidRig, humanoidAttributes };
 });

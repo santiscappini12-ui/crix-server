@@ -5135,6 +5135,7 @@ const FOLDERS = [
   {id:'ScriptsServidor',icon:'🖥️',label:'ScriptsServidor',addable:['Script','Modulo']},
   {id:'ScriptsCliente',icon:'💻',label:'ScriptsCliente',addable:['ScriptCliente','Modulo']},
   {id:'AlmacenCompartido',icon:'🔄',label:'AlmacenCompartido',addable:['Modulo','Senal']},
+  {id:'AlmacenServidor',icon:'🗄️',label:'AlmacenServidor',addable:['Script','Modulo','Senal']},
   {id:'ScriptsJugador',icon:'👤',label:'ScriptsJugador',addable:['ScriptCliente','Script']},
   {id:'SoundService',icon:'🔊',label:'SoundService',addable:['Sound']},
   {id:'Lighting',icon:'💡',label:'Lighting',addable:['BloomEffect','BlurEffect','SunRaysEffect'],isLighting:true},
@@ -5145,9 +5146,10 @@ const FOLDERS = [
 let stLighting = normalizeLighting();
 const _expOpen = new Set(['Mundo']);   // carpetas abiertas del explorador: no se cierran solas al agregar o cambiar algo
 function refreshExplorer() {
-  const el = document.getElementById('explorer'); let html2 = '';
+  const el = document.getElementById('explorer'); let html2 = '', html2Stored = '';
   const query=(document.getElementById('hub-explorer-search')?.value||'').trim().toLowerCase();
   FOLDERS.forEach(f => {
+    if (window.CrixEdit && (f.id === 'AlmacenCompartido' || f.id === 'AlmacenServidor')) html2Stored = CrixEdit.workspaceTreeHtml(query, f.id); else html2Stored = '';
     const scripts = stScripts.filter(s => s.parent === f.id && (!query || (s.name+' '+s.type).toLowerCase().includes(query)));
     const parts = f.id === 'Mundo' ? stParts.filter(p => !query || (p.data.name+' '+p.data.type).toLowerCase().includes(query)) : [];
     const count = parts.length + scripts.length;
@@ -5155,7 +5157,7 @@ function refreshExplorer() {
       '<div style="padding:5px 12px;font-size:11px;cursor:pointer;color:var(--text2)" onmousedown="event.preventDefault();stuAddToFolder(\''+t+'\',\''+f.id+'\')">'+typeIcon(t)+' '+t+'</div>'
     ).join('');
     html2 += '<div class="exp-folder">';
-    html2 += '<div class="exp-folder-hd '+(_expOpen.has(f.id)?'open':'')+'" onclick="'+(f.isLighting?'openLightingProps()':f.isGui?'openGuiEditor()':f.isSettings?'openGameSettings()':'toggleFolder(this,\''+f.id+'\')')+'">';
+    html2 += '<div data-drop="'+f.id+'" class="exp-folder-hd '+(_expOpen.has(f.id)?'open':'')+'" onclick="'+(f.isLighting?'openLightingProps()':f.isGui?'openGuiEditor()':f.isSettings?'openGameSettings()':'toggleFolder(this,\''+f.id+'\')')+'">';
     html2 += '<span class="exp-arrow">▶</span><span>'+f.icon+'</span>';
     html2 += '<span style="flex:1;font-size:11px">'+f.label+'</span>';
     if (count) html2 += '<span style="font-size:9px;color:var(--text3)">'+count+'</span>';
@@ -5178,8 +5180,9 @@ function refreshExplorer() {
       html2 += (window.CrixExt ? CrixExt.workspaceModelsHtml(query) : '');
       }
     }
+    html2 += html2Stored;
     html2 += scripts.map(s =>
-      '<div class="exp-item" onclick="'+(s.type==='Sound'?'openSoundProps':'openCodeEditor')+'(\''+s.id+'\')">'+
+      '<div draggable="true" data-dnd="script:'+s.id+'" class="exp-item" onclick="'+(s.type==='Sound'?'openSoundProps':'openCodeEditor')+'(\''+s.id+'\')">'+
       '<span style="font-size:10px">'+(s.type==='Script'?'📜':s.type==='ScriptCliente'?'📋':s.type==='Senal'?'📡':s.type==='Sound'?'🔊':'📦')+'</span>'+
       '<span style="flex:1">'+esc(s.name)+'</span>'+
       '<span class="exp-ctx" onclick="event.stopPropagation();delScript(\''+s.id+'\')">✕</span>'+
@@ -5187,7 +5190,38 @@ function refreshExplorer() {
     ).join('');
     html2 += '</div></div>';
   });
-  el.innerHTML = html2; updateStStatus();
+  el.innerHTML = html2; _syncStoredVisibility(); updateStStatus();
+}
+// Lo que está en un almacén no se dibuja ni se puede clicar en el visor (capa 1: ni la cámara ni el selector la miran).
+function _syncStoredVisibility() {
+  const inst = (window.CrixExt && CrixExt.state && CrixExt.state.instances) || (window.CrixEdit && CrixEdit.instances()) || [];
+  stParts.forEach(p => { const layer = CrixObjects.serviceOf(p.data, inst) ? 1 : 0; if (p.mesh) p.mesh.traverse(o => o.layers.set(layer)); });
+}
+// Arrastrar y soltar en el Explorador: cualquier pieza, objeto, Model, Folder o script.
+(function () {
+  let drag = null;
+  const row = e => e.target.closest && e.target.closest('#explorer [data-drop], #explorer [data-dnd]');
+  document.addEventListener('dragstart', e => { const el = e.target.closest && e.target.closest('#explorer [data-dnd]'); if (!el) return; drag = el.dataset.dnd; e.dataTransfer.setData('text/plain', drag); e.dataTransfer.effectAllowed = 'move'; });
+  document.addEventListener('dragend', () => { drag = null; });
+  document.addEventListener('dragover', e => { const el = row(e); if (drag && el && el.dataset.drop) e.preventDefault(); });
+  document.addEventListener('drop', e => { const el = row(e); if (!drag || !el || !el.dataset.drop) return; e.preventDefault(); stuMove(drag, el.dataset.drop); drag = null; });
+})();
+function stuMove(what, target) {
+  const i = what.indexOf(':'), kind = what.slice(0, i), id = what.slice(i + 1);
+  const inst = CrixEdit.instances(), joints = CrixEdit.joints(), byId = new Map(inst.map(x => [x.id, x]));
+  const isGroup = byId.has(target) && ['Model', 'Folder'].includes(byId.get(target).class);
+  const storage = target === 'AlmacenCompartido' || target === 'AlmacenServidor';
+  const obj = kind === 'script' ? stScripts.find(s => s.id === id) : kind === 'part' ? (stParts.find(p => p.data.id === id) || {}).data : inst.concat(joints).find(x => x.id === id);
+  if (!obj || id === target) return;
+  for (let p = target; p; p = byId.get(p) && byId.get(p).parent) if (p === id) return showToast('No se puede meter un grupo dentro de sí mismo');
+  const svc = FOLDERS.find(f => f.id === target && f.addable);
+  if (kind === 'script') { if (!svc && !isGroup) return showToast('Ahí no se pueden guardar scripts'); }
+  else if (!isGroup && !storage && target !== 'Mundo') return showToast('Ahí solo van scripts');
+  else if (storage && (kind === 'joint' || (kind === 'inst' && !['Model', 'Folder'].includes(obj.class)))) return showToast('Metelo dentro de un Folder o Model y mové ese grupo');
+  recordStudioHistory();
+  if (target === 'Mundo' && kind !== 'script') delete obj.parent; else obj.parent = target;
+  _expOpen.add(target); if (CrixEdit.state.units) CrixEdit.state.units = [];
+  refreshExplorer(); showToast('Movido' + (storage ? ': no se verá en la partida' : ''));
 }
 function stuAddToFolder(type, folderId) {
   if (type === 'Sound') { stuAddSound(folderId); return; }
@@ -6148,7 +6182,7 @@ function playMap(mapId) {
   document.getElementById('s-game').classList.add('active');
   if (!gGameInited) { _initGame(); gGameInited = true; }
   _loadMap(m);
-  startGameScripts(m.scripts||[],m.parts||[]);
+  startGameScripts((m.scripts||[]).filter(s=>s&&s.parent!=='AlmacenServidor'&&s.parent!=='AlmacenCompartido'&&!CrixObjects.serviceOf(s,m.instances)),CrixObjects.splitWorld(m.parts||[],m.instances).world);
   CrixAudio.beginGame(mapId);
   if(runtimePhysicsHandle)clearInterval(runtimePhysicsHandle);runtimePhysicsHandle=setInterval(_stepScriptParts,16);
   document.getElementById('g-map-name').textContent = m.name;
@@ -6160,7 +6194,7 @@ function _loadMap(m) {
   const toRemove=[]; gScene.traverse(object=>{if(object!==gScene)toRemove.push(object);});toRemove.forEach(object=>gScene.remove(object));
   gColliders=[];gNPCs=[];runtimeObjects.clear();_localRoom=null;_localPrev=null;networkRuntimePartIds=new Set();runtimeWorkspaceBase=[];_ragAbort();gPlayer=null;
   disposeLightRig(gRig);const gLighting=normalizeLighting(m.lighting);gRig=createLightRig(gScene,gRenderer,gLighting,{extent:GFX_MOBILE?26:36,mapSize:GFX_MOBILE?1024:((window.CrixGFX&&CrixGFX.Q.quality==='ultra')?4096:2048),cinematic:true});applyLightingToScene(gScene,gLighting,gRenderer.domElement);
-  const parts=m.parts||[];runtimeWorkspaceBase=scriptPartsSnapshot(parts).filter(part=>part.type==='Spawn'||part.isNPC);let spawn={x:0,y:3,z:0,yaw:0};
+  const parts=CrixObjects.splitWorld(m.parts||[],m.instances).world;runtimeWorkspaceBase=scriptPartsSnapshot(parts).filter(part=>part.type==='Spawn'||part.isNPC);let spawn={x:0,y:3,z:0,yaw:0};
   parts.forEach((part,index)=>{
     if(part.type==='Spawn'){spawn={x:part.x||0,y:(part.y||0)+(part.sy||0.4)/2,z:part.z||0,yaw:spawnYawOf(part)};return;}
     if(part.isNPC){const model=makeHumanoidRig(part);gScene.add(model);gNPCs.push({mesh:model,data:part});if(part.canCollide!==false)gColliders.push({mesh:model,box:new THREE.Box3().setFromObject(model)});return;}
@@ -6337,7 +6371,7 @@ function _makeAvatar(look, color, pbr) {
 }
 // Contenedor en los pies (la escala del avatar no afecta a la posición ni a la etiqueta de nombre).
 // Personaje inicial forzado (StarterCharacter) y Animate reemplazado: vienen de los ajustes del juego (⚙ Juego) y valen para TODOS los jugadores.
-var gStarterCfg = null, gAnimateCfg = null, gMapRigs = {}, gMapIdForRigs = null;
+var gStarterParts = null, gStarterCfg = null, gAnimateCfg = null, gMapRigs = {}, gMapIdForRigs = null;
 function _rigCfgFor(id, sc, studio) {
   const rigs = studio ? ((getMaps()[stMapId] || {}).rigs || {}) : gMapRigs, mid = studio ? stMapId : gMapIdForRigs, meta = id && rigs[id]; if (!meta || !mid) return null;
   return Object.assign({}, sc && sc.rigId === id ? sc : {}, { rigId: id, url: '/api/maps/' + encodeURIComponent(mid) + '/rigs/' + encodeURIComponent(id), v: String(meta.at || meta.size || '') });
@@ -6348,11 +6382,42 @@ function _setupRigsFor(m, mid) {
   gStarterCfg = (sc && sc.force !== false && sc.rigId) ? _rigCfgFor(sc.rigId, sc) : null;
   gAnimateCfg = (st.animate && typeof st.animate === 'object' && Object.keys(st.animate).length) ? st.animate : null;
   CrixAvatar.rigResolver = id => _rigCfgFor(id, null);
+  const sp = CrixObjects.splitWorld((m && m.parts) || [], m && m.instances);
+  gStarterParts = sp.model ? sp.starter : null;
+}
+// Hueso que mueve una pieza según su nombre (español o inglés). Sin coincidencia: acompaña al cuerpo. El lado sale de la posición.
+function _starterBone(name, x) {
+  const n = String(name || '').toLowerCase().replace(/[^a-z]/g, ''), s = x < 0 ? 'L' : 'R';
+  if (/head|cabeza/.test(n)) return 'Head';
+  if (/hand|mano/.test(n)) return 'Hand' + s;
+  if (/foot|feet|^pie/.test(n)) return 'Foot' + s;
+  if (/lowerarm|forearm|antebrazo/.test(n)) return 'LowerArm' + s;
+  if (/arm|brazo/.test(n)) return 'UpperArm' + s;
+  if (/lowerleg|shin|pantorrilla/.test(n)) return 'LowerLeg' + s;
+  if (/leg|pierna/.test(n)) return 'UpperLeg' + s;
+  if (/torso|chest|pecho/.test(n)) return 'Chest';
+  return 'Hips';
+}
+function _dressStarter(av, parts) {
+  // Se conserva la forma que armó el creador: el origen es el centro de la base del conjunto.
+  const group = new THREE.Group(), meshes = parts.map((p, i) => { const mesh = makeMesh(normalizeGamePart(String(p.id || 'sc' + i), p)); group.add(mesh); return [mesh, p]; });
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(group), cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+  av.root.traverse(o => { if (o.isMesh && ['body', 'face', 'hair'].includes(o.userData.tag)) o.visible = false; });
+  for (const g of [av.face && av.face.group, av.hair && av.hair.group]) if (g) g.visible = false;
+  av.root.updateWorldMatrix(true, true);
+  for (const [mesh, p] of meshes) {
+    const x = mesh.position.x - cx;
+    mesh.position.set(x, mesh.position.y - box.min.y, mesh.position.z - cz); mesh.castShadow = true;
+    av.root.add(mesh); mesh.updateWorldMatrix(true, false);
+    const bone = av.bones[_starterBone(p.name, x)]; if (bone) bone.attach(mesh);
+  }
 }
 function _dressPlayer(av) {
   try {
     if (gAnimateCfg) CrixAvatar.setAnims(av, gAnimateCfg);
-    if (gStarterCfg && window.CrixRig) CrixRig.apply(av, Object.assign({}, gStarterCfg, { anims: gAnimateCfg || gStarterCfg.anims }));
+    if (gStarterParts && gStarterParts.length) _dressStarter(av, gStarterParts);
+    else if (gStarterCfg && window.CrixRig) CrixRig.apply(av, Object.assign({}, gStarterCfg, { anims: gAnimateCfg || gStarterCfg.anims }));
   } catch (e) { console.warn('[Personaje inicial]', e); }
 }
 function _buildHumanoid(color, look) {

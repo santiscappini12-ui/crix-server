@@ -28,7 +28,7 @@
   // carpetas del explorador del Hub (ids guardados en `script.parent`)
   const FOLDER = {
     Workspace: 'Mundo', ServerScriptService: 'ScriptsServidor', LocalScriptService: 'ScriptsCliente',
-    ReplicatedStorage: 'AlmacenCompartido', StarterPlayerScripts: 'ScriptsJugador',
+    ReplicatedStorage: 'AlmacenCompartido', ServerStorage: 'AlmacenServidor', StarterPlayerScripts: 'ScriptsJugador',
   };
 
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

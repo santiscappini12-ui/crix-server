@@ -506,7 +506,10 @@ function initializeRoomWorld(room, map) {
   worldPhysics.disposeRoom(room);
   room.physicsMode=(CLASSIC_ONLY||map&&(map.physicsMode==='classic'||(map.settings&&map.settings.physicsMode==='classic')))?'classic':'realistic';
   room.worldParts={}; room.baseIds=new Set(); room.changedPartIds=new Set(); room.removedPartIds=new Set(); room.physicsVelocities={};
-  for(const [index,source] of (Array.isArray(map?.parts)?map.parts:[]).entries()){
+  // Lo guardado en almacenes y las piezas del StarterCharacter no forman parte del mundo.
+  const split=CrixObjects.splitWorld((Array.isArray(map?.parts)?map.parts:[]).map((p,i)=>p&&({...p,id:String(p.id||`map-part-${i}`)})),map?.instances);
+  room.storedParts=split.stored.map(s=>({...s,part:normalizeRoomPart(s.part.id,s.part)}));
+  for(const [index,source] of split.world.entries()){
     if(source&&source.isNPC){const nid=String(source.id||`map-part-${index}`);room.npcs[nid]={id:nid,name:String(source.name||'NPC').slice(0,80),x:Number(source.x)||0,y:Number(source.y)||0,z:Number(source.z)||0,look:source.look&&typeof source.look==='object'?CrixAvatar.sanitizeLook(source.look,{}):null,still:!!source.still};continue;}
     if(!source)continue;
     const id=String(source.id||`map-part-${index}`),part=normalizeRoomPart(id,source);
@@ -544,14 +547,14 @@ function ensureScriptRunner() {
 
 function startRoomServerScripts(room,map) {
   if(room.scriptStarted)return;
-  const scripts=(Array.isArray(map?.scripts)?map.scripts:[]).filter(script=>script?.type==='Script');
+  const scripts=(Array.isArray(map?.scripts)?map.scripts:[]).filter(script=>script?.type==='Script'&&script.parent!=='AlmacenCompartido'&&script.parent!=='AlmacenServidor'&&!CrixObjects.serviceOf(script,map?.instances));
   room.scriptChars=scripts.reduce((sum,script)=>sum+String(script.code||'').length,0);
   if(!scripts.length){room.scriptStarted=true;room.scriptStatus='ready';io.to(gameChannel(room.mapId,room.instanceId)).emit('script_runtime_status',{status:'ready',scriptCount:0,scriptChars:0});return;}
   const runner=ensureScriptRunner();
   if(!runner){room.scriptStatus='error';io.to(gameChannel(room.mapId,room.instanceId)).emit('script_runtime_status',{status:'error',message:scriptRunnerError||'No se pudo iniciar el entorno de scripts.'});return;}
   room.scriptStarted=true;room.scriptStatus='starting';
   room.watched=new Set();room.appliedSeq=0;room.scriptCarry=new Map();
-  runner.send({type:'start',roomId:roomKey(room.mapId,room.instanceId),mapId:room.mapId,instanceId:room.instanceId,scripts,parts:Object.values(room.worldParts||{}),joints:(room.joints||[]).map(joint=>({id:joint.id,class:joint.class,name:joint.name})),models:room.models||[],animations:room.animations||[],npcs:Object.values(room.npcs||{}).map(n=>({id:n.id,name:n.name,x:n.x,y:n.y,z:n.z})),npcStates:Object.fromEntries(Object.entries(room.avatars||{}).filter(([k])=>k.startsWith('n:')).map(([k,v])=>[k.slice(2),v])),players:playersForRunner(room)});
+  runner.send({type:'start',roomId:roomKey(room.mapId,room.instanceId),mapId:room.mapId,instanceId:room.instanceId,scripts,stored:room.storedParts||[],parts:Object.values(room.worldParts||{}),joints:(room.joints||[]).map(joint=>({id:joint.id,class:joint.class,name:joint.name})),models:room.models||[],animations:room.animations||[],npcs:Object.values(room.npcs||{}).map(n=>({id:n.id,name:n.name,x:n.x,y:n.y,z:n.z})),npcStates:Object.fromEntries(Object.entries(room.avatars||{}).filter(([k])=>k.startsWith('n:')).map(([k,v])=>[k.slice(2),v])),players:playersForRunner(room)});
 }
 
 // player_move llega muchas veces por segundo por jugador: mandar cada uno al runner saturaba su cola IPC y atrasaba los ticks de los scripts
