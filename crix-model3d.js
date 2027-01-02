@@ -150,6 +150,10 @@
     for (const t of clip.tracks) {
       const i = t.name.lastIndexOf('.'), name = t.name.slice(0, i), prop = t.name.slice(i + 1), o = byName.get(name);
       if (!o || (prop !== 'quaternion' && prop !== 'position' && prop !== 'scale')) continue;
+      // Igual que al sumar animaciones (crix-import3d.js): los huesos solo rotan y la cadera además se traslada.
+      // La escala y la posición de los demás nodos cambian el tamaño o la forma del modelo de un clip a otro.
+      const bone = name.replace(/^mixamorig\d*/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^(bip\d*|def)/, '');
+      if (prop === 'scale' || (prop === 'position' && !/^(hips|pelvis)$/.test(bone))) continue;
       let list = nodes.get(name); if (!list) nodes.set(name, list = { o, channels: {} });
       const times = Array.from(t.times), v = t.values;
       const put = (ch, ts, vs, rest, tol) => {
