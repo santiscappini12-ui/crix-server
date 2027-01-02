@@ -85,12 +85,23 @@
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ visible: false }));
     mesh.position.set(d.x || 0, d.y || 0, d.z || 0); mesh.rotation.set(d.rx || 0, d.ry || 0, d.rz || 0);
     mesh.userData.model3d = { inst: null, values: null, hidden: Number(d.transparent) >= 1 };
+    // Si algo falla, la pieza se ve como una caja roja de alambre y se avisa el motivo (antes quedaba invisible).
+    const failed = (why, err) => {
+      console.error('[CrixModel3D] ' + why, d.rigId, source(d.rigId), err || '');
+      mesh.material = new THREE.MeshBasicMaterial({ color: 0xff3333, wireframe: true });
+      toast('No se ve el modelo «' + (d.name || d.rigId) + '»: ' + why);
+    };
     load(d.rigId, data => {
-      const m = mesh.userData.model3d; if (!data) return;
-      m.inst = build(data, sx, sy, sz); m.inst.group.visible = !m.hidden;
-      // se selecciona y choca por la caja de la pieza, no por la malla sin deformar
-      m.inst.group.traverse(o => { o.raycast = () => {}; o.userData.studioRoot = mesh; o.layers.mask = mesh.layers.mask; });
-      mesh.add(m.inst.group); if (m.values) pose(m.inst, m.values);
+      const m = mesh.userData.model3d;
+      if (!data) return failed(source(d.rigId) ? 'no se pudo descargar o leer el archivo' : 'no se encontró el juego o el identificador del modelo');
+      try {
+        m.inst = build(data, sx, sy, sz); m.inst.group.visible = !m.hidden;
+        // se selecciona y choca por la caja de la pieza, no por la malla sin deformar
+        m.inst.group.traverse(o => { o.raycast = () => {}; o.userData.studioRoot = mesh; o.layers.mask = mesh.layers.mask; });
+        mesh.add(m.inst.group); if (m.values) pose(m.inst, m.values);
+        let meshes = 0; m.inst.group.traverse(o => { if (o.isMesh) meshes++; });
+        if (!meshes) failed('el archivo no trae ninguna malla');
+      } catch (err) { failed('error al armarlo: ' + err.message, err); }
     });
     return mesh;
   }
